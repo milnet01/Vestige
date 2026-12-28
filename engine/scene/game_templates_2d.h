@@ -63,6 +63,8 @@ struct GameTemplate2DConfig
 ///     │                   + CharacterController2D)
 ///     ├── "Ground"       (RB2D static + Collider2D box, 40×1 floor)
 ///     │     └── "GroundTiles"  (tilemap over the floor; only with an atlas)
+///     ├── "Wall_Left"    (RB2D static + Collider2D box at the ground's end; not drawn)
+///     ├── "Wall_Right"   (as above)
 ///     ├── "Platform_A"   (RB2D static + Collider2D box, 3×0.5 unit)
 ///     ├── "Platform_B"   (as above)
 ///     └── "Camera"       (Camera2D — follows Player, deadzone, bounds).

@@ -24,9 +24,9 @@ namespace Vestige
 namespace
 {
 
-Entity* addPlatform(Entity& parent, const std::string& name,
-                    const glm::vec2& centre, const glm::vec2& halfExtents,
-                    const GameTemplate2DConfig& config)
+/// @brief A box that never moves and is not drawn.
+Entity* addSolid(Entity& parent, const std::string& name,
+                 const glm::vec2& centre, const glm::vec2& halfExtents)
 {
     auto child = std::make_unique<Entity>(name);
     child->transform.position = glm::vec3(centre, 0.0f);
@@ -35,16 +35,24 @@ Entity* addPlatform(Entity& parent, const std::string& name,
     auto* cc = child->addComponent<Collider2DComponent>();
     cc->shape = ColliderShape2D::Box;
     cc->halfExtents = halfExtents;
+    return parent.addChild(std::move(child));
+}
+
+Entity* addPlatform(Entity& parent, const std::string& name,
+                    const glm::vec2& centre, const glm::vec2& halfExtents,
+                    const GameTemplate2DConfig& config)
+{
+    Entity* platform = addSolid(parent, name, centre, halfExtents);
     if (config.atlas)
     {
-        auto* sprite = child->addComponent<SpriteComponent>();
+        auto* sprite = platform->addComponent<SpriteComponent>();
         sprite->atlas = config.atlas;
         sprite->frameName = config.platformFrameName;
         sprite->pixelsPerUnit = config.pixelsPerUnit;
         sprite->sortingLayer = 0;
         sprite->orderInLayer = 0;
     }
-    return parent.addChild(std::move(child));
+    return platform;
 }
 
 /// @brief Lays one row of floor tiles over a floor of @p halfExtents.
@@ -121,6 +129,7 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
     Entity* player = root->addChild(std::move(playerOwned));
 
     // --- Ground: wide static box (frictional floor) ---
+    constexpr float GROUND_HALF_WIDTH = 20.0f;
     {
         auto ground = std::make_unique<Entity>("Ground");
         // Its top is at height 0: the engine keeps a wide invisible floor there
@@ -130,7 +139,7 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
         rb->type = BodyType2D::Static;
         auto* cc = ground->addComponent<Collider2DComponent>();
         cc->shape = ColliderShape2D::Box;
-        cc->halfExtents = glm::vec2(20.0f, 0.5f);
+        cc->halfExtents = glm::vec2(GROUND_HALF_WIDTH, 0.5f);
         cc->zThickness = 0.2f;
         if (config.atlas)
         {
@@ -138,6 +147,14 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
         }
         root->addChild(std::move(ground));
     }
+
+    // --- End walls: the engine's floor goes on past the drawn ground, and the
+    // camera does not. Taller than a full jump from the highest platform.
+    constexpr float WALL_HALF_WIDTH = 0.5f;
+    constexpr float WALL_HALF_HEIGHT = 10.0f;
+    constexpr float WALL_X = GROUND_HALF_WIDTH + WALL_HALF_WIDTH;
+    addSolid(*root, "Wall_Left", {-WALL_X, WALL_HALF_HEIGHT}, {WALL_HALF_WIDTH, WALL_HALF_HEIGHT});
+    addSolid(*root, "Wall_Right", {WALL_X, WALL_HALF_HEIGHT}, {WALL_HALF_WIDTH, WALL_HALF_HEIGHT});
 
     // --- Two starter platforms a designer can move / duplicate ---
     addPlatform(*root, "Platform_A", glm::vec2(5.0f, 1.5f), glm::vec2(1.5f, 0.25f), config);
@@ -153,7 +170,7 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
         c2d->deadzoneHalfSize = glm::vec2(1.5f, 0.5f);
         c2d->smoothTimeSec = 0.2f;
         c2d->clampToBounds = true;
-        c2d->worldBounds = glm::vec4(-20.0f, -2.0f, 20.0f, 15.0f);
+        c2d->worldBounds = glm::vec4(-GROUND_HALF_WIDTH, -2.0f, GROUND_HALF_WIDTH, 15.0f);
         root->addChild(std::move(cam));
     }
 

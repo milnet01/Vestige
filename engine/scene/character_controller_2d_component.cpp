@@ -97,14 +97,21 @@ bool stepCharacterController2D(CharacterController2DComponent& c,
         c.jumpBufferRemaining = 0.0f;
         c.jumpingFromBuffer = true;
         jumpedThisFrame = true;
+        c.jumpCutPending = true;
         // Consume coyote: you can't double-dip by releasing mid-buffer.
         c.timeSinceGrounded = c.coyoteTimeSec + 1.0f;
     }
 
-    // --- Variable-height jump: cut upward velocity when button released ---
-    if (!input.jumpHeld && velocity.y > 0.0f && !jumpedThisFrame)
+    // --- Variable-height jump: cut the upward velocity when the button is
+    // released. Once, not each frame: the height must not depend on the frame rate.
+    if (velocity.y <= 0.0f)
+    {
+        c.jumpCutPending = false;
+    }
+    else if (c.jumpCutPending && !input.jumpHeld && !jumpedThisFrame)
     {
         velocity.y *= std::clamp(c.variableJumpCut, 0.0f, 1.0f);
+        c.jumpCutPending = false;
     }
 
     // --- Wall slide: cap falling speed when hugging a wall ---

@@ -21,6 +21,8 @@
 #include "systems/scene_2d_runtime.h"
 #include "systems/sprite_system.h"
 
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -367,4 +369,51 @@ TEST_F(ShmupTemplateTest, TheStarsMoveDownAndStillFillTheScreen)
         EXPECT_GE(after[i].transformRow1.z, -9.5f);
         EXPECT_LT(after[i].transformRow1.z, 10.5f);
     }
+}
+
+// 3D_E-1805: the engine's floor goes on past the level, so the player could walk
+// off its end and out of the picture.
+TEST(SideScrollerTemplateWalls, ThePlayerCannotLeaveTheLevelAtEitherEnd)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Physics2DSystem system;
+    system.setPhysicsWorldForTesting(&world);
+    {
+        Scene scene("SideScroller");
+        createSideScrollerTemplate(scene);
+        // As Engine::createPhysicsStaticBodies lays it in every scene.
+        world.createStaticBody(new JPH::BoxShape(JPH::Vec3(500.0f, 0.5f, 500.0f)),
+                               glm::vec3(0.0f, -0.5f, 0.0f));
+        system.onSceneLoad(scene);
+        Entity* player = nullptr;
+        float groundEnd = 0.0f;
+        scene.forEachEntity([&](Entity& e)
+        {
+            player = e.getName() == "Player" ? &e : player;
+            groundEnd = e.getName() == "Ground"
+                ? e.getComponent<Collider2DComponent>()->halfExtents.x : groundEnd;
+        });
+        ASSERT_NE(player, nullptr);
+        ASSERT_GT(groundEnd, 0.0f);
+
+        for (const float direction : {-1.0f, 1.0f})
+        {
+            CharacterControl2DInput in;
+            in.inputX = direction;
+            in.jumpHeld = true;
+            for (int i = 0; i < 900; ++i)  // 15 s, jumping all the way
+            {
+                in.wantsJump = i % 30 == 0;
+                stepScene2D(scene, &system, in, 1.0f / 60.0f);
+                world.update(1.0f / 60.0f);
+                system.syncTransforms(scene);
+            }
+            const float x = player->transform.position.x * direction;
+            EXPECT_LT(x, groundEnd) << "direction " << direction;
+            EXPECT_GT(x, groundEnd - 1.0f) << "it never reached the end, direction " << direction;
+        }
+        system.onSceneUnload(scene);
+    }
+    world.shutdown();
 }

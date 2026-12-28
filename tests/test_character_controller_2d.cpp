@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace Vestige;
@@ -179,6 +180,53 @@ TEST_F(CharacterController2DTest, VariableJumpCutReducesUpwardVelocity)
 
     auto vAfterCut = system.getLinearVelocity(*character);
     EXPECT_LT(vAfterCut.y, vBeforeCut.y * 0.6f);
+}
+
+// 3D_E-1805: the cut came on every frame after the release, so a short jump was
+// lower the faster the computer drew.
+TEST_F(CharacterController2DTest, JumpHeightDoesNotDependOnTheFrameRate)
+{
+    auto& ctrl = controller();
+    // The top of a jump whose button is held for @a heldSeconds.
+    const auto jumpHeight = [&](int framesPerSecond, float heldSeconds)
+    {
+        const float dt = 1.0f / static_cast<float>(framesPerSecond);
+        const int heldFrames = static_cast<int>(std::lround(heldSeconds / dt));
+        system.setTransform(*character, glm::vec2(0.0f), 0.0f);
+        system.setLinearVelocity(*character, glm::vec2(0.0f));
+        const JPH::BodyID body = character->getComponent<RigidBody2DComponent>()->bodyId;
+        const float start = world.getBodyPosition(body).y;
+        float top = start;
+        for (int i = 0; i < 2 * framesPerSecond; ++i)
+        {
+            ctrl.onGround = (i == 0);
+            CharacterControl2DInput input;
+            input.wantsJump = (i == 0);
+            input.jumpHeld = i < heldFrames;
+            stepCharacterController2D(ctrl, *character, system, input, dt);
+            world.update(dt);
+            top = std::max(top, world.getBodyPosition(body).y);
+        }
+        return top - start;
+    };
+
+    for (const float held : {0.1f, 0.3f})
+    {
+        const float at60 = jumpHeight(60, held);
+        const float speedAtRelease = ctrl.jumpVelocity - 9.81f * held;
+        const float cutSpeed = speedAtRelease * ctrl.variableJumpCut;
+        EXPECT_NEAR(at60, 0.5f * (ctrl.jumpVelocity + speedAtRelease) * held
+                              + cutSpeed * cutSpeed / (2.0f * 9.81f), 0.3f)
+            << "the speed must be cut once; button held " << held << " s";
+        EXPECT_NEAR(jumpHeight(30, held), at60, 0.12f) << "button held " << held << " s";
+        EXPECT_NEAR(jumpHeight(240, held), at60, 0.12f) << "button held " << held << " s";
+    }
+    // Held all the way: the full height, v squared over 2 g.
+    const float full = ctrl.jumpVelocity * ctrl.jumpVelocity / (2.0f * 9.81f);
+    for (const int rate : {30, 60, 240})
+    {
+        EXPECT_NEAR(jumpHeight(rate, 2.0f), full, 0.15f) << rate << " frames a second";
+    }
 }
 
 TEST_F(CharacterController2DTest, WallSlideCapsFallSpeed)

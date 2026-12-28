@@ -49,8 +49,8 @@ public:
     float airAcceleration  = 25.0f;  ///< m/s^2 in-air acceleration.
     float groundFriction   = 40.0f;  ///< m/s^2 deceleration when no input.
     float jumpVelocity     = 12.0f;  ///< Initial upward velocity on jump.
-    float variableJumpCut  = 0.5f;   ///< Multiplier applied to upward velocity
-                                     ///  when jump is released early (0..1).
+    float variableJumpCut  = 0.5f;   ///< Multiplier applied once to a jump's upward
+                                     ///  velocity when the button is let go early (0..1).
     float coyoteTimeSec    = 0.12f;  ///< Window to jump after leaving ground.
     float jumpBufferSec    = 0.10f;  ///< Window before landing that jump
                                      ///  remembers a press.
@@ -64,6 +64,7 @@ public:
     float jumpBufferRemaining   = 0.0f;    ///< Seconds of buffered jump left.
     bool  jumpingFromBuffer     = false;   ///< Set for one frame after a buffered jump fires.
     int   wallDirection         = 0;       ///< -1 = wall on left, +1 = right, 0 = none.
+    bool  jumpCutPending        = false;   ///< Rising from a jump whose button is not let go yet.
 };
 
 /// @brief Advances a 2D character controller by @p dt seconds.
