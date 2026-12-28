@@ -396,6 +396,26 @@ TEST_F(RagdollSystemTest, ACopyOfAFallenCharacterHasItsOwnBodyBack)
     EXPECT_NEAR(copy->getWorldPosition().y, 0.0f, 0.02f) << "not on the floor but on the first one";
 }
 
+// 3D_E-1432: the fall switches its own body off. A scene saved during it holds
+// the character standing, with the body on.
+TEST_F(RagdollSystemTest, AFallenCharacterIsSavedWithItsBodyOn_1432)
+{
+    Entity* figure = addBiped();
+    ASSERT_NE(figure, nullptr);
+    auto* own = figure->addComponent<RigidBody>();
+    own->motionType = BodyMotionType::KINEMATIC;
+    own->shapeSize = glm::vec3(0.3f, 0.9f, 0.3f);
+    figure->addComponent<RagdollComponent>()->getsUp = false;
+    frames(3);
+    collapse(*figure);
+    ASSERT_FALSE(own->isEnabled());
+
+    const nlohmann::json saved = EntitySerializer::serializeEntity(*figure, m_resources);
+
+    ASSERT_TRUE(saved["components"].contains("RigidBody"));
+    EXPECT_FALSE(saved["components"]["RigidBody"].contains("enabled"));
+}
+
 TEST_F(RagdollSystemTest, AScriptMakesItFallAndGetUp)
 {
     RagdollComponent* ragdoll = addFigure();

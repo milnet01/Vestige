@@ -21,6 +21,7 @@
 #include "audio/reverb_zone_component.h"
 #include "audio/ambient_zone_component.h"
 #include "physics/breakable_component.h"
+#include "physics/ragdoll_component.h"
 #include "physics/rigid_body.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -983,12 +984,21 @@ static bool isSwitchedOff(const Entity& entity, const ComponentSerializerRegistr
     {
         return false;
     }
-    // Breaking in Play switches the whole object's mesh and body off until Play
-    // ends. A scene saved in between holds the object unbroken.
+    // Play itself switches some components off until it ends. A scene saved in
+    // between holds the object unbroken, the character standing and whole.
+    const bool isMesh = entry.componentType == ComponentTypeId::get<MeshRenderer>();
+    const bool isBody = entry.componentType == ComponentTypeId::get<RigidBody>();
     const auto* breakable = entity.getComponent<BreakableComponent>();
-    const bool isOffWhileBroken = entry.componentType == ComponentTypeId::get<MeshRenderer>()
-                                  || entry.componentType == ComponentTypeId::get<RigidBody>();
-    return !(breakable && breakable->isFractured() && isOffWhileBroken);
+    if (breakable && breakable->isFractured() && (isMesh || isBody))
+    {
+        return false;
+    }
+    if (isMesh)
+    {
+        return !entity.getComponent<MeshRenderer>()->isCutAway();
+    }
+    const auto* ragdoll = entity.getComponent<RagdollComponent>();
+    return !(isBody && ragdoll && ragdoll->isOwnBodyOff());
 }
 
 /// @param numbers What a file writes for each entity another one names. Null

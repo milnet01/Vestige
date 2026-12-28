@@ -81,6 +81,13 @@ public:
     /// @brief What this mesh is made of when walked on or struck.
     SurfaceMaterial surfaceMaterial() const { return m_surfaceMaterial; }
 
+    /// @brief Switches the mesh off because, in Play, all of it was cut off with
+    ///        a limb. A saved scene still holds it switched on.
+    void hideCutAway();
+
+    /// @brief True while the mesh is switched off by hideCutAway().
+    bool isCutAway() const { return m_isCutAway && !isEnabled(); }
+
     /// @brief Clones this MeshRenderer (shares Mesh/Material pointers).
     std::unique_ptr<Component> clone() const override;
 
@@ -93,6 +100,7 @@ private:
     bool m_hasCullingBounds = false;
     bool m_castsShadow = true;
     bool m_blocksMovement = true;
+    bool m_isCutAway = false;
     SurfaceMaterial m_surfaceMaterial = SurfaceMaterial::Default;
 };
 

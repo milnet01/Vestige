@@ -77,6 +77,12 @@ bool MeshRenderer::castsShadow() const
     return m_castsShadow;
 }
 
+void MeshRenderer::hideCutAway()
+{
+    setEnabled(false);
+    m_isCutAway = true;
+}
+
 std::unique_ptr<Component> MeshRenderer::clone() const
 {
     auto copy = std::make_unique<MeshRenderer>(m_mesh, m_material);
@@ -87,6 +93,7 @@ std::unique_ptr<Component> MeshRenderer::clone() const
     copy->m_castsShadow = m_castsShadow;
     copy->m_blocksMovement = m_blocksMovement;
     copy->m_surfaceMaterial = m_surfaceMaterial;
+    copy->m_isCutAway = m_isCutAway;
     copy->setEnabled(isEnabled());
     return copy;
 }

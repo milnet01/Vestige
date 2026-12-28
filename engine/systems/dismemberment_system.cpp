@@ -372,7 +372,7 @@ void DismembermentSystem::removeLimbFromMeshes(Scene& scene, DismemberableCompon
         }
         if (halves.body.empty())
         {
-            renderer->setEnabled(false);
+            renderer->hideCutAway();
         }
         else
         {

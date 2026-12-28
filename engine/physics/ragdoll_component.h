@@ -127,6 +127,9 @@ public:
     ///        that is switched off, and the body would be made at the old one.
     void leave(PhysicsWorld& physics);
 
+    /// @brief True while this keeps the entity's own RigidBody switched off.
+    bool isOwnBodyOff() const { return m_ownBodyOff; }
+
     /// @brief How many of these components exist, in any scene.
     static int liveCount() { return s_liveCount.load(std::memory_order_relaxed); }
 

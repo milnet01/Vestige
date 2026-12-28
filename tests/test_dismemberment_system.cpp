@@ -401,6 +401,47 @@ TEST_F(DismembermentSystemTest, LimbsAreNeverSaved)
     EXPECT_EQ(saved.find("Character limb"), std::string::npos);
 }
 
+// 3D_E-1432: a mesh that comes off whole with a limb is switched off on the
+// body. A scene saved in Play still holds it switched on, also in a copy.
+TEST_F(DismembermentSystemTest, AMeshCutOffWholeIsSavedSwitchedOn_1432)
+{
+    Entity* figure = addFigure();
+    ASSERT_NE(figure, nullptr);
+    const Skeleton& skeleton = *figure->getComponent<SkeletonAnimator>()->getSkeleton();
+    std::vector<glm::mat4> bind;
+    bindPoseInMeshSpace(skeleton, bind);
+    const int head = skeleton.findJoint("head");
+    const glm::vec3 joint(bind[static_cast<std::size_t>(head)][3]);
+    const int neck = skeleton.m_joints[static_cast<std::size_t>(head)].parentIndex;
+    const glm::vec3 up = joint - glm::vec3(bind[static_cast<std::size_t>(neck)][3]);
+    // A small box wholly on the head's side of the cut.
+    MeshGeometry geometry;
+    Mesh::createCube().readGeometry(geometry.vertices, geometry.indices);
+    for (Vertex& vertex : geometry.vertices)
+    {
+        vertex.position = joint + 1.5f * up + 0.2f * glm::length(up) * vertex.position;
+        vertex.boneIds = glm::ivec4(head, 0, 0, 0);
+        vertex.boneWeights = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+    }
+    auto mesh = std::make_shared<Mesh>();
+    mesh->upload(geometry.vertices, geometry.indices);
+    Entity* helmet = findRenderer(*figure)->getOwner()->addChild(std::make_unique<Entity>("Helmet"));
+    auto* renderer = helmet->addComponent<MeshRenderer>(mesh, nullptr);
+    m_scene->registerEntityRecursive(helmet);
+
+    ASSERT_NE(sever(*figure, "head"), nullptr);
+    ASSERT_FALSE(renderer->isEnabled());
+
+    const Entity* copy = m_scene->duplicateEntity(helmet->getId());
+    ASSERT_NE(copy, nullptr);
+    for (const Entity* saved : {static_cast<const Entity*>(helmet), copy})
+    {
+        const nlohmann::json j = EntitySerializer::serializeEntity(*saved, m_resources);
+        ASSERT_TRUE(j["components"].contains("MeshRenderer"));
+        EXPECT_FALSE(j["components"]["MeshRenderer"].contains("enabled"));
+    }
+}
+
 TEST_F(DismembermentSystemTest, LimbsGoAfterTheirLifetime)
 {
     Entity* figure = addFigure();
