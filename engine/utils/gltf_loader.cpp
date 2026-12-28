@@ -2094,6 +2094,41 @@ static size_t channelNumberCount(const tinygltf::Model& gltfModel,
         + (mesh ? mesh->weights.size() : 0);
 }
 
+/// @brief How many numbers one value of an animation channel has.
+static int animationComponents(const std::string& targetPath)
+{
+    if (targetPath == "rotation")
+    {
+        return 4;  // quaternion xyzw
+    }
+    // Blend shape weights are single numbers, one for each key and target.
+    return targetPath == "weights" ? 1 : 3;
+}
+
+/// @brief How many numbers reading one animation takes. Stops counting once
+///        there are more than @a most.
+/// @param nodeToJoint The nodes that are joints: a channel of another node is
+///        read only when it moves blend shapes.
+static size_t animationNumberCount(const tinygltf::Model& gltfModel,
+                                   const tinygltf::Animation& animation,
+                                   const std::unordered_map<int, int>& nodeToJoint, size_t most)
+{
+    size_t numbers = 0;
+    for (const tinygltf::AnimationChannel& channel : animation.channels)
+    {
+        const bool isRead = channel.target_path == "weights"
+            || nodeToJoint.count(channel.target_node) != 0;
+        if (isRead && channel.sampler >= 0
+            && static_cast<size_t>(channel.sampler) < animation.samplers.size() && numbers <= most)
+        {
+            numbers += channelNumberCount(gltfModel, channel,
+                animation.samplers[static_cast<size_t>(channel.sampler)],
+                static_cast<size_t>(animationComponents(channel.target_path)));
+        }
+    }
+    return numbers;
+}
+
 /// @brief Loads animation clips from glTF.
 static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
                            const GltfLoadLimits& limits)
@@ -2127,6 +2162,14 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
     for (size_t animIdx = 0; animIdx < gltfModel.animations.size(); animIdx++)
     {
         const auto& gltfAnim = gltfModel.animations[animIdx];
+        const size_t numbers =
+            animationNumberCount(gltfModel, gltfAnim, nodeToJoint, numbersLeft);
+        if (numbers > numbersLeft)
+        {
+            ++overLimit;
+            continue;
+        }
+        numbersLeft -= numbers;
 
         auto clip = std::make_shared<AnimationClip>();
         clip->m_name = gltfAnim.name.empty()
@@ -2154,24 +2197,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
             }
             const auto& sampler = gltfAnim.samplers[static_cast<size_t>(channel.sampler)];
 
-            // Blend shape weights are single numbers, one for each key and target.
-            int components = 3;  // translation, scale
-            if (channel.target_path == "rotation")
-            {
-                components = 4;  // quaternion xyzw
-            }
-            else if (isWeightsChannel)
-            {
-                components = 1;
-            }
-            const size_t numbers = channelNumberCount(gltfModel, channel, sampler,
-                                                      static_cast<size_t>(components));
-            if (numbers > numbersLeft)
-            {
-                ++overLimit;
-                continue;
-            }
-            numbersLeft -= numbers;
+            const int components = animationComponents(channel.target_path);
 
             AnimationChannel animChannel;
             animChannel.jointIndex = (it != nodeToJoint.end()) ? it->second : -1;
@@ -2261,7 +2287,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
     {
         Logger::warning("glTF: the model's animations hold more than "
             + std::to_string(limits.maxTotalAnimationNumbers) + " numbers; "
-            + std::to_string(overLimit) + " channel(s) do not play");
+            + std::to_string(overLimit) + " animation(s) do not play");
     }
     if (notJoints > 0)
     {

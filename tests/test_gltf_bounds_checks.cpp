@@ -700,7 +700,8 @@ protected:
     std::unique_ptr<Model> loadChannel(const std::vector<T>& values, const std::string& accessor,
                                        const std::string& target,
                                        const std::string& interpolation, int meshTargets = 0,
-                                       const GltfLoadLimits& limits = {})
+                                       const GltfLoadLimits& limits = {},
+                                       const std::string& secondTarget = {})
     {
         const fs::path bin = fs::path(m_path).replace_extension(".bin");
         const std::array<float, 3> times = {0.0f, 1.0f, 2.0f};
@@ -721,6 +722,8 @@ protected:
         // The mesh has no positions, so only its number of targets is used.
         const std::string mesh = meshTargets == 0 ? std::string()
             : R"("meshes": [{"primitives": [{"attributes": {}, "targets": [)" + targets + "]}]}],";
+        const std::string secondChannel = secondTarget.empty() ? std::string()
+            : R"(, {"sampler": 0, "target": {)" + secondTarget + "}}";
         std::ofstream{m_path} << R"({
             "asset": {"version": "2.0"},
             "buffers": [{"byteLength": )" << 12 + valueBytes << R"(, "uri": ")"
@@ -735,7 +738,8 @@ protected:
                 << R"(}, {"name": "joint"}],
             "skins": [{"joints": [1]}],
             "animations": [{"name": "talk",
-                "channels": [{"sampler": 0, "target": {)" << target << R"(}}],
+                "channels": [{"sampler": 0, "target": {)" << target << R"(}})"
+                    << secondChannel << R"(],
                 "samplers": [{"input": 0, "output": 1, "interpolation": ")"
                 << interpolation << R"("}]}],
             "scenes": [{"nodes": [0, 1]}],
@@ -1450,17 +1454,19 @@ TEST_F(GltfIndexRangeTest, IndicesOfSkippedPartsCountTowardsTheLimit_1601)
     EXPECT_EQ(GltfLoader::load(m_path.string(), rm, limits), nullptr);
 }
 
-TEST_F(GltfClipValuesTest, AnimationsPastTheLimitDoNotPlay_1601)
+TEST_F(GltfClipValuesTest, AnAnimationPastTheLimitDoesNotPlayAtAll_1601)
 {
-    const std::string warning = "1 channel(s) do not play";
+    const std::string warning = "1 animation(s) do not play";
     const auto before = Testing::countWarningsContaining(warning);
     for (const bool fits : {true, false})
     {
         GltfLoadLimits limits;
-        limits.maxTotalAnimationNumbers = fits ? 12 : 11;  // three key times, three moves
+        // Two channels of three key times and three moves or sizes.
+        limits.maxTotalAnimationNumbers = fits ? 24 : 23;
         const auto model = loadChannel(std::vector<float>(9, 1.0f),
             R"("componentType": 5126, "type": "VEC3", "count": 3)",
-            R"("node": 1, "path": "translation")", "LINEAR", 0, limits);
+            R"("node": 1, "path": "translation")", "LINEAR", 0, limits,
+            R"("node": 1, "path": "scale")");
         ASSERT_NE(model, nullptr);
         EXPECT_EQ(model->m_animationClips.size(), fits ? 1u : 0u);
     }

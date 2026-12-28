@@ -36,10 +36,11 @@ struct GltfLoadLimits
     /// Commas between the values of the JSON text, which counts the plain ones
     /// too: a number takes 152 bytes. The largest model tried has 266,315.
     std::size_t maxJsonCommas = std::size_t{8} * 1024 * 1024;
-    /// Numbers read for animations: key times, values and rest weights. A
-    /// channel that would pass it does not play. The model tried with the most
-    /// has 184,608.
-    std::size_t maxTotalAnimationNumbers = std::size_t{16} * 1024 * 1024;
+    /// Numbers read for animations: key times, values and rest weights. An
+    /// animation that would pass it does not play at all, so that no figure
+    /// moves with some of its joints still. Five minutes at 60 keys a second of
+    /// 100 joints that move, turn and change size take 23 million.
+    std::size_t maxTotalAnimationNumbers = std::size_t{128} * 1024 * 1024;
     /// Decoded image bytes, across all images. An image that would pass it
     /// gets the default texture.
     std::size_t maxTotalImageBytes = std::size_t{4} * 1024 * 1024 * 1024;
