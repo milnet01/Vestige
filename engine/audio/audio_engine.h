@@ -795,6 +795,19 @@ public:
         m_failedIrLoads.clear();
         m_irReads.clear();
     }
+    /// @brief The folder the loaded scene's own bake lies in. IRs directly in
+    ///        it may be read although it is outside the sandbox roots: a scene
+    ///        opened from elsewhere brings its bake with it. Empty for none.
+    void setSceneAcousticsDir(std::filesystem::path dir)
+    {
+        m_sceneAcousticsDir = std::move(dir);
+    }
+    /// @brief Whether the IR at @a path was rejected or could not be decoded
+    ///        (see `loadReverbIr`).
+    bool isReverbIrKnownToFail(const std::string& path) const
+    {
+        return m_failedIrLoads.count(path) != 0;
+    }
     /// @brief `loadReverbIr` for a frame that must not wait: the file is read
     ///        and brought to rate and level on @a jobs, and only the upload,
     ///        well under a millisecond, is done here. Call it each frame until
@@ -1351,6 +1364,7 @@ private:
     ///        no repeated log lines.
     std::unordered_set<std::string> m_failedClipLoads;
     std::unordered_set<std::string> m_failedIrLoads;
+    std::filesystem::path m_sceneAcousticsDir;  ///< See setSceneAcousticsDir.
 
     void forgetFailedLoads()
     {

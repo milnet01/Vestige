@@ -456,7 +456,7 @@ TEST(AcousticBaker, AnIndexOverTheSizeCapIsBakedAgain_1732)
     EXPECT_FALSE(r.upToDate);
 }
 
-TEST(AcousticBaker, ProbeIdOrRadiusChangeForcesRebake)
+TEST(AcousticBaker, ANewProbeIdKeepsTheBakeAndANewRadiusForcesOne)
 {
     JobSystem jobs(JobSystemConfig{ 0 });
     const Testing::ScopedTempDir dirScope = stampedTempDir("probe_change_test");
@@ -469,7 +469,7 @@ TEST(AcousticBaker, ProbeIdOrRadiusChangeForcesRebake)
     ageIndex(dir);
     AcousticBakeResult r = bakeAndWrite(oneWall(), 40.0f, { renumbered }, BakeParams{}, jobs, dir.string());
     EXPECT_TRUE(r.ok);
-    EXPECT_FALSE(r.upToDate) << "a new probe id was taken as up to date";
+    EXPECT_TRUE(r.upToDate) << "a reloaded scene, whose entities have new ids, reads as changed";
 
     BakeProbe wider = renumbered;
     wider.influenceRadius = 9.0f;

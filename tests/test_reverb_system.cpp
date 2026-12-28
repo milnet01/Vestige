@@ -5,6 +5,7 @@
 /// @brief ReverbSystem pools a scene's authored zone IRs before the listener
 ///        reaches a zone, and makes every kind of zone heard, in a bare engine
 ///        on OpenAL's null device. POSIX only, as the device helper is.
+#include "audio/acoustic_baker.h"
 #include "audio/audio_engine.h"
 #include "audio/pcm_resample.h"
 #include "audio/reverb_ir_file.h"
@@ -27,6 +28,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <new>
 #include <optional>
@@ -139,6 +142,26 @@ void addZone(AudioRig& rig, const std::string& irPath, float distance)
     entity->addComponent<ReverbZoneComponent>()->irPath = irPath;
 }
 
+/// Gives the rig's scene a bake in @a dir: one probe of 5 m reach, `distance`
+/// metres from the listener, that names `probe.wav` beside the index. Writes
+/// that file too when @a withFile. Set up before the first frame.
+void addBake(AudioRig& rig, const std::filesystem::path& dir, float distance, bool withFile)
+{
+    const std::string scenePath = (dir / "room.json").string();
+    rig.scene->setSourcePath(scenePath);
+    const std::filesystem::path sidecar = acousticsSidecarDir(scenePath);
+    std::filesystem::create_directories(sidecar);
+    const glm::vec3 at = rig.engine.getCamera().getPosition() + glm::vec3(distance, 0.0f, 0.0f);
+    std::ofstream(sidecar / "acoustics_index.json")
+        << R"({"version":)" << kAcousticsIndexVersion << R"(,"probes":[{"id":1,"position":[)"
+        << at.x << ',' << at.y << ',' << at.z
+        << R"(],"influenceRadius":5.0,"wetGain":0.4,"ir":"probe.wav"}]})";
+    if (withFile)
+    {
+        TestAudio::writeTestWavAt(sidecar / "probe.wav", 0.2f);
+    }
+}
+
 /// One frame of @a reverb. Then waits for the files it asked the workers for,
 /// so the next frame finds them read, whatever the machine is doing.
 void frame(AudioRig& rig, ReverbSystem& reverb)
@@ -243,6 +266,43 @@ TEST(ReverbSystemPreload, EnteringAZoneFadesItsReverbIn)
     EXPECT_FLOAT_EQ(reverb.currentWetGain(), 0.0f) << "the swap frame must be dry";
     for (int i = 0; i < 120; ++i) frame(rig, reverb);
     EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    reverb.shutdown();
+}
+
+// --- Baked probes ------------------------------------------------------------
+
+TEST(ReverbSystemProbes, ASceneOutsideTheSandboxPlaysItsOwnBake)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const Testing::ScopedTempDir assets("reverb_assets");
+    const Testing::ScopedTempDir elsewhere("reverb_elsewhere");
+    rig.device().setSandboxRoots({assets.path()});
+    addBake(rig, elsewhere.path(), 0.0f, true);
+
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 120; ++i) frame(rig, reverb);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f) << "the scene's bake was refused";
+    // Only that folder is let in, not the rest of the scene's.
+    const auto beside = TestAudio::writeTestWavAt(elsewhere.path() / "beside.wav", 0.2f);
+    EXPECT_EQ(rig.device().loadReverbIr(beside.string()), 0u);
+    reverb.shutdown();
+}
+
+TEST(ReverbSystemProbes, AProbeWhoseFileIsMissingLeavesTheZone)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const Testing::ScopedTempDir dir("reverb_missing_ir");
+    addBake(rig, dir.path(), 0.0f, false);
+    addZone(rig, "", 0.0f);
+
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 120; ++i) frame(rig, reverb);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f) << "no echo at all";
+    EXPECT_EQ(reverb.currentSlot(), kPresetReverbSlot);
     reverb.shutdown();
 }
 

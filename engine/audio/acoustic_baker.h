@@ -59,7 +59,7 @@ struct BakeTriangle
 /// @brief One acoustic probe to bake, as gathered from the scene.
 struct BakeProbe
 {
-    std::uint32_t id = 0;               ///< Owning entity id (sidecar filename key).
+    std::uint32_t id = 0;               ///< Owning entity id, new on each scene load; only names files and log lines.
     glm::vec3 position = glm::vec3(0.0f);
     float influenceRadius = 10.0f;
 };
@@ -162,8 +162,9 @@ std::vector<BakeTriangle> extractStaticTriangles(const PhysicsWorld& world,
 ///        files written if `probes` is empty).
 ///
 /// Skips the bake (`upToDate`, nothing written) when the existing index has
-/// the same geometry fingerprint, `BakeParams`, sample rate and probe records
-/// and every IR it names exists (design §6.4). Otherwise each bake writes its
+/// the same geometry fingerprint, `BakeParams`, sample rate and probe
+/// positions and radii and every IR it names exists (design §6.4). Probe ids
+/// may differ: they change with each load of the scene. Otherwise each bake writes its
 /// IRs as `probe_<id>_g<generation>_<pid>x<counter>.wav` — names the live
 /// index never uses and no other bake, in any process, shares — then replaces
 /// the index by renaming a temporary file over it. That rename is the commit,

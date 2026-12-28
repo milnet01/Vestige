@@ -2300,7 +2300,15 @@ std::string AudioEngine::reverbIrPathToRead(const std::string& path)
     {
         return {};
     }
-    std::string safePath = validatePath(path);
+    std::string safePath;
+    if (!m_sceneAcousticsDir.empty())
+    {
+        safePath = PathSandbox::validateInsideRoots(path, {m_sceneAcousticsDir});
+    }
+    if (safePath.empty())
+    {
+        safePath = validatePath(path);
+    }
     if (safePath.empty())
     {
         m_failedIrLoads.insert(path);

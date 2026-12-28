@@ -199,7 +199,8 @@ private:
     ///        scene has a bake, taking precedence over authored zones (§6.3).
     ///        Convolution-only (probes are IR, never parametric params); returns
     ///        false — deferring to the zone path — when reverb is off, the
-    ///        backend is parametric, or the scene has no baked probes.
+    ///        backend is parametric, the scene has no baked probes, or that
+    ///        probe's IR does not load.
     bool driveFromBakedProbes(const glm::vec3& listenerPos, float deltaTime, Scene& scene);
 
     static inline const std::string m_name = "Reverb";

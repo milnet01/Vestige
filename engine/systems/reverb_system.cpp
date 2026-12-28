@@ -455,6 +455,7 @@ void ReverbSystem::update(float deltaTime)
             m_bakedProbeRadii.push_back(p.influenceRadius);
         }
 
+        m_audioEngine->setSceneAcousticsDir(acousticsSidecarDir(m_bakedScenePath));
         // A new scene or a re-bake may have written IRs that failed before.
         m_audioEngine->forgetFailedReverbIrLoads();
         m_preloadListStale = true;
@@ -580,6 +581,10 @@ bool ReverbSystem::driveFromBakedProbes(const glm::vec3& listenerPos, float delt
         return false;  // Defensive: non-empty above, so unreachable.
     }
     const LoadedAcousticProbe& probe = m_bakedProbes[static_cast<std::size_t>(winner)];
+    if (m_audioEngine->isReverbIrKnownToFail(probe.irPath))
+    {
+        return false;  // Its file is missing or damaged: the authored zones play.
+    }
     for (const LoadedAcousticProbe& p : m_bakedProbes)
     {
         m_regions.push_back({ p.position, p.influenceRadius });

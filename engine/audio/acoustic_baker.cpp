@@ -208,7 +208,8 @@ bool isUpToDate(const ExistingIndex& existing, const fs::path& dir,
     for (std::size_t i = 0; i < probes.size(); ++i)
     {
         const BakedProbeRecord& r = existing.records[i];
-        if (r.id != probes[i].id || r.position != probes[i].position ||
+        // Not by id: entities get new ids each time the scene is loaded.
+        if (r.position != probes[i].position ||
             r.influenceRadius != probes[i].influenceRadius || !isBareFileName(r.irFile))
         {
             return false;
