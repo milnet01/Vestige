@@ -37,8 +37,11 @@ bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
     const float halfH = camera->orthoHalfHeight;
     const float halfW = halfH * aspectRatio;
     const glm::mat4 proj = glm::ortho(-halfW, halfW, -halfH, halfH, -1.0f, 1.0f);
-    const glm::mat4 view = glm::translate(
-        glm::mat4(1.0f), glm::vec3(-camera->position.x, -camera->position.y, 0.0f));
+    // Until Play moves it, a camera looks from its own object.
+    const glm::vec2 position = camera->hasInitialized
+        ? camera->position
+        : clampToWorldBounds(*camera, glm::vec2(camera->getOwner()->getWorldPosition()));
+    const glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(-position, 0.0f));
     outViewProj = proj * view;
     return true;
 }

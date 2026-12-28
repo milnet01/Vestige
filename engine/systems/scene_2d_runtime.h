@@ -21,7 +21,8 @@ class Physics2DSystem;
 class Scene;
 
 /// @brief Builds the orthographic view-projection of the scene's first
-/// enabled Camera2DComponent. Returns false (and leaves @p outViewProj
+/// enabled Camera2DComponent, seen from its object until stepScene2D has moved
+/// the camera, as in the editor's Edit mode. Returns false (and leaves @p outViewProj
 /// alone) when the scene has no 2D camera, so a 3D scene draws no
 /// sprite pass.
 bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,

@@ -56,6 +56,7 @@ TEST(Scene2DRuntime, ViewProjFramesTheCameraPosition)
     Entity* cam = addCamera(scene);
     auto* c2d = cam->getComponent<Camera2DComponent>();
     c2d->position = glm::vec2(10.0f, 2.0f);
+    c2d->hasInitialized = true;
 
     glm::mat4 vp(1.0f);
     ASSERT_TRUE(computeCamera2DViewProj(scene, 2.0f, vp));
@@ -69,6 +70,31 @@ TEST(Scene2DRuntime, ViewProjFramesTheCameraPosition)
     EXPECT_NEAR(centre.y, 0.0f, 1e-4f);
     EXPECT_NEAR(top.y, 1.0f, 1e-4f);
     EXPECT_NEAR(right.x, 1.0f, 1e-4f);
+}
+
+// 3D_E-1581: in Edit mode nothing had moved the camera yet, and the view stayed
+// at (0, 0) wherever its object was.
+TEST(Scene2DRuntime, ACameraThatHasNotRunLooksFromItsObject)
+{
+    Scene scene("s");
+    Entity* cam = addCamera(scene);
+    cam->transform.position = glm::vec3(10.0f, 0.0f, -10.0f);
+    scene.update(0.0f);
+    const auto placeInView = [&scene](const glm::vec2& point)
+    {
+        glm::mat4 vp(1.0f);
+        EXPECT_TRUE(computeCamera2DViewProj(scene, 1.0f, vp));
+        return glm::vec2(vp * glm::vec4(point, 0.0f, 1.0f));
+    };
+    EXPECT_NEAR(glm::length(placeInView({10.0f, 0.0f})), 0.0f, 1e-4f);
+
+    auto* c2d = cam->getComponent<Camera2DComponent>();
+    c2d->clampToBounds = true;  // as Play will do
+    c2d->worldBounds = glm::vec4(-3.0f, 1.0f, 3.0f, 8.0f);
+    EXPECT_NEAR(glm::length(placeInView({3.0f, 1.0f})), 0.0f, 1e-4f);
+
+    stepScene2D(scene, nullptr, {}, 0.016f);
+    EXPECT_NEAR(glm::length(placeInView({3.0f, 1.0f})), 0.0f, 1e-4f) << "Play starts elsewhere";
 }
 
 TEST(Scene2DRuntime, CameraFollowsThePlayerEntity)

@@ -39,6 +39,16 @@ std::unique_ptr<Component> Camera2DComponent::clone() const
     return c;
 }
 
+glm::vec2 clampToWorldBounds(const Camera2DComponent& camera, const glm::vec2& position)
+{
+    if (!camera.clampToBounds)
+    {
+        return position;
+    }
+    return {std::clamp(position.x, camera.worldBounds.x, camera.worldBounds.z),
+            std::clamp(position.y, camera.worldBounds.y, camera.worldBounds.w)};
+}
+
 void updateCamera2DFollow(Camera2DComponent& camera,
                           const glm::vec2& targetWorldPos,
                           float deltaTime)
@@ -111,15 +121,7 @@ void updateCamera2DFollow(Camera2DComponent& camera,
         camera.position = newPos;
     }
 
-    if (camera.clampToBounds)
-    {
-        camera.position.x = std::clamp(camera.position.x,
-                                       camera.worldBounds.x,
-                                       camera.worldBounds.z);
-        camera.position.y = std::clamp(camera.position.y,
-                                       camera.worldBounds.y,
-                                       camera.worldBounds.w);
-    }
+    camera.position = clampToWorldBounds(camera, camera.position);
 }
 
 } // namespace Vestige

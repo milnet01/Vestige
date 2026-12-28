@@ -77,7 +77,7 @@ public:
     // --- Runtime ---
 
     /// @brief Current camera position in world XY — computed by
-    /// `updateCamera2DFollow` each frame.
+    /// `updateCamera2DFollow` each frame. Means nothing until hasInitialized.
     glm::vec2 position = glm::vec2(0.0f);
 
     /// @brief Current camera velocity (used by the spring integrator).
@@ -88,6 +88,10 @@ public:
     /// sweep-in from the origin on scene load.
     bool hasInitialized = false;
 };
+
+/// @brief @p position moved into the camera's worldBounds; the same place when
+/// clampToBounds is off.
+glm::vec2 clampToWorldBounds(const Camera2DComponent& camera, const glm::vec2& position);
 
 /// @brief Advances a Camera2DComponent toward @p targetWorldPos for
 /// @p deltaTime seconds. Applies the deadzone, critical-damped spring,
