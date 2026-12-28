@@ -170,9 +170,12 @@ void ClothComponent::applyPreset(ClothPresetType type)
     m_simulator->setShearCompliance(preset.solver.shearCompliance);
     m_simulator->setBendCompliance(preset.solver.bendCompliance);
 
-    glm::vec3 windVel = m_simulator->getWindVelocity();
-    float windLen = glm::length(windVel);
-    glm::vec3 windDir = (windLen > 0.001f) ? windVel / windLen : glm::vec3(0.0f, 0.0f, 1.0f);
+    // Not from the wind velocity: at zero strength that has no direction.
+    glm::vec3 windDir = m_simulator->getWindDirection();
+    if (windDir == glm::vec3(0.0f))
+    {
+        windDir = glm::vec3(0.0f, 0.0f, 1.0f);
+    }
     m_simulator->setWind(windDir, preset.windStrength);
     m_simulator->setDragCoefficient(preset.dragCoefficient);
     m_simulator->setFriction(preset.staticFriction, preset.kineticFriction);

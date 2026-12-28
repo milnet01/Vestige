@@ -260,3 +260,27 @@ TEST_F(ClothComponentPresetTest, PresetSetsFriction)
     EXPECT_FLOAT_EQ(cloth.getSimulator().getStaticFriction(), banner.staticFriction);
     EXPECT_FLOAT_EQ(cloth.getSimulator().getKineticFriction(), banner.kineticFriction);
 }
+
+// 3D_E-1502: at zero strength the direction was lost, and the preset's wind
+// blew along +Z.
+TEST_F(ClothComponentPresetTest, PresetKeepsTheWindDirection_1502)
+{
+    ClothConfig cfg;
+    cfg.width = 8;
+    cfg.height = 8;
+    cfg.spacing = 0.1f;
+    ClothComponent cloth;
+    cloth.setBackendPolicy(ClothBackendPolicy::FORCE_CPU);
+    cloth.initialize(cfg, nullptr);
+    ASSERT_TRUE(cloth.isReady());
+
+    const glm::vec3 west(-1.0f, 0.0f, 0.0f);
+    cloth.getSimulator().setWind(west, 0.0f);
+    cloth.applyPreset(ClothPresetType::BANNER);
+    EXPECT_EQ(cloth.getSimulator().getWindDirection(), west);
+
+    cloth.getSimulator().setWind(glm::vec3(0.0f), 0.0f);
+    cloth.applyPreset(ClothPresetType::BANNER);
+    EXPECT_EQ(cloth.getSimulator().getWindDirection(), glm::vec3(0.0f, 0.0f, 1.0f))
+        << "with no direction to keep";
+}
