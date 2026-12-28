@@ -731,6 +731,41 @@ TEST_F(GltfClipValuesTest, LeftoverWeightsAreIgnoredWhenTheMeshHasEnough)
     EXPECT_EQ(Testing::countWarningsContaining("has leftover weights"), before + 3);
 }
 
+// glTF stores rotations and weights as floats or as normalised integers.
+TEST_F(GltfClipValuesTest, NormalisedIntegersAreReadAsTheFractionsTheyStandFor)
+{
+    const auto accessor = [](int componentType, const std::string& type)
+    {
+        return R"("normalized": true, "count": 3, "type": ")" + type
+            + R"(", "componentType": )" + std::to_string(componentType);
+    };
+    const std::string rotation = R"("node": 1, "path": "rotation")";
+
+    const std::vector<int16_t> shorts = {0, 0, 0, 32767, 32767, 0, 0, 0, 0, -32768, 0, 0};
+    EXPECT_EQ(channelValues(loadChannel(shorts, accessor(5122, "VEC4"), rotation, "LINEAR")),
+              (std::vector<float>{0, 0, 0, 1, 1, 0, 0, 0, 0, -1, 0, 0}));
+    const std::vector<int8_t> bytes = {0, 0, 0, 127, 127, 0, 0, 0, 0, -128, 0, 0};
+    EXPECT_EQ(channelValues(loadChannel(bytes, accessor(5120, "VEC4"), rotation, "LINEAR")),
+              (std::vector<float>{0, 0, 0, 1, 1, 0, 0, 0, 0, -1, 0, 0}));
+
+    const std::vector<float> weights = {0.0f, 0.2f, 1.0f};
+    EXPECT_EQ(channelValues(loadChannel(std::vector<uint8_t>{0, 51, 255},
+                                        accessor(5121, "SCALAR"), kWeights, "LINEAR")), weights);
+    EXPECT_EQ(channelValues(loadChannel(std::vector<uint16_t>{0, 13107, 65535},
+                                        accessor(5123, "SCALAR"), kWeights, "LINEAR")), weights);
+}
+
+TEST_F(GltfClipValuesTest, WholeNumbersThatAreNotNormalisedAreRefused)
+{
+    const auto before = Testing::countWarningsContaining("neither floats nor normalised");
+    // Twelve bytes, so that reading them as three floats would fit.
+    const auto model = loadChannel(std::vector<uint8_t>(12, 1),
+        R"("componentType": 5121, "type": "SCALAR", "count": 3)", kWeights, "LINEAR");
+    ASSERT_NE(model, nullptr);
+    EXPECT_TRUE(model->m_animationClips.empty());
+    EXPECT_EQ(Testing::countWarningsContaining("neither floats nor normalised"), before + 1);
+}
+
 // -- What a material's textures ask for and the engine does not have is named.
 
 TEST_F(GltfBoundsChecksTest, TextureSettingsTheEngineIgnoresAreNamed)

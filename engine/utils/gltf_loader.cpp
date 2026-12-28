@@ -1552,7 +1552,46 @@ static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
     Logger::info("glTF skin loaded: " + std::to_string(jointCount) + " joints");
 }
 
-/// @brief Reads float data from an accessor into a flat vector.
+/// @brief One number of an accessor. A normalised integer stands for a fraction
+///        from -1 to 1, or from 0 to 1 when unsigned (glTF 2.0, "Animations").
+static float readComponent(const unsigned char* ptr, int componentType)
+{
+    switch (componentType)
+    {
+        case TINYGLTF_COMPONENT_TYPE_BYTE:
+            return std::max(static_cast<float>(readValue<int8_t>(ptr)) / 127.0f, -1.0f);
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
+            return static_cast<float>(readValue<uint8_t>(ptr)) / 255.0f;
+        case TINYGLTF_COMPONENT_TYPE_SHORT:
+            return std::max(static_cast<float>(readValue<int16_t>(ptr)) / 32767.0f, -1.0f);
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
+            return static_cast<float>(readValue<uint16_t>(ptr)) / 65535.0f;
+        default:
+            return readValue<float>(ptr);
+    }
+}
+
+/// @brief The bytes of one number that readComponent() can read, or 0 when the
+///        accessor's numbers are neither floats nor normalised integers.
+static size_t readableComponentSize(const tinygltf::Accessor& accessor)
+{
+    switch (accessor.componentType)
+    {
+        case TINYGLTF_COMPONENT_TYPE_FLOAT:
+            return sizeof(float);
+        case TINYGLTF_COMPONENT_TYPE_BYTE:
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
+            return accessor.normalized ? 1 : 0;
+        case TINYGLTF_COMPONENT_TYPE_SHORT:
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
+            return accessor.normalized ? 2 : 0;
+        default:
+            return 0;
+    }
+}
+
+/// @brief Reads an accessor of floats or normalised integers into a flat vector
+///        of floats. Empty, with a warning, when it holds anything else.
 static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
                                              int accessorIndex,
                                              int componentsPerElement,
@@ -1560,9 +1599,25 @@ static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
 {
     std::vector<float> result;
 
+    int componentType = TINYGLTF_COMPONENT_TYPE_FLOAT;
+    size_t componentSize = sizeof(float);
+    // An index out of range is reported by validateAccessorData.
+    if (accessorIndex >= 0 && static_cast<size_t>(accessorIndex) < gltfModel.accessors.size())
+    {
+        const auto& accessor = gltfModel.accessors[static_cast<size_t>(accessorIndex)];
+        componentType = accessor.componentType;
+        componentSize = readableComponentSize(accessor);
+        if (componentSize == 0)
+        {
+            Logger::warning("glTF: numbers are neither floats nor normalised integers for "
+                + std::string(label));
+            return result;
+        }
+    }
+
+    const size_t cpe = static_cast<size_t>(componentsPerElement);
     const AccessorData data = validateAccessorData(
-        gltfModel, accessorIndex,
-        sizeof(float) * static_cast<size_t>(componentsPerElement), label);
+        gltfModel, accessorIndex, componentSize * cpe, label);
     if (!data)
     {
         return result;
@@ -1570,8 +1625,7 @@ static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
 
     // Guard against attacker-controlled accessor.count * componentsPerElement
     // overflowing size_t — silent overflow would size result to a tiny vector
-    // and the memcpy below would walk off the end. (AUDIT H2.)
-    const size_t cpe = static_cast<size_t>(componentsPerElement);
+    // and the loop below would walk off the end. (AUDIT H2.)
     if (componentsPerElement <= 0 || data.count > SIZE_MAX / cpe)
     {
         Logger::warning("glTF: accessor.count * componentsPerElement overflows size_t for "
@@ -1582,7 +1636,10 @@ static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
 
     for (size_t i = 0; i < data.count; i++)
     {
-        std::memcpy(&result[i * cpe], data.at(i), sizeof(float) * cpe);
+        for (size_t c = 0; c < cpe; c++)
+        {
+            result[i * cpe + c] = readComponent(data.at(i) + c * componentSize, componentType);
+        }
     }
 
     return result;
