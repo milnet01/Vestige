@@ -353,7 +353,7 @@ class PhysicsDebugDraw {
 };
 ```
 
-**`bvh.h`**, **`spatial_hash.h`**, **`cloth_mesh_collider.h`**, **`cloth_constraint_graph.h`**, **`collider_generator.h`**, **`deformable_mesh.h`**, **`jolt_helpers.h`** — supporting primitives, see header for full surface.
+**`bvh.h`**, **`spatial_hash.h`**, **`cloth_mesh_collider.h`**, **`cloth_constraint_graph.h`**, **`collider_generator.h`**, **`deformable_mesh.h`**, **`jolt_helpers.h`**, **`triangle_weld.h`** — supporting primitives, see header for full surface.
 
 **Non-obvious contract details:**
 

@@ -6,11 +6,11 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "physics/rigid_body.h"
 #include "physics/jolt_helpers.h"
+#include "physics/triangle_weld.h"
 #include "renderer/mesh.h"
 #include "scene/component_limits.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
-#include "utils/weld.h"
 #include "core/logger.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -21,7 +21,6 @@
 #include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 
-#include <array>
 #include <cmath>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -116,32 +115,6 @@ JPH::RefConst<JPH::Shape> makeHull(const std::vector<glm::vec3>& vertices)
     return result.Get();
 }
 
-/// The triangles by the first vertex at each place. Jolt looks for the edges two
-/// triangles share by vertex number, and things sliding over a floor catch on
-/// one it takes for an outer edge.
-JPH::IndexedTriangleList weldTriangles(const std::vector<glm::vec3>& vertices,
-                                       const std::vector<uint32_t>& indices)
-{
-    const std::vector<uint32_t> first = firstWithSameKey(vertices.size(), [&vertices](size_t v)
-    {
-        const glm::vec3 place = vertices[v] + 0.0f;
-        return std::array<float, 3>{place.x, place.y, place.z};
-    });
-    // An index past the vertices stays, for Jolt to report.
-    const auto weld = [&first](uint32_t index)
-    {
-        return index < first.size() ? first[index] : index;
-    };
-    JPH::IndexedTriangleList triangles;
-    triangles.reserve(indices.size() / 3);
-    for (size_t i = 0; i + 2 < indices.size(); i += 3)
-    {
-        triangles.push_back(JPH::IndexedTriangle(weld(indices[i]), weld(indices[i + 1]),
-                                                 weld(indices[i + 2])));
-    }
-    return triangles;
-}
-
 /// The triangles as a shape for a static body; null, with the reason in the
 /// log, when they give none.
 JPH::RefConst<JPH::Shape> makeTriangles(const std::vector<glm::vec3>& vertices,
@@ -153,14 +126,22 @@ JPH::RefConst<JPH::Shape> makeTriangles(const std::vector<glm::vec3>& vertices,
         return nullptr;
     }
 
+    // An index past the vertices stays, for Jolt to report.
+    const WeldedTriangles mesh = weldTriangles(vertices, indices);
     JPH::VertexList joltVerts;
-    joltVerts.reserve(vertices.size());
-    for (const auto& v : vertices)
+    joltVerts.reserve(mesh.vertices.size());
+    for (const auto& v : mesh.vertices)
     {
         joltVerts.push_back(JPH::Float3(v.x, v.y, v.z));
     }
+    JPH::IndexedTriangleList triangles;
+    triangles.reserve(mesh.triangles.size());
+    for (const auto& corners : mesh.triangles)
+    {
+        triangles.push_back(JPH::IndexedTriangle(corners[0], corners[1], corners[2]));
+    }
 
-    JPH::MeshShapeSettings settings(std::move(joltVerts), weldTriangles(vertices, indices));
+    JPH::MeshShapeSettings settings(std::move(joltVerts), std::move(triangles));
     JPH::ShapeSettings::ShapeResult result = settings.Create();
     if (result.HasError())
     {

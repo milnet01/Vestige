@@ -838,17 +838,20 @@ TEST(RigidBody, TooSmallShapeIsReported)
     world.shutdown();
 }
 
-// 3D_E-1604: a mesh shaded flat shares no vertex between its triangles. Jolt then
-// took every inner edge of a floor for an outer one, and pushed sideways there.
-TEST(RigidBody, AFlatFloorOfSeparateTrianglesHasNoInnerEdges_1604)
+namespace
+{
+
+/// Expects a floor of two triangles, which meet at the edge x = z, to push a
+/// ball beside that edge straight up.
+void expectNoInnerEdge(const std::vector<glm::vec3>& vertices, const std::vector<uint32_t>& indices)
 {
     PhysicsWorld world;
     ASSERT_TRUE(world.initialize());
     Entity floor("Floor");
     auto* rb = floor.addComponent<RigidBody>();
     rb->shapeType = CollisionShapeType::MESH;
-    rb->collisionVertices = {{-2, 0, -2}, {-2, 0, 2}, {2, 0, 2}, {-2, 0, -2}, {2, 0, 2}, {2, 0, -2}};
-    rb->collisionIndices = {0, 1, 2, 3, 4, 5};
+    rb->collisionVertices = vertices;
+    rb->collisionIndices = indices;
     floor.update(0.0f);
     rb->createBody(world);
     ASSERT_TRUE(rb->hasBody());
@@ -868,4 +871,22 @@ TEST(RigidBody, AFlatFloorOfSeparateTrianglesHasNoInnerEdges_1604)
     }
     rb->destroyBody();
     world.shutdown();
+}
+
+}  // namespace
+
+// 3D_E-1604: a mesh shaded flat shares no vertex between its triangles. Jolt then
+// took every inner edge of a floor for an outer one, and pushed sideways there.
+TEST(RigidBody, AFlatFloorOfSeparateTrianglesHasNoInnerEdges_1604)
+{
+    expectNoInnerEdge({{-2, 0, -2}, {-2, 0, 2}, {2, 0, 2}, {-2, 0, -2}, {2, 0, 2}, {2, 0, -2}},
+                      {0, 1, 2, 3, 4, 5});
+}
+
+// Each triangle again, reversed and with vertices of its own.
+TEST(RigidBody, ADoubleSidedFloorHasNoInnerEdges_1604)
+{
+    expectNoInnerEdge({{-2, 0, -2}, {-2, 0, 2}, {2, 0, 2}, {-2, 0, -2}, {2, 0, 2}, {2, 0, -2},
+                       {2, 0, 2}, {-2, 0, 2}, {-2, 0, -2}, {2, 0, -2}, {2, 0, 2}, {-2, 0, -2}},
+                      {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11});
 }

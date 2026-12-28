@@ -264,6 +264,7 @@ set(ENGINE_SOURCES
     physics/physics_world.cpp
     physics/static_collider_bodies.cpp
     physics/rigid_body.cpp
+    physics/triangle_weld.cpp
     physics/joint_component.cpp
     physics/physics_scene_sync.cpp
     physics/physics_character_controller.cpp
