@@ -21,6 +21,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -28,6 +29,7 @@
 #include <map>
 #include <set>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 
 namespace Vestige
@@ -283,6 +285,32 @@ static constexpr size_t RGBA8_BYTES = 4;
 /// Bytes per pixel of an EXR image on the GPU (RGBA16F).
 static constexpr size_t RGBA16F_BYTES = 8;
 
+/// @brief Turns each %XX of a URI back into the character it stands for. A %
+///        that starts no such code stays, and so does %00, which would cut the
+///        path short.
+static std::string decodeUri(const std::string& uri)
+{
+    std::string decoded;
+    decoded.reserve(uri.size());
+    for (size_t i = 0; i < uri.size(); ++i)
+    {
+        if (uri[i] == '%' && i + 2 < uri.size())
+        {
+            const char* const digits = uri.data() + i + 1;
+            unsigned int code = 0;
+            const auto [end, error] = std::from_chars(digits, digits + 2, code, 16);
+            if (error == std::errc() && end == digits + 2 && code != 0)
+            {
+                decoded += static_cast<char>(code);
+                i += 2;
+                continue;
+            }
+        }
+        decoded += uri[i];
+    }
+    return decoded;
+}
+
 /// @brief What loading the image files beside one model needs and has done.
 struct ImageFiles
 {
@@ -299,10 +327,13 @@ struct ImageFiles
 static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image, bool linear,
                                               ImageFiles& context)
 {
+    // Decoded before the sandbox check, so an escaped ".." is refused too.
+    const std::string uri = decodeUri(image.uri);
+
     // Phase 10.9 Slice 5 D5: a path that resolveUri rejects gets the default
     // texture without passing "" on to loadTexture, which would log a second
     // warning that names no path.
-    const std::string fullPath = resolveUri(context.gltfDir, image.uri);
+    const std::string fullPath = resolveUri(context.gltfDir, uri);
     if (fullPath.empty())
     {
         return nullptr;
@@ -325,7 +356,7 @@ static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image, bool
     int height = 0;
     int channels = 0;
     const bool measured = stbi_info(fullPath.c_str(), &width, &height, &channels) != 0;
-    if (measured && !context.pixels.take(width, height, RGBA8_BYTES, image.uri))
+    if (measured && !context.pixels.take(width, height, RGBA8_BYTES, uri))
     {
         return nullptr;
     }
@@ -335,12 +366,11 @@ static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image, bool
     // linked folder keys its textures below the asset root and a
     // saved scene keeps them (3D_E-0874).
     const std::string lexicalPath =
-        (std::filesystem::path(context.gltfDir) / image.uri).lexically_normal().string();
+        (std::filesystem::path(context.gltfDir) / uri).lexically_normal().string();
     auto texture = context.resourceManager.loadTexture(lexicalPath, linear);
     // stb cannot measure an EXR file, so that one is counted once it is loaded.
     if (!measured && texture
-        && !context.pixels.take(texture->getWidth(), texture->getHeight(), RGBA16F_BYTES,
-                                image.uri))
+        && !context.pixels.take(texture->getWidth(), texture->getHeight(), RGBA16F_BYTES, uri))
     {
         return nullptr;
     }

@@ -1057,4 +1057,29 @@ TEST_F(GltfBoundsChecksTest, AnEmptyDataUriBufferStillRefusesTheModel_1757)
     EXPECT_EQ(GltfLoader::load(m_gltfPath.string(), rm), nullptr);
 }
 
+
+// 3D_E-1599.
+TEST_F(GltfIndexRangeTest, AnEscapedImageFileNameIsDecodedBeforeTheSandboxCheck_1599)
+{
+    const Testing::ScopedTempDir dir("gltf_uri");
+    const fs::path model = dir.path() / "model";
+    fs::create_directories(model);
+    const std::array<unsigned char, 4 * 4 * 4> pixels{};
+    for (const fs::path& png : {model / "Base Color+100%.png", dir.path() / "outside.png"})
+    {
+        ASSERT_NE(stbi_write_png(png.string().c_str(), 4, 4, 4, pixels.data(), 16), 0);
+    }
+    std::ofstream{model / "test.gltf"} << gltfWithImages(
+        R"({"uri": "Base%20Color+100%.png"}, {"uri": "%2e%2E%2foutside.png"})", kWholePng);
+
+    ResourceManager rm;
+    const auto escapes = Testing::countWarningsContaining("URI escapes asset directory");
+    const auto loaded = GltfLoader::load((model / "test.gltf").string(), rm);
+    ASSERT_NE(loaded, nullptr);
+    ASSERT_EQ(loaded->m_textures.size(), 2u);
+    EXPECT_NE(loaded->m_textures[0], rm.getDefaultTexture());
+    EXPECT_EQ(loaded->m_textures[1], rm.getDefaultTexture());
+    EXPECT_EQ(Testing::countWarningsContaining("URI escapes asset directory"), escapes + 1);
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test
