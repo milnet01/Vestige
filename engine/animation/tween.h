@@ -129,6 +129,7 @@ private:
     /// Fires events crossed moving from `from` to `to` in one direction:
     /// (from, to] forward, [to, from) backward. `includeStart` also fires an
     /// event sitting exactly on `from`: the tween's first active update.
+    /// A tween that a callback of this update() stopped fires nothing more.
     void fireLeg(float from, float to, bool includeStart = false);
     /// Fires each cycle of a looping update that restarted `restarts` times,
     /// calling onLoop at each restart.

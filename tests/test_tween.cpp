@@ -745,3 +745,66 @@ TEST(TransformTweenTest, ACopyRunsItsOwnStartTween)
     tweens->setEnabled(false);
     EXPECT_FALSE(e.clone()->getComponent<TweenManager>()->isEnabled());
 }
+
+// 3D_E-1484: at 0.7 s of a 0.1 s loop the cycle count and the progress were
+// rounded to different sides of the loop point.
+TEST(TweenTest, ALoopPointFiresEachEventOnce_1484)
+{
+    float value = 0.0f;
+    int early = 0;
+    int late = 0;
+    int loops = 0;
+    auto tween = Tween::floatTween(&value, 0.0f, 1.0f, 0.1f);
+    tween.setPlayback(TweenPlayback::LOOP);
+    tween.addEvent(0.25f, [&early]() { ++early; });
+    tween.addEvent(0.75f, [&late]() { ++late; });
+    tween.onLoop([&loops]() { ++loops; });
+
+    tween.update(0.65f);
+    EXPECT_EQ(early, 7);
+    EXPECT_EQ(late, 6);
+    tween.update(0.05f);
+    tween.update(0.05f);
+    EXPECT_EQ(early, 8);
+    EXPECT_EQ(late, 7);
+    EXPECT_EQ(loops, 7);
+}
+
+// 3D_E-1484: once a callback has stopped the tween, nothing more happens.
+TEST(TweenTest, StoppingInACallbackFiresNothingMore_1484)
+{
+    for (const TweenPlayback playback : {TweenPlayback::LOOP, TweenPlayback::PING_PONG})
+    {
+        for (const bool stopInOnLoop : {true, false})
+        {
+            SCOPED_TRACE(stopInOnLoop ? "stopped in onLoop" : "stopped in an event");
+            float value = 0.0f;
+            std::string calls;
+            auto tween = Tween::floatTween(&value, 0.0f, 1.0f, 1.0f);
+            const auto stop = [&]()
+            {
+                tween.stop();
+                value = 42.0f;
+            };
+            tween.setPlayback(playback);
+            tween.addEvent(0.5f, [&calls]() { calls += '5'; });
+            tween.addEvent(0.9f, [&, stopInOnLoop]()
+            {
+                calls += '9';
+                if (!stopInOnLoop)
+                {
+                    stop();
+                }
+            });
+            tween.addEvent(0.95f, [&calls]() { calls += 'x'; });
+            tween.onLoop([&]()
+            {
+                calls += 'L';
+                stop();
+            });
+            tween.update(3.7f);
+            EXPECT_EQ(calls, stopInOnLoop ? "59xL" : "59");
+            EXPECT_EQ(value, 42.0f) << "it wrote over the value set by the callback";
+        }
+    }
+}

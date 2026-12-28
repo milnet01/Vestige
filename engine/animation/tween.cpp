@@ -193,8 +193,10 @@ void Tween::update(float deltaTime)
     {
         // The change of whole-cycle count since the last update; one update
         // can span several cycles.
-        loopRestarts = std::floor(activeTime / m_duration) - std::floor(prevActive / m_duration);
-        newProgress = std::fmod(activeTime, m_duration) / m_duration;
+        const float cycle = std::floor(activeTime / m_duration);
+        loopRestarts = cycle - std::floor(prevActive / m_duration);
+        // From the same cycle count: fmod can round to the other side of a loop point.
+        newProgress = std::clamp((activeTime - cycle * m_duration) / m_duration, 0.0f, 1.0f);
         break;
     }
     case TweenPlayback::PING_PONG:
@@ -322,6 +324,10 @@ void Tween::fireLeg(float from, float to, bool includeStart)
 {
     for (auto& evt : m_events)
     {
+        if (m_stoppedInUpdate)
+        {
+            return;
+        }
         bool crossed = false;
         if (to >= from)
         {
@@ -358,7 +364,7 @@ void Tween::firePingPongLegs(float oldProgress, float newProgress,
     // turnaround, every whole half in between, and the start of the last
     // half up to newProgress.
     fireLeg(oldProgress, isForwardHalf(firstHalf) ? 1.0f : 0.0f, includeStart);
-    for (float half = firstHalf + 1.0f; half <= lastHalf; half += 1.0f)
+    for (float half = firstHalf + 1.0f; half <= lastHalf && !m_stoppedInUpdate; half += 1.0f)
     {
         if (m_onLoop)
         {
