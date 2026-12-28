@@ -64,8 +64,8 @@ public:
     static constexpr int MAX_BONES = 128;
 
     /// @brief Creates the renderer and initializes OpenGL state.
-    /// @param eventBus Unused: the renderer subscribes to no events (the engine
-    ///        sizes its render targets each frame).
+    /// @param eventBus Tells the renderer when a scene is unloaded; it must
+    ///        outlive the renderer.
     explicit Renderer(EventBus& eventBus);
     ~Renderer();
 
@@ -692,6 +692,9 @@ public:
     static constexpr int MIN_INSTANCE_BATCH_SIZE = 2;
 
 private:
+    EventBus& m_eventBus;
+    SubscriptionId m_sceneUnloadedSub = 0;
+
     void uploadLightUniforms(const Camera& camera);
     /// @brief Binds what screen_quad.frag.glsl's scene-effects stage reads:
     ///        SSAO, contact shadows, fog and the underwater tint.
@@ -721,8 +724,8 @@ private:
     ///        shadow-casting point lights.
     void applySceneLights(const SceneRenderData& renderData);
 
-    /// @brief Warns how many lights the limits left out, once each time either
-    ///        number changes.
+    /// @brief Warns how many lights the limits left out, once for each new
+    ///        highest number in a scene.
     void warnIfLightsDropped(size_t pointLights, size_t spotLights);
     /// @brief Draws the shadow maps a probe bake samples (3D_E-0731): the sun's,
     ///        fitted to everything that casts, and the point lights'.
@@ -840,8 +843,8 @@ private:
     DirectionalLight m_directionalLight;
     std::vector<PointLight> m_pointLights;
     std::vector<SpotLight> m_spotLights;
-    size_t m_droppedPointLights = 0;  ///< Over MAX_POINT_LIGHTS in the last scene drawn.
-    size_t m_droppedSpotLights = 0;   ///< Over MAX_SPOT_LIGHTS in the last scene drawn.
+    size_t m_reportedDroppedPointLights = 0;  ///< Most this scene's warnings named.
+    size_t m_reportedDroppedSpotLights = 0;   ///< Most this scene's warnings named.
     bool m_hasDirectionalLight;
     bool m_isWireframe;
 

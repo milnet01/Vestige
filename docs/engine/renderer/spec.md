@@ -401,7 +401,7 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
 **Steady-state per-frame (`Engine::run` calls into `Renderer` once per frame; see `Renderer::renderScene`, `Renderer::beginFrame`, `Renderer::endFrame` in `engine/renderer/renderer.cpp`):**
 
 1. **Scene gather (caller side).** `Engine::run` → `SceneManager::collectRenderData(out, photosensitiveEnabled, limits)` → fills the reusable `SceneRenderData` (opaque + transparent + cloth + particles + water + lights). The renderer never walks the scene graph directly.
-2. **Light upload.** `renderScene` calls `applySceneLights(renderData)` first, which replaces the directional, point and spot lights with `renderData`'s, dropping any past `MAX_POINT_LIGHTS` / `MAX_SPOT_LIGHTS`, with a warning each time the number dropped changes.
+2. **Light upload.** `renderScene` calls `applySceneLights(renderData)` first, which replaces the directional, point and spot lights with `renderData`'s, dropping any past `MAX_POINT_LIGHTS` / `MAX_SPOT_LIGHTS`, with a warning for each new highest number dropped in a scene.
 3. **`beginFrame()`.** Decide TAA / SMAA / MSAA mode → bind the appropriate scene FBO (TAA + SMAA use the non-MSAA `m_taaSceneFbo`; MSAA uses `m_msaaFbo`). Apply `glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE)` (reverse-Z) + `glDepthFunc(GL_GEQUAL)` + `glClearDepth(0.0f)`. Clear color + depth.
 4. **`renderScene(renderData, camera, aspect, …)`.** Steady path:
    1. **Frustum cull** opaque + transparent + shadow-caster lists into the pre-allocated `m_culledItems / m_sortedTransparentItems / m_shadowCasterItems` vectors (capacity preserved across frames; AUDIT H9). Stats land in `m_cullingStats`.
@@ -628,7 +628,7 @@ Renderer-side accessibility surfaces (each is wired through one of `engine/core/
 
 | Dependency | Type | Why |
 |------------|------|-----|
-| `engine/core/event_bus.h` | engine subsystem | The constructor still takes the `EventBus`; the renderer subscribes to no events. |
+| `engine/core/event_bus.h` | engine subsystem | The renderer subscribes to `SceneUnloadedEvent`, to start the dropped-lights warning afresh. The bus must outlive it. |
 | `engine/scene/scene.h` (`SceneRenderData`, `RenderItem`, `ClothRenderItem`) | engine subsystem | The renderer's input format. Renderer only reads; scene fills. |
 | `engine/scene/water_surface.h`, `engine/scene/particle_emitter.h` | engine subsystem | Component types consumed by the satellite renderers. |
 | `engine/animation/morph_target.h` | engine subsystem | `Vertex` + morph SSBO upload path. |

@@ -28,6 +28,7 @@
 #include "profiler/gpu_timer.h"
 #include "scene/scene.h"
 #include "core/logger.h"
+#include "core/system_events.h"
 #include "utils/frustum.h"
 
 namespace Vestige
@@ -114,8 +115,9 @@ static void GLAPIENTRY glDebugCallback(
 
 // Frustum plane extraction and AABB-vs-frustum testing moved to utils/frustum.h
 
-Renderer::Renderer(EventBus& /*eventBus*/)
-    : m_hasDirectionalLight(true)
+Renderer::Renderer(EventBus& eventBus)
+    : m_eventBus(eventBus)
+    , m_hasDirectionalLight(true)
     , m_isWireframe(false)
 {
     // Enable OpenGL debug output (debug builds only — zero cost in release)
@@ -146,6 +148,16 @@ Renderer::Renderer(EventBus& /*eventBus*/)
 
     // Default clear color (dark grey)
     glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
+
+    m_sceneUnloadedSub = eventBus.subscribe<SceneUnloadedEvent>(
+        [this](const SceneUnloadedEvent& event)
+        {
+            if (!event.restoring)
+            {
+                m_reportedDroppedPointLights = 0;
+                m_reportedDroppedSpotLights = 0;
+            }
+        });
 
     // No WindowResizeEvent handler: the engine sizes the render targets every
     // frame (viewport panel in edit mode, scaled play resolution in play
@@ -232,6 +244,7 @@ Renderer::Renderer(EventBus& /*eventBus*/)
 
 Renderer::~Renderer()
 {
+    m_eventBus.unsubscribe(m_sceneUnloadedSub);
     if (m_ssaoNoiseTexture != 0)
     {
         glDeleteTextures(1, &m_ssaoNoiseTexture);
@@ -3941,19 +3954,17 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
 
 void Renderer::warnIfLightsDropped(size_t pointLights, size_t spotLights)
 {
-    if (pointLights == m_droppedPointLights && spotLights == m_droppedSpotLights)
+    // Only a new highest count: a fire's light comes and goes with its flames.
+    if (pointLights <= m_reportedDroppedPointLights && spotLights <= m_reportedDroppedSpotLights)
     {
         return;
     }
-    m_droppedPointLights = pointLights;
-    m_droppedSpotLights = spotLights;
-    if (pointLights + spotLights > 0)
-    {
-        Logger::warning("Too many lights in the scene: "
-            + std::to_string(pointLights) + " point (limit " + std::to_string(MAX_POINT_LIGHTS)
-            + ") and " + std::to_string(spotLights) + " spot (limit "
-            + std::to_string(MAX_SPOT_LIGHTS) + ") lights over the limit are not lit");
-    }
+    m_reportedDroppedPointLights = std::max(m_reportedDroppedPointLights, pointLights);
+    m_reportedDroppedSpotLights = std::max(m_reportedDroppedSpotLights, spotLights);
+    Logger::warning("Too many lights in the scene: "
+        + std::to_string(pointLights) + " point (limit " + std::to_string(MAX_POINT_LIGHTS)
+        + ") and " + std::to_string(spotLights) + " spot (limit "
+        + std::to_string(MAX_SPOT_LIGHTS) + ") lights over the limit are not lit");
 }
 
 void Renderer::applySceneLights(const SceneRenderData& renderData)

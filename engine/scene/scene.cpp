@@ -529,7 +529,7 @@ void Scene::collectRenderDataRecursive(
                 emColor = mat->getEmissive() * mat->getEmissiveStrength();
             }
 
-            if (emColor != glm::vec3(0.0f) && static_cast<int>(data.pointLights.size()) < MAX_POINT_LIGHTS)
+            if (emColor != glm::vec3(0.0f))
             {
                 PointLight pl;
                 pl.position = entity.getWorldPosition();
