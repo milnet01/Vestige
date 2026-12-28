@@ -99,19 +99,15 @@ def _refuse_real_folder(link: pathlib.Path) -> None:
             f"{link} is a real folder, not a link. Move it away, then run again.")
 
 
-def fetch_pack(folder: str, uid: str, page: str, token: str,
-               out_root: pathlib.Path = LIB_TREES) -> dict:
-    """Resolve the temporary glTF download URL, fetch the zip, extract into the library.
-
-    out_root selects the library category directory — Trees/ by default.
-    """
+def fetch_pack(folder: str, uid: str, page: str, token: str) -> dict:
+    """Resolve the temporary glTF download URL, fetch the zip, extract into the library."""
     _refuse_real_folder(NATURE_LOCAL / f"{folder}_sketchfab_gltf")
     info = json.loads(_get(DOWNLOAD_API.format(uid), token))
     if "gltf" not in info:
         raise RuntimeError(f"{folder}: no glTF download offered (keys: {list(info)})")
     zip_bytes = _get(info["gltf"]["url"])  # signed URL, no auth header needed
 
-    out_dir = out_root / f"{folder}_sketchfab_gltf"
+    out_dir = LIB_TREES / f"{folder}_sketchfab_gltf"
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".zip") as tmp:
         tmp.write(zip_bytes)

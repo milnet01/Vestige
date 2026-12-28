@@ -91,10 +91,11 @@ class SketchfabFetcher(unittest.TestCase):
             root = pathlib.Path(d)
             with mock.patch.object(sk, "_get", fake_get), \
                     mock.patch.object(sk, "NATURE_LOCAL", root / "local"), \
+                    mock.patch.object(sk, "LIB_TREES", root / "lib"), \
                     mock.patch.object(sk, "MAX_UNZIPPED_BYTES", 1024, create=True):
                 (root / "local").mkdir()
                 with self.assertRaises(RuntimeError):
-                    sk.fetch_pack("p", "uid", "page", "tok", out_root=root / "lib")
+                    sk.fetch_pack("p", "uid", "page", "tok")
             self.assertEqual([p for p in (root / "lib").rglob("*") if p.is_file()], [])
 
     def test_token_not_sent_to_another_host(self):
