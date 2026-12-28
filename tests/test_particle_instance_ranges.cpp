@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_particle_instance_ranges.cpp
-/// @brief 3D_E-1208 — each particle emitter draws from its own range of the
-///        instance buffers.
+/// @brief What ParticleRenderer hands the graphics card for each emitter: its
+///        own range of the instance buffers (3D_E-1208), farthest particle
+///        first when alpha-blended, and a texture on every sampler (3D_E-1507).
 ///
 /// Every emitter used to upload its particles to the start of the same four
 /// buffers, while the emitter before it might still be drawing from there,
@@ -19,6 +20,7 @@
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -70,4 +72,73 @@ TEST_F(ParticleInstanceRangeTest, ASecondEmitterLeavesTheFirstEmittersParticlesI
     const std::vector<glm::vec3> expected(data.positions.begin(),
                                           data.positions.begin() + data.count);
     EXPECT_EQ(start, expected);
+}
+
+// 3D_E-1507: "over" blending is only right when far particles draw first.
+TEST_F(ParticleInstanceRangeTest, AlphaBlendedParticlesDrawFarthestFirst)
+{
+    ParticleRenderer renderer;
+    ASSERT_TRUE(renderer.init(assetDir()));
+
+    ParticleEmitterComponent smoke;
+    smoke.getConfig().emissionRate = 60.0f;
+    smoke.getConfig().blendMode = ParticleEmitterConfig::BlendMode::ALPHA_BLEND;
+    smoke.update(0.5f);
+    const ParticleData& data = smoke.getData();
+    ASSERT_GT(data.count, 4);
+
+    // Looks straight down, so the lowest particle is the farthest.
+    const Camera camera(glm::vec3(0.0f, 50.0f, 0.0f), -90.0f, -89.0f);
+    const glm::mat4 view = camera.getViewMatrix();
+    const auto viewZ = [&view](const glm::vec3& p) { return (view * glm::vec4(p, 1.0f)).z; };
+    const auto farFirst = [&viewZ](const glm::vec3& a, const glm::vec3& b)
+    { return viewZ(a) < viewZ(b); };
+    ASSERT_FALSE(std::is_sorted(data.positions.begin(), data.positions.begin() + data.count,
+                                farFirst))
+        << "the particles spawned in order, so nothing was tested";
+
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakCheck;  // llvmpipe's first-draw state
+        renderer.render({{&smoke, glm::mat4(1.0f)}}, camera, glm::mat4(1.0f));
+    }
+
+    std::vector<glm::vec3> drawn(static_cast<size_t>(data.count));
+    glGetNamedBufferSubData(renderer.getInstancePositionBuffer(), 0,
+                            static_cast<GLsizeiptr>(drawn.size() * sizeof(glm::vec3)),
+                            drawn.data());
+    for (size_t i = 1; i < drawn.size(); ++i)
+    {
+        EXPECT_LE(viewZ(drawn[i - 1]), viewZ(drawn[i]) + 1e-4f)
+            << "particle " << i << " is farther than the one drawn before it";
+    }
+}
+
+// 3D_E-1507: Mesa rejects a draw whose shader declares a sampler with no
+// texture on its unit, even when the shader never reads it.
+TEST_F(ParticleInstanceRangeTest, AnUntexturedHardParticleDrawHasATextureOnBothSamplers)
+{
+    ParticleRenderer renderer;
+    ASSERT_TRUE(renderer.init(assetDir()));
+    ParticleEmitterComponent emitter;
+    emitter.getConfig().emissionRate = 20.0f;
+    emitter.update(0.5f);
+    ASSERT_GT(emitter.getData().count, 0);
+
+    glBindTextureUnit(0, 0);
+    glBindTextureUnit(1, 0);
+    while (glGetError() != GL_NO_ERROR) {}
+    const Camera camera(glm::vec3(0.0f, 0.0f, 10.0f), -90.0f, 0.0f);
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakCheck;  // llvmpipe's first-draw state
+        renderer.render({{&emitter, glm::mat4(1.0f)}}, camera, glm::mat4(1.0f));
+    }
+    EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
+    for (GLuint unit = 0; unit < 2; ++unit)
+    {
+        GLint bound = 0;
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        EXPECT_NE(bound, 0) << "no texture on unit " << unit;
+    }
+    glActiveTexture(GL_TEXTURE0);
 }

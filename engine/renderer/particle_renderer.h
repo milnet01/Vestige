@@ -15,6 +15,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Vestige { class GPUParticleEmitter; }  // Forward declaration
@@ -86,6 +87,15 @@ private:
     void ensureInstanceBufferCapacity(int count);
     GLuint getOrLoadTexture(const std::string& path);
 
+    /// @brief Binds the particle texture to unit 0, or a white fallback when
+    ///        there is none.
+    /// @return True when the emitter's own texture was bound.
+    bool bindParticleTexture(const std::string& path);
+
+    /// @brief Fills the m_sorted* arrays with the live particles, farthest
+    ///        from the camera first.
+    void sortBackToFront(const ParticleData& data, const glm::mat4& view);
+
     Shader m_shader;
     Shader m_gpuShader;    ///< GPU particle billboard shader (reads from SSBO)
     std::string m_assetPath;
@@ -106,6 +116,14 @@ private:
     /// First unclaimed instance. Each emitter takes the next range, so it never
     /// overwrites one an earlier draw may still be reading (3D_E-1208).
     int m_instanceCursor = 0;
+
+    // One alpha-blended emitter's particles in draw order, kept between frames
+    // for their memory.
+    std::vector<std::pair<float, size_t>> m_sortOrder;  ///< View-space z and particle index.
+    std::vector<glm::vec3> m_sortedPositions;
+    std::vector<glm::vec4> m_sortedColors;
+    std::vector<float> m_sortedSizes;
+    std::vector<float> m_sortedAges;
 
     // Texture cache (path → texture; a null entry is a failed load, not retried)
     std::unordered_map<std::string, std::unique_ptr<Texture>> m_textureCache;

@@ -5,9 +5,14 @@
 /// @brief Instanced billboard renderer for particle systems.
 #include "renderer/particle_renderer.h"
 #include "utils/asset_path.h"
+#include "renderer/sampler_fallback.h"
 #include "renderer/scoped_blend_state.h"
 #include "scene/gpu_particle_emitter.h"
 #include "core/logger.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace Vestige
 {
@@ -263,10 +268,12 @@ void ParticleRenderer::render(
     // Soft particles: bind depth texture
     bool softParticles = (depthTexture != 0 && screenWidth > 0 && screenHeight > 0);
     m_shader.setBool("u_softParticles", softParticles);
+    // Both samplers always get a texture, used or not (sampler_fallback.h).
+    glBindTextureUnit(1, softParticles ? depthTexture : sharedSamplerFallback().getSampler2D());
+    m_shader.setInt("u_depthTexture", 1);
+    m_shader.setInt("u_texture", 0);
     if (softParticles)
     {
-        glBindTextureUnit(1, depthTexture);
-        m_shader.setInt("u_depthTexture", 1);
         m_shader.setVec2("u_screenSize", glm::vec2(
             static_cast<float>(screenWidth), static_cast<float>(screenHeight)));
         m_shader.setFloat("u_cameraNear", cameraNear);
@@ -320,22 +327,19 @@ void ParticleRenderer::render(
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }
 
-        // Bind particle texture if available
-        bool hasTexture = false;
-        if (!config.texturePath.empty())
+        m_shader.setBool("u_hasTexture", bindParticleTexture(config.texturePath));
+
+        // Alpha blending needs the far particles drawn first; adding light
+        // gives the same picture in any order.
+        const bool sorted = config.blendMode == ParticleEmitterConfig::BlendMode::ALPHA_BLEND;
+        if (sorted)
         {
-            GLuint texId = getOrLoadTexture(config.texturePath);
-            if (texId != 0)
-            {
-                glBindTextureUnit(0, texId);
-                hasTexture = true;
-            }
+            sortBackToFront(data, view);
         }
-        m_shader.setBool("u_hasTexture", hasTexture);
-        if (hasTexture)
-        {
-            m_shader.setInt("u_texture", 0);
-        }
+        const glm::vec3* positions = sorted ? m_sortedPositions.data() : data.positions.data();
+        const glm::vec4* colors = sorted ? m_sortedColors.data() : data.colors.data();
+        const float* sizes = sorted ? m_sortedSizes.data() : data.sizes.data();
+        const float* ages = sorted ? m_sortedAges.data() : data.normalizedAges.data();
 
         const int count = data.count;
         const int first = m_instanceCursor;
@@ -348,22 +352,22 @@ void ParticleRenderer::render(
         glNamedBufferSubData(m_instancePositionVbo,
                              firstAt * static_cast<GLintptr>(sizeof(glm::vec3)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(glm::vec3)),
-                             data.positions.data());
+                             positions);
 
         glNamedBufferSubData(m_instanceColorVbo,
                              firstAt * static_cast<GLintptr>(sizeof(glm::vec4)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(glm::vec4)),
-                             data.colors.data());
+                             colors);
 
         glNamedBufferSubData(m_instanceSizeVbo,
                              firstAt * static_cast<GLintptr>(sizeof(float)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(float)),
-                             data.sizes.data());
+                             sizes);
 
         glNamedBufferSubData(m_instanceAgeVbo,
                              firstAt * static_cast<GLintptr>(sizeof(float)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(float)),
-                             data.normalizedAges.data());
+                             ages);
 
         // The base instance starts every per-instance attribute at this range.
         glDrawArraysInstancedBaseInstance(GL_TRIANGLES, 0, 6, count,
@@ -373,6 +377,41 @@ void ParticleRenderer::render(
     // Depth-mask manually restored; blend state restored by
     // ScopedBlendState on function exit (R4).
     glDepthMask(GL_TRUE);
+}
+
+void ParticleRenderer::sortBackToFront(const ParticleData& data, const glm::mat4& view)
+{
+    const size_t count = static_cast<size_t>(data.count);
+    m_sortOrder.resize(count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        const glm::vec3& p = data.positions[i];
+        // View space looks down -z, so the smallest z is the farthest.
+        const float z = view[0][2] * p.x + view[1][2] * p.y + view[2][2] * p.z + view[3][2];
+        // A position that is not a number has no order; std::sort needs one.
+        m_sortOrder[i] = {std::isnan(z) ? std::numeric_limits<float>::lowest() : z, i};
+    }
+    std::sort(m_sortOrder.begin(), m_sortOrder.end());
+
+    m_sortedPositions.resize(count);
+    m_sortedColors.resize(count);
+    m_sortedSizes.resize(count);
+    m_sortedAges.resize(count);
+    for (size_t slot = 0; slot < count; ++slot)
+    {
+        const size_t i = m_sortOrder[slot].second;
+        m_sortedPositions[slot] = data.positions[i];
+        m_sortedColors[slot] = data.colors[i];
+        m_sortedSizes[slot] = data.sizes[i];
+        m_sortedAges[slot] = data.normalizedAges[i];
+    }
+}
+
+bool ParticleRenderer::bindParticleTexture(const std::string& path)
+{
+    const GLuint texture = path.empty() ? 0 : getOrLoadTexture(path);
+    glBindTextureUnit(0, texture != 0 ? texture : sharedSamplerFallback().getSampler2D());
+    return texture != 0;
 }
 
 GLuint ParticleRenderer::getInstancePositionBuffer() const
@@ -434,17 +473,10 @@ void ParticleRenderer::renderGPU(
         else
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-        // Bind particle texture
-        bool hasTexture = false;
-        if (!config.texturePath.empty())
-        {
-            GLuint texId = getOrLoadTexture(config.texturePath);
-            if (texId != 0)
-            {
-                glBindTextureUnit(0, texId);
-                hasTexture = true;
-            }
-        }
+        // Both samplers always get a texture, used or not (sampler_fallback.h).
+        const bool hasTexture = bindParticleTexture(config.texturePath);
+        glBindTextureUnit(1, softParticles ? depthTexture
+                                           : sharedSamplerFallback().getSampler2D());
 
         m_gpuShader.use();
         m_gpuShader.setMat4("u_viewProjection", viewProjection);
@@ -454,14 +486,12 @@ void ParticleRenderer::renderGPU(
 
         // Use the shared fragment shader uniforms
         m_gpuShader.setBool("u_hasTexture", hasTexture);
-        if (hasTexture)
-            m_gpuShader.setInt("u_texture", 0);
+        m_gpuShader.setInt("u_texture", 0);
+        m_gpuShader.setInt("u_depthTexture", 1);
 
         m_gpuShader.setBool("u_softParticles", softParticles);
         if (softParticles)
         {
-            glBindTextureUnit(1, depthTexture);
-            m_gpuShader.setInt("u_depthTexture", 1);
             m_gpuShader.setVec2("u_screenSize", glm::vec2(
                 static_cast<float>(screenWidth), static_cast<float>(screenHeight)));
             m_gpuShader.setFloat("u_cameraNear", cameraNear);
