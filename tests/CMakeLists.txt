@@ -257,6 +257,7 @@ add_executable(vestige_tests
     test_motion_matching_system.cpp
     test_dismemberment_system.cpp
     test_editor_viewers.cpp
+    test_settings_editor_rebind.cpp
     test_navigation_panel.cpp
     test_nav_mesh_query.cpp
     test_nav_mesh_builder.cpp

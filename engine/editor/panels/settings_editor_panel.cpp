@@ -46,6 +46,8 @@ const char* kTabNames[] = {
     "Updates",
 };
 
+constexpr const char* REBIND_POPUP = "##rebind_modal";
+
 constexpr std::size_t kNumTabs = sizeof(kTabNames) / sizeof(kTabNames[0]);
 
 static_assert(kGamepadButtonCount == GLFW_GAMEPAD_BUTTON_LAST + 1,
@@ -535,6 +537,7 @@ void SettingsEditorPanel::drawControlsTab()
         // Three-column layout (Primary / Secondary / Gamepad) per
         // action. Click-to-rebind: each cell renders a button whose
         // label is the current binding; clicking enters capture mode.
+        bool openCapture = false;
         if (ImGui::BeginTable("##keybinds", 4,
                                ImGuiTableFlags_BordersInnerV |
                                ImGuiTableFlags_RowBg))
@@ -545,6 +548,9 @@ void SettingsEditorPanel::drawControlsTab()
             ImGui::TableSetupColumn("Gamepad");
             ImGui::TableHeadersRow();
 
+            // The table has its own ID scope, and the modal is drawn outside
+            // it, so the popup is opened after EndTable: opened here it would
+            // go by another ID and never show.
             const auto slotButton = [&](const InputAction& a,
                                          const InputBinding& b,
                                          SlotIndex slot,
@@ -563,7 +569,7 @@ void SettingsEditorPanel::drawControlsTab()
                     m_gamepadSeen     = false;
                     m_keyboardSeen    = false;
                     m_rebindNote.clear();
-                    ImGui::OpenPopup("##rebind_modal");
+                    openCapture = true;
                 }
             };
 
@@ -581,6 +587,10 @@ void SettingsEditorPanel::drawControlsTab()
                 slotButton(a, a.gamepad,   SlotIndex::Gamepad,   "g");
             }
             ImGui::EndTable();
+        }
+        if (openCapture)
+        {
+            ImGui::OpenPopup(REBIND_POPUP);
         }
         ImGui::TextDisabled(
             "Click a binding cell to rebind it. Esc cancels; Delete clears. "
@@ -906,7 +916,7 @@ void SettingsEditorPanel::setSlotBinding(const std::string& id, SlotIndex slot,
 
 void SettingsEditorPanel::drawRebindModal()
 {
-    if (!ImGui::BeginPopupModal("##rebind_modal", nullptr,
+    if (!ImGui::BeginPopupModal(REBIND_POPUP, nullptr,
                                  ImGuiWindowFlags_AlwaysAutoResize |
                                  ImGuiWindowFlags_NoTitleBar))
     {
