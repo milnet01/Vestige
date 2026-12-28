@@ -247,6 +247,9 @@ public:
     UICanvas& getModalCanvas() { return m_modalCanvas; }
     const UICanvas& getModalCanvas() const { return m_modalCanvas; }
 
+    /// @brief The notifications over a menu, for introspection and tests.
+    UICanvas& getMenuToastCanvas() { return m_menuToasts; }
+
     // -- Phase 10.9 Slice 3 S4: keyboard navigation + focus ring --
 
     /// @brief Returns the currently keyboard-focused element, or nullptr.
@@ -335,13 +338,15 @@ public:
     // -- Phase 10 slice 12.4: notification queue --
 
     /// @brief Transient notification queue driving the top-right toast
-    ///        stack populated by `buildDefaultHud`. Game events push into
+    ///        stack, on the HUD (`buildDefaultHud`) and over the main, pause
+    ///        and settings menus. Game events push into
     ///        this queue (`getNotifications().push(...)`) and `UISystem::update`
     ///        advances it each frame using the active theme's
     ///        `transitionDuration` as the fade-in / fade-out ramp. The queue
-    ///        does not age while a pause or other menu covers a HUD that shows
-    ///        toasts, so none expires unseen. A game whose HUD has no toast
-    ///        slots and draws `active()` itself sees them age all the time.
+    ///        does not age while a modal of the game's own covers a HUD that
+    ///        shows toasts, so none expires unseen. A game whose HUD has no
+    ///        toast slots and draws `active()` itself leaves that to the engine
+    ///        while `getCurrentScreen()` is one of those three menus.
     NotificationQueue& getNotifications() { return m_notifications; }
     const NotificationQueue& getNotifications() const { return m_notifications; }
 
@@ -385,13 +390,12 @@ private:
     ///        falls back cleanly.
     static ScreenBuilder defaultBuilderFor(GameScreen screen);
 
-    /// @brief Copies the active notifications into the HUD's toast slots and
-    ///        blanks the unused ones (3D_E-1059). A toast that grew pushes the
-    ///        slots after it down, so a stack must run from top to bottom.
-    void syncNotificationToasts();
+    /// @brief True on a menu that the engine lays out itself (main menu, pause,
+    ///        settings): the toasts show over it, on `m_menuToasts`.
+    bool menuShowsToasts() const;
 
-    /// @brief True while a pause screen or a modal covers the HUD's toasts.
-    bool menuHidesToasts();
+    /// @brief True while a modal of the game's own covers the HUD's toasts.
+    bool dialogHidesToasts();
 
     /// @brief Feeds the frame time to every frame-rate readout on the root
     ///        canvas, shown or not, so one that is switched on is up to date.
@@ -434,8 +438,8 @@ private:
 
     // Phase 10 slice 12.4 — transient notification queue (toast stack).
     NotificationQueue m_notifications;
-    // The HUD that the Paused screen replaced had toast slots.
-    bool m_pausedHudHasToasts = false;
+    // The toast slots drawn over the menus, on the design canvas like them.
+    UICanvas m_menuToasts;
 
     // Phase 10.9 Slice 3 S4 — currently keyboard-focused element.
     // Non-owning; points into m_canvas / m_modalCanvas.

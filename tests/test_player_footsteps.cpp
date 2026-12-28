@@ -331,7 +331,7 @@ TEST_F(PlayerFootstepSounds, ThePlayersStepsAreHeardThroughACollapse)
     giveTerrain();
     m_player->setWalkMode(true);
     AudioEngine& device = m_audio->getAudioEngine();
-    for (int i = 0; i < AudioEngine::MAX_SOURCES; ++i)
+    for (int i = 0; i < AudioEngine::MAX_SOURCES + AudioEngine::STRIKE_SOURCES; ++i)
     {
         ASSERT_NE(device.playSynth(SurfaceMaterial::Stone, 15.0f, m_camera.getPosition()), 0u);
     }

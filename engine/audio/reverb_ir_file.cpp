@@ -8,8 +8,10 @@
 #include "audio/audio_clip.h"
 #include "audio/ir_level.h"
 #include "audio/pcm_resample.h"
+#include "core/logger.h"
 
 #include <cmath>
+#include <exception>
 
 namespace Vestige
 {
@@ -36,6 +38,23 @@ std::optional<ReverbIrSamples> readReverbIr(const std::string& path, std::uint32
         ir.floats.clear();
     }
     return ir;
+}
+
+void ReverbIrRead::run(const std::function<std::optional<ReverbIrSamples>()>& read)
+{
+    try
+    {
+        m_answer = read();
+    }
+    catch (const std::exception& e)
+    {
+        Logger::error(std::string("[ReverbIrRead] Reading an impulse response failed: ") + e.what());
+    }
+    catch (...)
+    {
+        Logger::error("[ReverbIrRead] Reading an impulse response failed");
+    }
+    m_done.store(true, std::memory_order_release);
 }
 
 } // namespace Vestige

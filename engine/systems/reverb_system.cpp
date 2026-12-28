@@ -297,16 +297,22 @@ bool ReverbSystem::prepareNearestRooms()
             freeSlot = slot;
         }
     }
+    m_winnersIrIsComing = false;
     for (const IrRoom& room : m_irRooms)
     {
-        if (freeSlot < 0)
+        if (slotHolding(*room.irPath) >= 0)
         {
-            return false;
+            continue;
         }
+        // Asked for even while the rooms being left still hold every slot, so
+        // that its file is read by the time one of them falls silent.
         const unsigned int buffer =
-            slotHolding(*room.irPath) < 0
-            ? m_audioEngine->requestReverbIr(*room.irPath, m_engine->getJobSystem()) : 0;
-        if (buffer != 0)
+            m_audioEngine->requestReverbIr(*room.irPath, m_engine->getJobSystem());
+        if (room.winner)
+        {
+            m_winnersIrIsComing = buffer != 0 || m_audioEngine->isReadingReverbIr(*room.irPath);
+        }
+        if (buffer != 0 && freeSlot >= 0)
         {
             m_audioEngine->attachReverbIr(freeSlot, buffer);
             m_slots[static_cast<std::size_t>(freeSlot)].irPath = *room.irPath;
@@ -320,9 +326,23 @@ void ReverbSystem::playRoom(float targetWetGain, const std::string& irPath,
                             const ReverbParams* preset, float deltaTime)
 {
     int slot = slotHolding(irPath);
-    // While a room's IR is being read it stays silent, rather than start with
-    // the preset and change its sound a moment later.
-    if (slot < 0 && preset != nullptr && !m_audioEngine->isReadingReverbIr(irPath))
+    // While a room's IR is on its way it stays silent, rather than start with
+    // the preset and change its sound a moment later. A read takes some
+    // milliseconds, but on a machine with few cores it can queue behind long
+    // background work, a bake say: then the preset plays until it is there.
+    // The wait for a slot is not counted; it ends with the last room's echo.
+    constexpr float LONGEST_SILENT_READ_SECONDS = 0.5f;
+    if (slot >= 0 || irPath != m_awaitedIr)
+    {
+        m_awaitedIr = irPath;
+        m_irReadSeconds = 0.0f;
+    }
+    if (m_audioEngine->isReadingReverbIr(irPath))
+    {
+        m_irReadSeconds += deltaTime;
+    }
+    const bool waitsForIr = m_winnersIrIsComing && m_irReadSeconds < LONGEST_SILENT_READ_SECONDS;
+    if (slot < 0 && preset != nullptr && !waitsForIr)
     {
         m_audioEngine->setReverbParams(*preset);
         slot = kPresetReverbSlot;

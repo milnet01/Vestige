@@ -263,78 +263,109 @@ TEST(UISystemNotifications, ReducedMotionShowsAToastAtOnceWithoutAFade)
     EXPECT_FLOAT_EQ(toast->alpha, 1.0f) << "the toast faded out under reduced motion";
 }
 
-// A pause screen replaces the HUD, and a modal covers it. A toast must not run
-// out behind either: the player would never have seen it.
-TEST(UISystemNotifications, ToastsWaitWhileAMenuCoversTheHud)
+// The first toast of @a canvas's stack, or null.
+static UINotificationToast* firstToastOf(UICanvas& canvas)
 {
-    for (const bool pause : {true, false})
+    for (std::size_t i = 0; i < canvas.getElementCount(); ++i)
     {
-        SCOPED_TRACE(pause ? "pause screen" : "settings over the HUD");
+        auto* stack = dynamic_cast<UIPanel*>(canvas.getElementAt(i));
+        auto* toast = stack != nullptr && stack->getChildCount() > 0
+            ? dynamic_cast<UINotificationToast*>(stack->getChildAt(0)) : nullptr;
+        if (toast != nullptr)
+        {
+            return toast;
+        }
+    }
+    return nullptr;
+}
+
+// The key that switches the sound output works in a menu, and used to run there
+// with nothing to be seen of it.
+TEST(UISystemNotifications, ToastsShowOverTheEnginesMenus)
+{
+    for (const GameScreen screen : {GameScreen::MainMenu, GameScreen::Paused, GameScreen::Settings})
+    {
+        SCOPED_TRACE(gameScreenLabel(screen));
         UISystem ui;
         ui.setRootScreen(GameScreen::Playing);
-        Notification n;
-        n.title = "Item collected";
-        n.durationSeconds = 2.0f;
-        ui.getNotifications().push(n);
-        ui.update(0.5f);
-
-        if (pause)
+        if (screen == GameScreen::Settings)
         {
-            ui.applyIntent(GameScreenIntent::Pause);
-            ui.update(5.0f);
-            ui.applyIntent(GameScreenIntent::OpenSettings);  // and Settings over the pause
+            ui.pushModalScreen(screen);
         }
         else
         {
-            ui.pushModalScreen(GameScreen::Settings);
+            ui.setRootScreen(screen);
         }
-        ui.update(5.0f);
-        ASSERT_EQ(ui.getNotifications().size(), 1u) << "expired behind the menu";
-        EXPECT_FLOAT_EQ(ui.getNotifications().active()[0].elapsedSeconds, 0.5f);
-
-        ui.popModalScreen();
-        if (pause)
-        {
-            ui.applyIntent(GameScreenIntent::Resume);
-        }
+        Notification n;
+        n.title = "Switching the sound output";
+        n.durationSeconds = 2.0f;
+        ui.getNotifications().push(n);
         ui.update(0.5f);
-        auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(3));
-        ASSERT_NE(stack, nullptr);
-        auto* toast = dynamic_cast<UINotificationToast*>(stack->getChildAt(0));
+        UINotificationToast* toast = firstToastOf(ui.getMenuToastCanvas());
         ASSERT_NE(toast, nullptr);
-        EXPECT_GT(toast->alpha, 0.0f) << "not shown after the menu closed";
+        EXPECT_GT(toast->alpha, 0.0f) << "nothing to be seen";
+        if (screen == GameScreen::Settings)
+        {
+            const auto* covered = firstToastOf(ui.getCanvas());
+            ASSERT_NE(covered, nullptr);
+            EXPECT_FLOAT_EQ(covered->alpha, 0.0f) << "shown twice";
+        }
         ui.update(5.0f);
-        EXPECT_TRUE(ui.getNotifications().empty());
+        EXPECT_FLOAT_EQ(toast->alpha, 0.0f) << "it stays for ever";
     }
 }
 
-// A game whose HUD has no toast slots draws active() itself, also over a menu.
-// Leaving a paused game for the main menu does not hold the queue either.
-TEST(UISystemNotifications, QueueAgesWhereNoToastsAreCovered)
+// Back in the game the rest of a toast's time runs on the HUD.
+TEST(UISystemNotifications, AToastGoesOnFromTheMenuToTheHud)
 {
+    UISystem ui;
+    ui.setRootScreen(GameScreen::Playing);
+    ui.applyIntent(GameScreenIntent::Pause);
     Notification n;
     n.title = "Item collected";
     n.durationSeconds = 2.0f;
+    ui.getNotifications().push(n);
+    ui.update(0.5f);
+    ui.applyIntent(GameScreenIntent::Resume);
+    ui.update(0.5f);
+    ASSERT_NE(firstToastOf(ui.getCanvas()), nullptr);
+    EXPECT_GT(firstToastOf(ui.getCanvas())->alpha, 0.0f);
+    EXPECT_FLOAT_EQ(firstToastOf(ui.getMenuToastCanvas())->alpha, 0.0f);
+}
 
-    UISystem ownHud;
-    ownHud.setScreenBuilder(GameScreen::Playing,
+// A dialog of the game's own shows no toasts. One must not run out behind it:
+// the player would never have seen it.
+TEST(UISystemNotifications, ToastsWaitWhileAGamesDialogCoversTheHud)
+{
+    UISystem ui;
+    ui.setScreenBuilder(GameScreen::Loading,
         [](UICanvas& canvas, const UITheme&, TextRenderer*, UISystem&)
         {
             canvas.addElement(std::make_unique<UIPanel>());
         });
-    ownHud.setRootScreen(GameScreen::Playing);
-    ownHud.applyIntent(GameScreenIntent::Pause);
+    ui.setRootScreen(GameScreen::Playing);
+    Notification n;
+    n.title = "Item collected";
+    n.durationSeconds = 2.0f;
+    ui.getNotifications().push(n);
+    ui.update(0.5f);
+    ui.pushModalScreen(GameScreen::Loading);
+    ui.update(5.0f);
+    ASSERT_EQ(ui.getNotifications().size(), 1u) << "expired behind the dialog";
+    EXPECT_FLOAT_EQ(ui.getNotifications().active()[0].elapsedSeconds, 0.5f);
+    ui.popModalScreen();
+    ui.update(0.5f);
+    EXPECT_GT(firstToastOf(ui.getCanvas())->alpha, 0.0f) << "not shown after the dialog closed";
+    ui.update(5.0f);
+    EXPECT_TRUE(ui.getNotifications().empty());
+
+    // A game whose HUD has no toast slots draws active() itself.
+    UISystem ownHud;
+    ownHud.setRootScreen(GameScreen::None);
+    ownHud.pushModalScreen(GameScreen::Loading);
     ownHud.getNotifications().push(n);
     ownHud.update(5.0f);
     EXPECT_TRUE(ownHud.getNotifications().empty()) << "held for a HUD with no toasts";
-
-    UISystem quit;
-    quit.setRootScreen(GameScreen::Playing);
-    quit.applyIntent(GameScreenIntent::Pause);
-    quit.applyIntent(GameScreenIntent::QuitToMain);
-    quit.getNotifications().push(n);
-    quit.update(5.0f);
-    EXPECT_TRUE(quit.getNotifications().empty()) << "held after the game was left";
 }
 
 // The title and body sit one above the other inside the toast's box, at the

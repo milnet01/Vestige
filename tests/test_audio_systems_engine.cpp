@@ -70,7 +70,8 @@ struct AudioRig
     AudioEngine& device() { return audio->getAudioEngine(); }
 };
 
-/// Fills every voice with a looping sound nothing may evict.
+/// Fills every voice that a sound from a file may have with a looping one that
+/// nothing may evict.
 std::vector<unsigned int> fillVoices(AudioEngine& device, const std::string& wav)
 {
     std::vector<unsigned int> sources;
@@ -80,6 +81,15 @@ std::vector<unsigned int> fillVoices(AudioEngine& device, const std::string& wav
                                              SoundPriority::Critical, true));
     }
     return sources;
+}
+
+/// Fills the voices kept for strikes, with loud ones.
+void fillStrikeVoices(AudioEngine& device)
+{
+    for (int i = 0; i < AudioEngine::STRIKE_SOURCES; ++i)
+    {
+        ASSERT_NE(device.playSynth(SurfaceMaterial::Stone, 12.0f, glm::vec3(0.0f)), 0u);
+    }
 }
 
 /// The samples the mix monitor holds for the Sfx bus after this frame.
@@ -142,8 +152,39 @@ TEST(SynthStrikeVoices, NothingIsSynthesisedWhenNoVoiceIsToBeHad)
     Testing::ScopedTempFiles files({wav.string()});
     for (unsigned int source : fillVoices(device, wav.string())) ASSERT_NE(source, 0u);
 
+    fillStrikeVoices(device);
+    const auto synthesised = device.synthesisCount();
+
+    Logger::clearEntries();
     EXPECT_EQ(device.playSynth(SurfaceMaterial::Stone, 5.0f, glm::vec3(0.0f), 1.0f), 0u);
-    EXPECT_EQ(device.synthesisCount(), 0u) << "synthesised a strike nobody can hear";
+    EXPECT_EQ(device.playSynth(SurfaceMaterial::Stone, 5.0f, glm::vec3(0.0f), 1.0f), 0u);
+    EXPECT_EQ(device.synthesisCount(), synthesised) << "synthesised a strike nobody can hear";
+    const auto entries = Logger::getEntries();
+    EXPECT_EQ(std::count_if(entries.begin(), entries.end(), [](const LogEntry& entry)
+                            { return entry.message.find("was not played") != std::string::npos; }), 1)
+        << "the log says once that strikes are dropped";
+    device.shutdown();
+}
+
+// 3D_E-1790: with a file sound in every voice, the player walked in silence.
+TEST(SynthStrikeVoices, SoundsFromFilesLeaveAFewVoicesToStrikes)
+{
+    AudioEngine device;
+    if (!TestAudio::openNullAudioDevice(device)) GTEST_SKIP() << "no OpenAL device could be opened";
+    const auto wav = TestAudio::writeTestWav("files_pool.wav", 1.0f);
+    Testing::ScopedTempFiles files({wav.string()});
+    // The first strikes take voices of their own, so every file sound fits.
+    fillStrikeVoices(device);
+    const std::vector<unsigned int> kept = fillVoices(device, wav.string());
+    for (unsigned int source : kept) ASSERT_NE(source, 0u);
+    EXPECT_EQ(device.playSound2D(wav.string(), 1.0f, AudioBus::Sfx, SoundPriority::Critical), 0u)
+        << "a file sound took a voice that is kept for strikes";
+    EXPECT_NE(device.playSynth(SurfaceMaterial::Stone, 14.0f, glm::vec3(0.0f), 1.0f, AudioBus::Sfx,
+                               SoundPriority::High), 0u) << "the player's step is not heard";
+    for (const unsigned int source : kept)
+    {
+        EXPECT_TRUE(device.isSourcePlaying(source)) << "cut off by a strike";
+    }
     device.shutdown();
 }
 
@@ -154,7 +195,7 @@ TEST(SynthStrikeVoices, TheLoudestHitPlaysWhenThePoolIsFull)
     AudioEngine device;
     if (!TestAudio::openNullAudioDevice(device)) GTEST_SKIP() << "no OpenAL device could be opened";
     const glm::vec3 distant(0.0f, 0.0f, -20.0f);
-    for (int i = 0; i < AudioEngine::MAX_SOURCES; ++i)
+    for (int i = 0; i < AudioEngine::MAX_SOURCES + AudioEngine::STRIKE_SOURCES; ++i)
     {
         ASSERT_NE(device.playSynth(SurfaceMaterial::Stone, 3.0f, distant), 0u);
     }
@@ -171,6 +212,7 @@ TEST(SynthStrikeVoices, AStrikeCutsOffNothingButStrikes)
     const auto wav = TestAudio::writeTestWav("low_pool.wav", 5.0f);
     Testing::ScopedTempFiles files({wav.string()});
     const glm::vec3 distant(0.0f, 0.0f, -20.0f);
+    fillStrikeVoices(device);
     const unsigned int knock = device.playSynth(SurfaceMaterial::Stone, 3.0f, distant);
     ASSERT_NE(knock, 0u);
     // A line of speech, a bell a script rings, a loop.
@@ -187,6 +229,7 @@ TEST(SynthStrikeVoices, AStrikeCutsOffNothingButStrikes)
                                 SoundPriority::High);
     };
     EXPECT_EQ(step(), knock) << "the player's step takes the knock's place";
+    for (int i = 0; i < AudioEngine::STRIKE_SOURCES; ++i) EXPECT_NE(step(), 0u);
     EXPECT_EQ(step(), 0u) << "and nothing else";
     EXPECT_EQ(device.playSynth(SurfaceMaterial::Stone, 12.0f, glm::vec3(0.0f)), 0u);
     for (const unsigned int source : kept)
@@ -205,6 +248,7 @@ TEST(SynthStrikeVoices, AStrikeSoundsTheSameWhetherOrNotAnEarlierOneFoundAVoice)
     {
         AudioEngine device;
         if (!TestAudio::openNullAudioDevice(device)) return false;
+        fillStrikeVoices(device);
         std::vector<unsigned int> voices;
         if (dropFirst) voices = fillVoices(device, wav.string());
         const unsigned int first =

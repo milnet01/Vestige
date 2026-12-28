@@ -7,6 +7,7 @@
 ///        on OpenAL's null device. POSIX only, as the device helper is.
 #include "audio/audio_engine.h"
 #include "audio/pcm_resample.h"
+#include "audio/reverb_ir_file.h"
 #include "audio/reverb_zone_component.h"
 #include "audio_device_helpers.h"
 #include "core/engine.h"
@@ -22,9 +23,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <new>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -70,6 +75,23 @@ TEST(PcmResample, GoingDownDropsWhatTheNewRateCannotHold)
     {
         ASSERT_LT(std::abs(out[i]), 100) << "15 kHz came back as another tone at sample " << i;
     }
+}
+
+// --- A read on a worker (3D_E-1794) -------------------------------------------
+
+TEST(ReverbIrRead, AReadThatThrowsIsDoneWithNothingRead)
+{
+    Vestige::ReverbIrRead good;
+    EXPECT_FALSE(good.isDone());
+    good.run([] { return std::optional<Vestige::ReverbIrSamples>(Vestige::ReverbIrSamples{}); });
+    EXPECT_TRUE(good.isDone());
+    EXPECT_TRUE(good.answer().has_value());
+
+    // Left undone, its room would wait for it in silence for ever.
+    Vestige::ReverbIrRead bad;
+    EXPECT_NO_THROW(bad.run([]() -> std::optional<Vestige::ReverbIrSamples> { throw std::bad_alloc(); }));
+    EXPECT_TRUE(bad.isDone());
+    EXPECT_FALSE(bad.answer().has_value());
 }
 
 #ifndef _WIN32
@@ -255,6 +277,79 @@ TEST(ReverbSystemZones, ARoomIsSilentWhileAWorkerReadsItsIr)
         frame(rig, reverb);
     }
     EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    reverb.shutdown();
+}
+
+// On a machine with few cores a long bake can hold the workers for seconds.
+TEST(ReverbSystemZones, ThePresetPlaysWhenTheReadIsHeldUpAndTheRoomsOwnEchoFollows)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const auto a = TestAudio::writeTestWav("held_hall.wav", 0.2f);
+    Testing::ScopedTempFiles files({a.string()});
+    addZone(rig, a.string(), 0.0f);
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    JobSystem& jobs = rig.engine.getJobSystem();
+    const auto baking = std::make_shared<std::atomic<bool>>(true);
+    for (int i = 0; i < jobs.maxBackgroundInFlight(); ++i)
+    {
+        jobs.submitBackground([baking]
+        {
+            while (baking->load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        });
+    }
+    const auto play = [&](int frames) { for (int i = 0; i < frames; ++i) reverb.update(kFrame); };
+    play(20);
+    EXPECT_FLOAT_EQ(reverb.currentWetGain(), 0.0f) << "a short wait is silent";
+    play(60);
+    EXPECT_TRUE(rig.device().isReadingReverbIr(a.string()));
+    EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::Preset)
+        << "the room is dry for as long as the bake runs";
+    EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    baking->store(false);
+    for (int i = 0; i < 120; ++i) frame(rig, reverb);
+    EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::ImpulseResponse);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    reverb.shutdown();
+}
+
+// Three rooms still fading out hold all the slots; the fourth room's preset
+// played until one was free, and then its own echo replaced it.
+TEST(ReverbSystemZones, ARoomWaitingForASlotDoesNotStartWithItsPreset)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    std::vector<std::string> paths;
+    const glm::vec3 first = rig.engine.getCamera().getPosition();
+    for (int i = 0; i < 4; ++i)
+    {
+        paths.push_back(TestAudio::writeTestWav("slot_" + std::to_string(i) + ".wav", 0.2f).string());
+        addZone(rig, paths.back(), 100.0f * static_cast<float>(i));
+    }
+    Testing::ScopedTempFiles files({paths[0], paths[1], paths[2], paths[3]});
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    const auto standIn = [&](int room, int frames)
+    {
+        rig.engine.getCamera().setPosition(first + glm::vec3(100.0f * static_cast<float>(room), 0.0f, 0.0f));
+        for (int i = 0; i < frames; ++i)
+        {
+            frame(rig, reverb);
+            EXPECT_NE(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::Preset)
+                << "room " << room << ", frame " << i;
+        }
+    };
+    standIn(0, 60);
+    standIn(1, 10);
+    standIn(2, 10);
+    const int thirdSlot = reverb.currentSlot();
+    rig.engine.getCamera().setPosition(first + glm::vec3(300.0f, 0.0f, 0.0f));
+    frame(rig, reverb);
+    EXPECT_EQ(reverb.currentSlot(), thirdSlot) << "it plays something before it has a slot";
+    standIn(3, 180);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::ImpulseResponse);
     reverb.shutdown();
 }
 

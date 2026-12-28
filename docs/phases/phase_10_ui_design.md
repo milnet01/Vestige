@@ -288,7 +288,7 @@ public:
 
 ### Rendering
 
-`UINotificationToast` widget renders one `ActiveNotification`. Positioned top-right by default, 320 px wide, vertically stacked; fades in over 200 ms, fades out over 400 ms (respects `UITheme::transitionDuration` → reduced-motion snaps to 0 ms).
+`UINotificationToast` widget renders one `ActiveNotification`. Positioned top-right by default, 320 px wide, vertically stacked; fades in over 200 ms, fades out over 400 ms (respects `UITheme::transitionDuration` → reduced-motion snaps to 0 ms). The HUD holds the slots in play; over the main, pause and settings menus `UISystem` draws a stack of its own.
 
 Severity colours read from the theme palette so high-contrast and user-recolour survive.
 

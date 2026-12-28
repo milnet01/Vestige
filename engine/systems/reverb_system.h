@@ -220,6 +220,11 @@ private:
     int m_currentSlot = -1;  ///< See currentSlot().
     std::array<int, 2> m_sends{{-1, -1}};  ///< The slots that sounds feed; -1 for none.
 
+    /// The winning room's IR is being read, or read and without a slot yet.
+    bool m_winnersIrIsComing = false;
+    std::string m_awaitedIr;       ///< The IR that `playRoom` last asked a slot for.
+    float m_irReadSeconds = 0.0f;  ///< How long its file has been read since.
+
     // Kept between frames for their storage.
     std::vector<IrRoom> m_irRooms;
     std::vector<ReverbRegion> m_regions;

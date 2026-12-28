@@ -461,7 +461,10 @@ spatial `AudioSourceComponent`s inside its update via `Scene::forEachEntity`, as
    one already rings on entry. In a scene with more rooms than IR slots, a room
    coming near still costs one preparation, on the way and not at the door. A
    winning zone with no IR plays its blended `preset` as in step 2, from the
-   presets' slot. With no winning zone the last room fades out.
+   presets' slot. So does one whose IR file is not read within half a second,
+   as when a bake holds the workers of a machine with few cores, until it is;
+   any other wait for an IR is silent. With no winning zone the last room fades
+   out.
 4. Set the winning `wetGain` on its slot; set `reverbSend` on sources within any
    zone (via the compose path). Sources outside every zone → `reverbSend = 0`.
    Sounds the engine places itself (footsteps, impacts, one-shots) follow the same

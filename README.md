@@ -307,7 +307,7 @@ grab, throw and freeze keys, F1, F2, F11, F12 and O can be changed under
 | **T**            | Throw the object you hold                          |
 | **X**            | Freeze or unfreeze the object you look at          |
 | Mouse wheel      | Zoom in or out                                     |
-| **O**            | When you plug in headphones or speakers and Vestige asks: move the sound to them |
+| **O**            | When you plug in headphones or speakers and Vestige asks: move the sound to them. Works in a menu too |
 
 **Gamepad (Xbox or PlayStation), in play mode**
 

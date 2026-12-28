@@ -101,10 +101,11 @@ bool AudioEngine::initialize()
     }
 
     // Preallocate source pool
-    m_sourcePool.resize(MAX_SOURCES);
-    m_sourceInUse.assign(MAX_SOURCES, 0u);
-    m_sourceTicket.assign(MAX_SOURCES, 0u);
-    alGenSources(MAX_SOURCES, m_sourcePool.data());
+    constexpr int POOL_SIZE = MAX_SOURCES + STRIKE_SOURCES;
+    m_sourcePool.resize(POOL_SIZE);
+    m_sourceInUse.assign(POOL_SIZE, 0u);
+    m_sourceTicket.assign(POOL_SIZE, 0u);
+    alGenSources(POOL_SIZE, m_sourcePool.data());
 
     ALenum err = alGetError();
     if (err != AL_NO_ERROR)
@@ -818,29 +819,26 @@ float AudioEngine::loudnessMakeupForPath(const std::string& path) const
     return loudnessMakeupGain(it->second, m_loudnessTargetLufs);
 }
 
-unsigned int AudioEngine::claimFreeSource()
+unsigned int AudioEngine::claimFreeSource(bool forStrike)
 {
-    for (size_t i = 0; i < m_sourcePool.size(); ++i)
+    const std::optional<std::size_t> free = freeSourceIndex(forStrike);
+    if (!free)
     {
-        if (!m_sourceInUse[i])
-        {
-            m_sourceInUse[i] = true;
-            m_sourceTicket[i] = m_nextTicket++;
-            const ALuint source = m_sourcePool[i];
-            // applySourceState may have left the last owner's pitch, low-pass
-            // filter and reverb send on the source; only it sets them again.
-            alSourcef(source, AL_PITCH, 1.0f);
-            alSourcei(source, AL_DISTANCE_MODEL,
-                      static_cast<ALint>(alDistanceModelFor(m_distanceModel)));
-            if (m_lowPassFilter != 0)
-            {
-                alSourcei(source, AL_DIRECT_FILTER, AL_FILTER_NULL);
-            }
-            applyReverbSends(source, false);
-            return source;
-        }
+        return 0;
     }
-    return 0;
+    m_sourceInUse[*free] = true;
+    m_sourceTicket[*free] = m_nextTicket++;
+    const ALuint source = m_sourcePool[*free];
+    // applySourceState may have left the last owner's pitch, low-pass
+    // filter and reverb send on the source; only it sets them again.
+    alSourcef(source, AL_PITCH, 1.0f);
+    alSourcei(source, AL_DISTANCE_MODEL, static_cast<ALint>(alDistanceModelFor(m_distanceModel)));
+    if (m_lowPassFilter != 0)
+    {
+        alSourcei(source, AL_DIRECT_FILTER, AL_FILTER_NULL);
+    }
+    applyReverbSends(source, false);
+    return source;
 }
 
 unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float incomingGain,
@@ -851,14 +849,14 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float in
         return 0;
     }
 
-    if (const unsigned int source = claimFreeSource(); source != 0)
+    if (const unsigned int source = claimFreeSource(incomingIsStrike); source != 0)
     {
         return source;
     }
 
     // Pool exhausted — try reclaiming finished sources
     reclaimFinishedSources();
-    if (const unsigned int source = claimFreeSource(); source != 0)
+    if (const unsigned int source = claimFreeSource(incomingIsStrike); source != 0)
     {
         return source;
     }
@@ -870,7 +868,7 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float in
         victimSource != 0)
     {
         releaseSource(victimSource);  // stops the voice, frees pool slot
-        if (const unsigned int source = claimFreeSource(); source != 0)
+        if (const unsigned int source = claimFreeSource(incomingIsStrike); source != 0)
         {
             return source;
         }
@@ -884,9 +882,39 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float in
     return 0;
 }
 
-bool AudioEngine::hasFreeSource() const
+std::optional<std::size_t> AudioEngine::freeSourceIndex(bool forStrike) const
 {
-    return std::find(m_sourceInUse.begin(), m_sourceInUse.end(), std::uint8_t{0}) != m_sourceInUse.end();
+    const auto firstFree = [this](std::size_t from, std::size_t to) -> std::optional<std::size_t>
+    {
+        for (std::size_t i = from; i < std::min(to, m_sourceInUse.size()); ++i)
+        {
+            if (!m_sourceInUse[i])
+            {
+                return i;
+            }
+        }
+        return std::nullopt;
+    };
+    // A strike takes one of the strikes' own first, and leaves the others to
+    // the sounds that can have no other.
+    std::optional<std::size_t> free;
+    if (forStrike)
+    {
+        free = firstFree(MAX_SOURCES, m_sourceInUse.size());
+    }
+    return free ? free : firstFree(0, MAX_SOURCES);
+}
+
+bool AudioEngine::isStrikesOwn(unsigned int source) const
+{
+    for (std::size_t i = MAX_SOURCES; i < m_sourcePool.size(); ++i)
+    {
+        if (m_sourcePool[i] == source)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool AudioEngine::canAcquireSource(SoundPriority incomingPriority, float incomingGain,
@@ -896,12 +924,12 @@ bool AudioEngine::canAcquireSource(SoundPriority incomingPriority, float incomin
     {
         return false;
     }
-    if (hasFreeSource())
+    if (freeSourceIndex(incomingIsStrike))
     {
         return true;
     }
     reclaimFinishedSources();
-    return hasFreeSource()
+    return freeSourceIndex(incomingIsStrike).has_value()
         || findSourceToEvict(incomingPriority, incomingGain, incomingIsStrike) != 0;
 }
 
@@ -915,6 +943,10 @@ unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority,
     candidateSources.reserve(m_livePlaybacks.size());
     for (const auto& [source, mix] : m_livePlaybacks)
     {
+        if (!incomingIsStrike && isStrikesOwn(source))
+        {
+            continue;
+        }
         // 3D_E-1257 — what the listener hears: the mix gain (a component's
         // composed gain, with occlusion, volume, LOD tier and mute) times the
         // distance attenuation OpenAL applies and the level of the samples,
@@ -1298,6 +1330,12 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
         * resolveSourceGain(currentMixer(), bus, 1.0f, effectiveDuck(bus));
     if (!canAcquireSource(priority, audibleGain, true))
     {
+        if (!m_strikeDropLogged)
+        {
+            m_strikeDropLogged = true;
+            Logger::info("[AudioEngine] A footstep or knock was not played: every voice it may take "
+                         "plays another as loud. Said once.");
+        }
         return 0;
     }
 
@@ -2121,25 +2159,24 @@ AudioEngine::IrRequest AudioEngine::requestReverbIrWithin(const std::string& pat
         // What was read for a room that nobody asks for any more goes.
         for (auto old = m_irReads.begin(); old != m_irReads.end();)
         {
-            old = old->second->done.load(std::memory_order_acquire) ? m_irReads.erase(old) : std::next(old);
+            old = old->second->isDone() ? m_irReads.erase(old) : std::next(old);
         }
         // The worker holds only the shared result and copies, so a dropped
         // entry, or this engine going away, leaves it nothing dangling.
-        auto read = std::make_shared<IrRead>();
+        auto read = std::make_shared<ReverbIrRead>();
         jobs.submitBackground([read, safePath, rate = deviceSampleRate()]()
         {
-            read->ir = readReverbIr(safePath, rate);
-            read->done.store(true, std::memory_order_release);
+            read->run([&] { return readReverbIr(safePath, rate); });
         });
         it = m_irReads.emplace(path, std::move(read)).first;
     }
-    if (!it->second->done.load(std::memory_order_acquire))
+    if (!it->second->isDone())
     {
         return {0, false};
     }
-    const std::shared_ptr<IrRead> read = it->second;
+    const std::shared_ptr<ReverbIrRead> read = it->second;
     m_irReads.erase(it);
-    return {m_available ? poolReverbIr(path, read->ir, budgetBytes) : 0, true};
+    return {m_available ? poolReverbIr(path, read->answer(), budgetBytes) : 0, true};
 }
 
 bool AudioEngine::isReadingReverbIr(const std::string& path) const
@@ -2150,7 +2187,7 @@ bool AudioEngine::isReadingReverbIr(const std::string& path) const
 bool AudioEngine::reverbIrReadsDone() const
 {
     return std::all_of(m_irReads.begin(), m_irReads.end(), [](const auto& read)
-                       { return read.second->done.load(std::memory_order_acquire); });
+                       { return read.second->isDone(); });
 }
 
 unsigned int AudioEngine::pooledReverbIr(const std::string& path)

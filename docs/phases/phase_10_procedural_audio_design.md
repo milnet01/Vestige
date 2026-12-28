@@ -384,13 +384,13 @@ explicit clamps, logged in CHANGELOG, not hidden.
 Two algorithmic models, selected per material by the bank (§6). Both are **pure
 functions** that fill an `int16` PCM span; **runtime, per strike**, synthesised
 into a **round-robin buffer ring** on `AudioEngine`. **Ring sizing + reclaim (L2 /
-M-3):** the ring holds **`MAX_SOURCES` (32)** buffers — one per slot in the existing
-OpenAL source pool (verified `MAX_SOURCES = 32`, `audio_engine.h:45`). Since at most
-32 sources can play at once, a 32-buffer ring can never be forced to overwrite a
+M-3):** the ring holds one buffer per slot in the existing
+OpenAL source pool (`MAX_SOURCES` + `STRIKE_SOURCES`, the last kept for
+strikes). With one buffer per source the ring can never be forced to overwrite a
 buffer still attached to a playing source; the reclaim rule additionally skips any
 slot whose previously-attached source is still `AL_PLAYING`
 (`alGetSourcei(.., AL_SOURCE_STATE)`) and falls back to `acquireSource`'s own
-priority eviction if all 32 are busy. No per-strike OpenAL buffer allocation —
+priority eviction if all are busy. No per-strike OpenAL buffer allocation —
 buffers are allocated once at init.
 
 ### 5a. Modal synthesis — solid surfaces (stone, wood, metal, glass)

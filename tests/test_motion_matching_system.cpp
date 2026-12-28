@@ -1245,7 +1245,7 @@ TEST_F(ClipFootstepTest, AStepOfAClipIsHeard)
 
 TEST_F(ClipFootstepTest, ACrowdLeavesRoomForThePlayersSteps)
 {
-    for (int i = 0; i < AudioEngine::MAX_SOURCES; ++i)
+    for (int i = 0; i < AudioEngine::MAX_SOURCES + AudioEngine::STRIKE_SOURCES; ++i)
     {
         publish("footstep_L", glm::vec3(0.0f));
     }

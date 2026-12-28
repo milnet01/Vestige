@@ -5,8 +5,10 @@
 /// @brief Reads a room's impulse response from a file, ready for the driver.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,5 +41,25 @@ struct ReverbIrSamples
 ///        to: the driver would take several times longer to. 0 keeps the file's.
 /// @return Nothing when the file cannot be read as sound.
 std::optional<ReverbIrSamples> readReverbIr(const std::string& path, std::uint32_t deviceRate);
+
+/// @brief One read of an impulse response on a worker, and its answer.
+class ReverbIrRead
+{
+public:
+    /// @brief Runs @a read, on the worker. The answer is there afterwards
+    ///        whatever happens: a read that throws, for want of memory say,
+    ///        counts as a file that cannot be read.
+    void run(const std::function<std::optional<ReverbIrSamples>()>& read);
+
+    /// @brief Whether `answer` may be looked at.
+    bool isDone() const { return m_done.load(std::memory_order_acquire); }
+
+    /// @brief What was read; nothing when it failed. Only once `isDone`.
+    const std::optional<ReverbIrSamples>& answer() const { return m_answer; }
+
+private:
+    std::optional<ReverbIrSamples> m_answer;  ///< Written before m_done is set, read after.
+    std::atomic<bool> m_done{false};
+};
 
 } // namespace Vestige

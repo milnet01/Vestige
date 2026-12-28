@@ -57,8 +57,13 @@ class JobSystem;
 class AudioEngine
 {
 public:
-    /// @brief Maximum simultaneous audio sources.
+    /// @brief Voices for sounds of every kind.
     static constexpr int MAX_SOURCES = 32;
+
+    /// @brief Voices beside those that only synthesised strikes (footsteps and
+    ///        knocks) may take: a strike cuts off no other sound, so with every
+    ///        other voice busy it would not be heard at all.
+    static constexpr int STRIKE_SOURCES = 4;
 
     /// How far `playSound` and `playSynth` carry (m): no quieter beyond it, and
     /// by then as good as silent.
@@ -259,12 +264,14 @@ public:
     /// engine's own playbacks (3D_E-0740).
     ///
     /// Lookup order:
-    ///  1. First unused slot.
+    ///  1. First unused slot: for a strike one of the `STRIKE_SOURCES` first,
+    ///     for any other sound none of them.
     ///  2. Reclaim finished sources, then re-scan.
     ///  3. Phase 10.9 P7 — eviction: build the live playbacks into
     ///     `VoiceCandidate`s and ask `chooseVoiceToEvictForIncoming` for
-    ///     a victim: a voice of lower priority, or a one-shot of the same
-    ///     one that is clearly quieter. Release it and return that slot.
+    ///     a victim: a voice of lower priority, or a strike of the same one
+    ///     that is clearly quieter. For an incoming strike only other strikes
+    ///     are asked about. Release it and return that slot.
     ///     With none, the incoming drops — return 0.
     ///
     /// @param incomingPriority Priority of the sound about to start —
@@ -306,10 +313,11 @@ public:
     ///            via `setMixerSnapshot` (defaults to the neutral all-1
     ///            mixer otherwise).
     /// @param priority Phase 10.9 P7 — tier used by the pool-exhaustion
-    ///            eviction gate. When the 32-source pool is full, the sound
-    ///            takes the place of a voice of a lower tier or, with none,
-    ///            of a clearly quieter synthesised strike of its own tier;
-    ///            otherwise it drops.
+    ///            eviction gate. When all `MAX_SOURCES` are busy, a sound
+    ///            from a file takes the place of any voice of a lower tier
+    ///            or, with none, of a clearly quieter synthesised strike of
+    ///            its own tier; otherwise it drops. (`playSynth`'s strikes
+    ///            take the place of other strikes only.)
     /// @returns The acquired OpenAL source ID, or 0 on failure (no
     ///          audio hardware, buffer load failure, pool exhausted
     ///          with no evictable voice).
@@ -1018,15 +1026,9 @@ private:
     float beginPlayback(unsigned int source, unsigned int buffer, AudioBus bus,
                         float volume, float makeup, SoundPriority priority, bool loop);
 
-    /// @brief An IR file that a worker reads. `ir` is written before `done`
-    ///        is set and read after.
-    struct IrRead
-    {
-        std::optional<ReverbIrSamples> ir;
-        std::atomic<bool> done{false};
-    };
-    /// By the caller's path, from the request until its answer is taken.
-    std::unordered_map<std::string, std::shared_ptr<IrRead>> m_irReads;
+    /// The IR files that workers read, by the caller's path, from the request
+    /// until its answer is taken.
+    std::unordered_map<std::string, std::shared_ptr<ReverbIrRead>> m_irReads;
 
     struct IrRequest
     {
@@ -1199,6 +1201,7 @@ private:
     /// parallel to m_sourcePool. m_nextTicket never repeats a value.
     std::vector<std::uint64_t> m_sourceTicket;
     std::uint64_t m_nextTicket = 1;
+    bool m_strikeDropLogged = false;  ///< One line in the log says it all.
 
     // Phase 10.7 slice A2 / Phase 10.9 P7 — per-source mixer metadata.
     // Keyed by OpenAL source ID, populated by every `playSound*` that
@@ -1406,13 +1409,17 @@ private:
     ///        `applySourceState` may have left on it: pitch, the low-pass
     ///        filter and the reverb send.
     /// @return The source, or 0 when every source is in use.
-    unsigned int claimFreeSource();
+    unsigned int claimFreeSource(bool forStrike);
 
-    /// @brief True when a pooled source is not in use.
-    bool hasFreeSource() const;
+    /// @brief Where in the pool a source is free: one of the strikes' own
+    ///        (`STRIKE_SOURCES`, at the end) only for a strike.
+    std::optional<std::size_t> freeSourceIndex(bool forStrike) const;
 
-    /// @brief The playing source a sound of `incomingPriority` may take over,
-    ///        or 0 when none has a low enough priority.
+    /// @brief Whether @a source is one that only strikes may have.
+    bool isStrikesOwn(unsigned int source) const;
+
+    /// @brief The playing source that the incoming sound may take over (see
+    ///        `acquireSource`), or 0 when there is none.
     unsigned int findSourceToEvict(SoundPriority incomingPriority, float incomingGain,
                                    bool incomingIsStrike) const;
 

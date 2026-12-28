@@ -105,6 +105,32 @@ std::vector<UINotificationToast*> toastSlotsOf(UIElement* element)
     return slots;
 }
 
+// Copies the @a active notifications into the toast slots of @a canvas, the
+// i-th into slot i, and makes the other slots invisible (3D_E-1059). A toast
+// that grew pushes the slots after it down, so a stack must run from top to
+// bottom.
+void fillToastSlots(UICanvas& canvas, const std::vector<ActiveNotification>& active,
+                    const UITheme& theme, TextRenderer* text)
+{
+    for (std::size_t i = 0; i < canvas.getElementCount(); ++i)
+    {
+        const std::vector<UINotificationToast*> slots = toastSlotsOf(canvas.getElementAt(i));
+        float grown = 0.0f;  // how much taller the toasts above have become
+        for (std::size_t slot = 0; slot < slots.size(); ++slot)
+        {
+            UINotificationToast* toast = slots[slot];
+            if (slot >= active.size())
+            {
+                toast->alpha = 0.0f;
+                continue;
+            }
+            toast->updateFromNotification(active[slot], theme, text);
+            toast->shiftDownBy(grown);
+            grown += toast->growth();
+        }
+    }
+}
+
 bool hasToastSlots(UICanvas& canvas)
 {
     for (std::size_t i = 0; i < canvas.getElementCount(); ++i)
@@ -176,6 +202,7 @@ void UISystem::shutdown()
     m_modalCanvas.clear();
     m_canvas.clear();
     m_worldCanvas.clear();
+    m_menuToasts.clear();
     m_spriteBatch.shutdown();
     m_engine = nullptr;
     Logger::info("[UISystem] Shut down");
@@ -190,13 +217,17 @@ void UISystem::update(float deltaTime)
     // Slice 12.4 — tick the notification queue so toasts fade in, plateau,
     // and fade out automatically. The active theme's `transitionDuration`
     // drives the envelope; reduced-motion collapses it to a rectangle.
-    // While a menu hides the toasts they do not age: the player would come back
-    // to find that a message had come and gone unseen.
-    if (!menuHidesToasts())
+    // While a game's own dialog hides the toasts they do not age: the player
+    // would come back to find that a message had come and gone unseen.
+    if (!dialogHidesToasts())
     {
         m_notifications.advance(deltaTime, m_theme.transitionDuration);
     }
-    syncNotificationToasts();
+    static const std::vector<ActiveNotification> NONE;
+    const std::vector<ActiveNotification>& active = m_notifications.active();
+    fillToastSlots(m_canvas, menuShowsToasts() ? NONE : active, m_theme, m_textRenderer);
+    fillToastSlots(m_menuToasts, menuShowsToasts() ? active : NONE,
+                   themeFor(getCurrentScreen()), m_textRenderer);
     tickFpsCounters(deltaTime);
 
     if (m_textStale)
@@ -206,39 +237,14 @@ void UISystem::update(float deltaTime)
     }
 }
 
-void UISystem::syncNotificationToasts()
+bool UISystem::menuShowsToasts() const
 {
-    // The HUD (buildDefaultHud) holds the toast slots inside one stack panel.
-    // Slot i shows the i-th active notification; the rest are made invisible
-    // (3D_E-1059).
-    const std::vector<ActiveNotification>& active = m_notifications.active();
-    for (std::size_t i = 0; i < m_canvas.getElementCount(); ++i)
-    {
-        const std::vector<UINotificationToast*> slots = toastSlotsOf(m_canvas.getElementAt(i));
-        float grown = 0.0f;  // how much taller the toasts above have become
-        for (std::size_t slot = 0; slot < slots.size(); ++slot)
-        {
-            UINotificationToast* toast = slots[slot];
-            if (slot >= active.size())
-            {
-                toast->alpha = 0.0f;
-                continue;
-            }
-            toast->updateFromNotification(active[slot], m_theme, m_textRenderer);
-            toast->shiftDownBy(grown);
-            grown += toast->growth();
-        }
-    }
+    return usesDesignCanvas(getCurrentScreen());
 }
 
-bool UISystem::menuHidesToasts()
+bool UISystem::dialogHidesToasts()
 {
-    const bool slotsShown = hasToastSlots(m_canvas);
-    if (!m_modalStack.empty())
-    {
-        return slotsShown || m_pausedHudHasToasts;
-    }
-    return m_pausedHudHasToasts && !slotsShown;
+    return !m_modalStack.empty() && !menuShowsToasts() && hasToastSlots(m_canvas);
 }
 
 void UISystem::tickFpsCounters(float deltaTime)
@@ -269,6 +275,11 @@ void UISystem::buildScreen(GameScreen screen, UICanvas& canvas)
     if (auto builder = resolveBuilder(screen))
     {
         builder(canvas, themeFor(screen), m_textRenderer, *this);
+    }
+    if (usesDesignCanvas(screen))
+    {
+        m_menuToasts.clear();
+        buildNotificationStack(m_menuToasts, themeFor(screen));
     }
 }
 
@@ -428,6 +439,14 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
                   { m_openDropdown->renderOpenList(m_spriteBatch, width, height); });
     }
 
+    // A menu's notifications are a layer of their own too, over whatever the
+    // menu, or a game's own builder for it, has put there.
+    if (menuShowsToasts())
+    {
+        renderUICanvasLayers({{&m_menuToasts, true}}, m_spriteBatch, textPtrForBatch,
+                             screenWidth, screenHeight);
+    }
+
     // Subtitles last so they sit on top of the HUD. Layout is computed
     // against the text renderer's actual font pixel size so plate
     // width matches rendered glyph width byte-for-byte.
@@ -551,14 +570,6 @@ void UISystem::setRootScreen(GameScreen screen)
     // Clear any modals and the root canvas before rebuilding. Modal capture
     // is dropped — the caller can re-raise a modal by pushing one.
     dropInputTargets();  // 3D_E-0745: the canvases they point into go
-    if (screen != GameScreen::Paused)
-    {
-        m_pausedHudHasToasts = false;
-    }
-    else if (m_rootScreen == GameScreen::Playing)
-    {
-        m_pausedHudHasToasts = hasToastSlots(m_canvas);  // read before it is cleared
-    }
     m_modalStack.clear();
     m_modalCanvas.clear();
     m_canvas.clear();
