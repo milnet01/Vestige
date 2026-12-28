@@ -7,8 +7,10 @@
 #include "physics/dismemberment.h"
 #include "animation/humanoid_rig.h"
 #include "animation/skeleton.h"
+#include "utils/weld.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <unordered_map>
 
@@ -29,11 +31,35 @@ std::vector<bool> severedJoints(const Skeleton& skeleton, int cutBone)
     return severed;
 }
 
-/// Which vertices share an edge with each vertex.
-std::vector<std::vector<uint32_t>> findNeighbours(size_t vertexCount,
+/// Which vertices share an edge with each vertex, or its place and skinning: a
+/// mesh shaded flat shares no vertex between its triangles.
+std::vector<std::vector<uint32_t>> findNeighbours(const std::vector<Vertex>& vertices,
                                                   const std::vector<uint32_t>& indices)
 {
+    const size_t vertexCount = vertices.size();
     std::vector<std::vector<uint32_t>> neighbours(vertexCount);
+    const std::vector<uint32_t> first = firstWithSameKey(vertexCount, [&vertices](size_t v)
+    {
+        std::array<float, 11> key{};
+        for (int i = 0; i < 3; ++i)
+        {
+            key[static_cast<size_t>(i)] = vertices[v].position[i] + 0.0f;
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            key[static_cast<size_t>(3 + i)] = static_cast<float>(vertices[v].boneIds[i]);
+            key[static_cast<size_t>(7 + i)] = vertices[v].boneWeights[i] + 0.0f;
+        }
+        return key;
+    });
+    for (uint32_t v = 0; v < vertexCount; ++v)
+    {
+        if (first[v] != v)
+        {
+            neighbours[v].push_back(first[v]);
+            neighbours[first[v]].push_back(v);
+        }
+    }
     for (size_t i = 0; i + 2 < indices.size(); i += 3)
     {
         const uint32_t t[3] = {indices[i], indices[i + 1], indices[i + 2]};
@@ -205,7 +231,7 @@ SplitResult Dismemberment::splitAtBone(
     }
 
     const std::vector<std::vector<uint32_t>> neighbours =
-        findNeighbours(vertices.size(), indices);
+        findNeighbours(vertices, indices);
     const std::vector<uint32_t> limbSkin = findLimbSkin(limbSkinned, distance, neighbours);
     std::vector<int> side(vertices.size(), 0);
     for (const uint32_t v : limbSkin)

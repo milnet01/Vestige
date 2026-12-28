@@ -377,6 +377,32 @@ TEST(DismembermentSplit, TheChestStaysWithTheBody)
     EXPECT_GE(std::count_if(result.bodyVertices.begin(), result.bodyVertices.end(), isChest), 2);
 }
 
+// 3D_E-1604: a mesh shaded flat shares no vertex between its triangles. The cut
+// lies before the weight boundary, so the skin between the two must be found by
+// going from triangle to triangle.
+TEST(DismembermentSplit, AMeshThatSharesNoVerticesIsCutAsCleanly_1604)
+{
+    Skeleton skeleton = makeArmSkeleton();
+    std::vector<Vertex> shared;
+    std::vector<uint32_t> sharedIndices;
+    makeTube(shared, sharedIndices, 0.5f);
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    for (const uint32_t index : sharedIndices)
+    {
+        indices.push_back(static_cast<uint32_t>(vertices.size()));
+        vertices.push_back(shared[index]);
+    }
+
+    DismembermentZone zone;
+    zone.boneIndex = 1;
+    zone.cutPlaneNormal = glm::vec3(1.0f, 0.0f, 0.0f);
+    zone.cutPlaneOffset = -0.25f;
+    const std::vector<glm::mat4> joints(2, glm::mat4(1.0f));
+    expectTubeCutAt(vertices, indices,
+                    Dismemberment::splitAtBone(vertices, indices, zone, skeleton, joints), -0.25f);
+}
+
 // D3: only the body got a cap, so the severed limb's cut end was open. The
 // limb's cap faces the other way and follows the severed bone.
 TEST(DismembermentSplit, LimbGetsItsOwnCapFacingBack_D3)
