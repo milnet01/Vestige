@@ -25,6 +25,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -416,4 +417,63 @@ TEST(SideScrollerTemplateWalls, ThePlayerCannotLeaveTheLevelAtEitherEnd)
         system.onSceneUnload(scene);
     }
     world.shutdown();
+}
+
+// 3D_E-1805: the push into the wall went on until the body left the ground, and
+// the wall's friction took upward speed, more of it the faster the frames came.
+TEST(SideScrollerTemplateWalls, AJumpAgainstTheWallIsAsHighAtAnyFrameRate)
+{
+    const auto jumpHeight = [](int framesPerSecond, bool isPressing)
+    {
+        const float dt = 1.0f / static_cast<float>(framesPerSecond);
+        PhysicsWorld world;
+        EXPECT_TRUE(world.initialize());
+        Physics2DSystem system;
+        system.setPhysicsWorldForTesting(&world);
+        float height = 0.0f;
+        {
+            Scene scene("SideScroller");
+            createSideScrollerTemplate(scene);
+            system.onSceneLoad(scene);
+            Entity* player = nullptr;
+            scene.forEachEntity([&player](Entity& e)
+                                { player = e.getName() == "Player" ? &e : player; });
+            const auto frames = [&](float seconds, const CharacterControl2DInput& in)
+            {
+                float top = -100.0f;
+                const int count = static_cast<int>(std::lround(seconds / dt));
+                for (int i = 0; i < count; ++i)
+                {
+                    CharacterControl2DInput now = in;
+                    now.wantsJump = in.wantsJump && i == 0;
+                    stepScene2D(scene, &system, now, dt);
+                    world.update(dt);
+                    system.syncTransforms(scene);
+                    top = std::max(top, player->transform.position.y);
+                }
+                return top;
+            };
+            // Beside Wall_Right, whose face is at 20; the player is 0.4 wide each way.
+            system.setTransform(*player, glm::vec2(19.0f, 1.0f), 0.0f);
+            CharacterControl2DInput in;
+            in.inputX = 1.0f;
+            frames(1.0f, in);
+            EXPECT_NEAR(player->transform.position.x, 19.6f, 0.1f) << "not at the wall";
+            const float ground = player->transform.position.y;
+            in.inputX = isPressing ? 1.0f : 0.0f;
+            in.wantsJump = true;
+            in.jumpHeld = true;
+            height = frames(2.0f, in) - ground;
+            system.onSceneUnload(scene);
+        }
+        world.shutdown();
+        return height;
+    };
+
+    const float free = jumpHeight(60, false);
+    EXPECT_GT(free, 6.5f);
+    for (const int rate : {30, 60, 240})
+    {
+        EXPECT_NEAR(jumpHeight(rate, true), free, 0.2f) << rate << " frames a second";
+    }
 }

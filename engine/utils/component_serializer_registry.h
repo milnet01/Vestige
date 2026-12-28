@@ -39,6 +39,7 @@ public:
         std::function<nlohmann::json(const Entity&, const ResourceManager&)>;
     using DeserializeFn =
         std::function<void(const nlohmann::json&, Entity&, ResourceManager&)>;
+    using AddBlankFn = std::function<void(Entity&)>;
 
     struct Entry
     {
@@ -54,6 +55,12 @@ public:
         ///        it from `j`. Called only when the JSON contains a
         ///        block under `typeName`.
         DeserializeFn deserialize;
+
+        /// @brief Adds a new one with the class's own defaults, for the
+        ///        editor. Needed only where `deserialize` reads a missing key
+        ///        as something else, for old files; empty, the editor
+        ///        deserialises an empty object.
+        AddBlankFn addBlank = {};
     };
 
     /// @brief Returns the process-wide registry.

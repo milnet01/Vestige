@@ -64,6 +64,7 @@ public:
     float jumpBufferRemaining   = 0.0f;    ///< Seconds of buffered jump left.
     bool  jumpingFromBuffer     = false;   ///< Set for one frame after a buffered jump fires.
     int   wallDirection         = 0;       ///< -1 = wall on left, +1 = right, 0 = none.
+    bool  isJumping             = false;   ///< From the jump until it stops rising.
     bool  jumpCutPending        = false;   ///< Rising from a jump whose button is not let go yet.
 };
 

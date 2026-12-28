@@ -15,6 +15,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <optional>
 #include <vector>
 
 namespace Vestige
@@ -60,8 +61,19 @@ public:
     CollisionShapeType shapeType = CollisionShapeType::BOX;
     glm::vec3 shapeSize = glm::vec3(0.5f);  ///< Half-extents (box), radius (sphere), or (radius, halfHeight, 0) for capsule.
     float mass = 1.0f;
-    float friction = FIXED_BODY_FRICTION;
-    float restitution = FIXED_BODY_RESTITUTION;  ///< Bounce, 0 to 1. Of two touching bodies the larger counts.
+    float friction = DEFAULT_BODY_FRICTION;
+    /// @brief Bounce, 0 to 1; of two touching bodies the larger counts. Unset,
+    ///        it follows the motion type (effectiveRestitution).
+    std::optional<float> restitution;
+
+    /// @brief The bounce the body gets: `restitution`, or where that is unset
+    ///        FIXED_BODY_RESTITUTION for a static body and
+    ///        MOVING_BODY_RESTITUTION for any other.
+    float effectiveRestitution() const
+    {
+        return restitution.value_or(motionType == BodyMotionType::STATIC ? FIXED_BODY_RESTITUTION
+                                                                          : MOVING_BODY_RESTITUTION);
+    }
 
     /// @brief Surface material used to pick the procedural footstep / impact
     /// sound bank when this body is struck (AX4 S2). Stored in the Jolt body

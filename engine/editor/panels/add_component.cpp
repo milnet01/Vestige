@@ -59,7 +59,14 @@ bool addByName(const std::string& typeName, Entity& entity, ResourceManager& res
     {
         return false;
     }
-    entry->deserialize(nlohmann::json::object(), entity, resources);
+    if (entry->addBlank)
+    {
+        entry->addBlank(entity);
+    }
+    else
+    {
+        entry->deserialize(nlohmann::json::object(), entity, resources);
+    }
     return owns(*entry, entity, resources);
 }
 

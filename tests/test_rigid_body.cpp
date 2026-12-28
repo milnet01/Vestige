@@ -595,7 +595,7 @@ TEST(RigidBody, ClonePreservesConfiguration)
     EXPECT_NEAR(rbClone->shapeSize.x, 1.5f, 0.001f);
     EXPECT_NEAR(rbClone->mass, 5.0f, 0.001f);
     EXPECT_NEAR(rbClone->friction, 0.8f, 0.001f);
-    EXPECT_NEAR(rbClone->restitution, 0.2f, 0.001f);
+    EXPECT_NEAR(rbClone->effectiveRestitution(), 0.2f, 0.001f);
 
     // Clone should not have a body
     EXPECT_FALSE(rbClone->hasBody());

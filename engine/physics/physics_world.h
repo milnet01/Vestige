@@ -46,11 +46,13 @@ struct PhysicsWorldConfig
     int threadCount = -1;                  ///< -1 = auto (hardware_concurrency - 1)
 };
 
-/// @brief The grip and bounce of every fixed surface that sets none of its own:
-///        a RigidBody, a plain mesh, the terrain and the ground plane. When two
-///        bodies touch the larger bounce counts, so a fixed one adds none.
-inline constexpr float FIXED_BODY_FRICTION    = 0.5f;
-inline constexpr float FIXED_BODY_RESTITUTION = 0.0f;
+/// @brief The grip of a body that sets none of its own, fixed or moving: a
+///        RigidBody, a plain mesh, the terrain and the ground plane.
+inline constexpr float DEFAULT_BODY_FRICTION = 0.5f;
+/// @brief The bounce, 0 to 1, of a body that sets none of its own. When two
+///        bodies touch the larger one counts, so a fixed body adds none.
+inline constexpr float FIXED_BODY_RESTITUTION  = 0.0f;
+inline constexpr float MOVING_BODY_RESTITUTION = 0.3f;
 
 /// @brief Wraps the Jolt PhysicsSystem and manages the physics simulation.
 class PhysicsWorld
@@ -117,7 +119,7 @@ public:
     float getFixedTimestep() const { return m_fixedTimestep; }
 
     /// @brief Creates a static body and adds it to the world, with the grip and
-    ///        bounce of FIXED_BODY_FRICTION and FIXED_BODY_RESTITUTION.
+    ///        bounce of DEFAULT_BODY_FRICTION and FIXED_BODY_RESTITUTION.
     /// @return The body ID, or invalid if creation failed.
     JPH::BodyID createStaticBody(const JPH::Shape* shape,
                                   const glm::vec3& position,
@@ -132,8 +134,8 @@ public:
                                    const glm::vec3& position,
                                    const glm::quat& rotation = glm::quat(1, 0, 0, 0),
                                    float mass = 1.0f,
-                                   float friction = 0.5f,
-                                   float restitution = 0.3f,
+                                   float friction = DEFAULT_BODY_FRICTION,
+                                   float restitution = MOVING_BODY_RESTITUTION,
                                    bool sweeps = true);
 
     /// @brief Creates a kinematic body and adds it to the world.

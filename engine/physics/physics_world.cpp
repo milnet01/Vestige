@@ -347,7 +347,7 @@ JPH::BodyID PhysicsWorld::createStaticBody(const JPH::Shape* shape,
         toJolt(rotation),
         JPH::EMotionType::Static,
         ObjectLayers::STATIC);
-    settings.mFriction = FIXED_BODY_FRICTION;
+    settings.mFriction = DEFAULT_BODY_FRICTION;
     settings.mRestitution = FIXED_BODY_RESTITUTION;
 
     return addBody(settings, JPH::EActivation::DontActivate, "static");

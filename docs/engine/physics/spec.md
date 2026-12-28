@@ -154,9 +154,9 @@ class PhysicsWorld {
     void        update(float dt);                               // accumulator → Update at fixedTimestep
 
     // Body lifecycle (CODING_STANDARDS §30: never call Jolt's BodyInterface directly).
-    JPH::BodyID createStaticBody   (const JPH::Shape*, const vec3&, const quat& = {});  // FIXED_BODY_FRICTION 0.5, FIXED_BODY_RESTITUTION 0
+    JPH::BodyID createStaticBody   (const JPH::Shape*, const vec3&, const quat& = {});  // DEFAULT_BODY_FRICTION 0.5, FIXED_BODY_RESTITUTION 0
     JPH::BodyID createDynamicBody  (const JPH::Shape*, const vec3&, const quat& = {},
-                                     float mass=1, float friction=0.5, float restitution=0.3);
+                                     float mass=1, float friction=0.5, float restitution=0.3);  // MOVING_BODY_RESTITUTION
     JPH::BodyID createKinematicBody(const JPH::Shape*, const vec3&, const quat& = {});
     JPH::BodyID createBody(const JPH::BodyCreationSettings&);   // what the three above leave out, e.g. allowed DOFs.
     void        destroyBody(JPH::BodyID);
@@ -224,7 +224,8 @@ class RigidBody : public Component {
     BodyMotionType      motionType   = STATIC;
     CollisionShapeType  shapeType    = BOX;
     vec3                shapeSize    = {0.5, 0.5, 0.5};   // half-extents / radius
-    float               mass         = 1, friction = 0.5, restitution = 0;
+    float               mass         = 1, friction = 0.5;
+    std::optional<float> restitution;                     // unset: 0 when static, 0.3 when it moves; saved as null
     std::vector<vec3>     collisionVertices;              // CONVEX_HULL or MESH; empty = the entity's own mesh
     std::vector<uint32_t> collisionIndices;               // MESH only
 

@@ -58,6 +58,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 
 namespace Vestige
 {
@@ -2706,7 +2707,7 @@ struct RigidBodySnapshot
     BodyMotionType motionType = BodyMotionType::STATIC;
     float mass = 1.0f;
     float friction = 0.5f;
-    float restitution = 0.0f;
+    std::optional<float> restitution;
     SurfaceMaterial surfaceMaterial = SurfaceMaterial::Default;  // AX4 S9
 
     static RigidBodySnapshot capture(const RigidBody& rb)
@@ -2836,7 +2837,14 @@ void InspectorPanel::drawRigidBody(Entity& entity)
         tr.track(ImGui::DragFloat("Mass", &rb->mass, 0.1f, 0.01f, 10000.0f, "%.2f kg"));
     }
     tr.track(ImGui::DragFloat("Friction", &rb->friction, 0.01f, 0.0f, 2.0f, "%.2f"));
-    tr.track(ImGui::DragFloat("Restitution", &rb->restitution, 0.01f, 0.0f, 1.0f, "%.2f"));
+    float restitution = rb->effectiveRestitution();
+    const bool isRestitutionEdited =
+        ImGui::DragFloat("Restitution", &restitution, 0.01f, 0.0f, 1.0f, "%.2f");
+    tr.track(isRestitutionEdited);
+    if (isRestitutionEdited)
+    {
+        rb->restitution = restitution;  // from now on its own, whatever the motion type
+    }
 
     // --- Surface material (AX4 S9) — what this body is made of when struck;
     //     selects the procedural footstep / impact sound bank. Labels come

@@ -5,11 +5,13 @@
 /// @brief 3D_E-1806: a crate slides and lands the same on every fixed surface
 ///        that sets no grip or bounce of its own: a RigidBody, a plain mesh's
 ///        box, the terrain and the ground plane.
+#include "core/engine.h"
 #include "physics/physics_world.h"
 #include "physics/rigid_body.h"
 #include "physics/static_collider_bodies.h"
 #include "physics/terrain_height_field.h"
 #include "scene/entity.h"
+#include "scene/scene_manager.h"
 
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -33,26 +35,26 @@ constexpr float CRATE_HALF = 0.25f;
 struct FixedSurface
 {
     const char* name;
-    std::function<void(PhysicsWorld&, Entity&, StaticColliderBodies&)> lay;
+    std::function<void(Engine&, Entity&, StaticColliderBodies&)> lay;
 };
 
 std::vector<FixedSurface> surfaces()
 {
     return {
-        {"fixed body", [](PhysicsWorld& world, Entity& floor, StaticColliderBodies&)
+        {"fixed body", [](Engine& engine, Entity& floor, StaticColliderBodies&)
          {
              floor.transform.position = glm::vec3(0.0f, -0.5f, 0.0f);
              floor.update(0.0f);
              auto* body = floor.addComponent<RigidBody>();
              body->shapeSize = glm::vec3(15.0f, 0.5f, 15.0f);
-             body->createBody(world);
+             body->createBody(engine.getPhysicsWorld());
          }},
-        {"plain mesh", [](PhysicsWorld& world, Entity&, StaticColliderBodies& boxes)
+        {"plain mesh", [](Engine& engine, Entity&, StaticColliderBodies& boxes)
          {
-             boxes.rebuild(world, {AABB{glm::vec3(-15.0f, -1.0f, -15.0f),
-                                        glm::vec3(15.0f, 0.0f, 15.0f)}});
+             boxes.rebuild(engine.getPhysicsWorld(), {AABB{glm::vec3(-15.0f, -1.0f, -15.0f),
+                                                           glm::vec3(15.0f, 0.0f, 15.0f)}});
          }},
-        {"terrain", [](PhysicsWorld& world, Entity&, StaticColliderBodies&)
+        {"terrain", [](Engine& engine, Entity&, StaticColliderBodies&)
          {
              TerrainHeightFieldDesc desc;
              desc.sampleCount = 33;
@@ -61,13 +63,13 @@ std::vector<FixedSurface> surfaces()
              desc.heights01.resize(33u * 33u, 0.0f);
              const JPH::ShapeRefC shape = createTerrainHeightFieldShape(desc);
              ASSERT_NE(shape, nullptr);
-             world.createStaticBody(shape.GetPtr(), glm::vec3(0.0f));
+             engine.getPhysicsWorld().createStaticBody(shape.GetPtr(), glm::vec3(0.0f));
          }},
-        {"ground plane", [](PhysicsWorld& world, Entity&, StaticColliderBodies&)
+        {"ground plane", [](Engine& engine, Entity&, StaticColliderBodies&)
          {
-             // As Engine::createPhysicsStaticBodies lays it.
-             world.createStaticBody(new JPH::BoxShape(JPH::Vec3(500.0f, 0.5f, 500.0f)),
-                                    glm::vec3(0.0f, -0.5f, 0.0f));
+             engine.getSceneManager().createScene("Empty");
+             engine.getSceneManager().setActiveScene("Empty");
+             engine.createPhysicsStaticBodies();
          }},
     };
 }
@@ -81,12 +83,13 @@ struct CrateRun
 CrateRun runCrate(const FixedSurface& surface)
 {
     CrateRun out;
-    PhysicsWorld world;
+    Engine engine;
+    PhysicsWorld& world = engine.getPhysicsWorld();
     EXPECT_TRUE(world.initialize());
     {
         Entity floor("Floor");
         StaticColliderBodies boxes;
-        surface.lay(world, floor, boxes);
+        surface.lay(engine, floor, boxes);
         const auto addCrate = [&world](const glm::vec3& position)
         {
             return world.createDynamicBody(
@@ -129,4 +132,31 @@ TEST(FixedSurface, ACrateBehavesTheSameOnEveryKind)
         EXPECT_NEAR(crate.slid, expectedSlide, 0.1f * expectedSlide) << surface.name;
         EXPECT_LT(crate.rebound, 0.05f) << surface.name << ": a crate set not to bounce hopped";
     }
+}
+
+// The bounce left unset follows the motion type, and says the same as
+// PhysicsWorld::createDynamicBody does.
+TEST(FixedSurface, ABodyWithNoBounceOfItsOwnBouncesOnlyWhenItMoves)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    {
+        const JPH::BodyID plain = world.createDynamicBody(
+            new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f)), glm::vec3(0.0f, 5.0f, 0.0f));
+        const float ofMoving = world.getBodyInterface().GetRestitution(plain);
+        EXPECT_FLOAT_EQ(ofMoving, 0.3f);
+        for (const BodyMotionType motion :
+             {BodyMotionType::STATIC, BodyMotionType::DYNAMIC, BodyMotionType::KINEMATIC})
+        {
+            Entity entity("Box");
+            auto* body = entity.addComponent<RigidBody>();
+            body->motionType = motion;
+            body->createBody(world);
+            EXPECT_FLOAT_EQ(world.getBodyInterface().GetRestitution(body->getBodyId()),
+                            motion == BodyMotionType::STATIC ? 0.0f : ofMoving)
+                << static_cast<int>(motion);
+            body->destroyBody();
+        }
+    }
+    world.shutdown();
 }

@@ -664,6 +664,22 @@ TEST_F(DestructionTest, PiecesGoAfterTheirLifetime)
     EXPECT_EQ(m_system->livePieceCount(), 0u);
 }
 
+// 3D_E-1806: a fixed object that sets no bounce has none, but its pieces move.
+TEST_F(DestructionTest, PiecesOfAFixedObjectBounceAsMovingThingsDo_1806)
+{
+    Entity* crate = addCrate();
+    cutPieces();
+    m_system->breakEntity(crate->getId(), glm::vec3(0.0f), glm::vec3(0.0f));
+    frame();
+    ASSERT_FALSE(pieces().empty());
+    for (const Entity* piece : pieces())
+    {
+        EXPECT_FLOAT_EQ(m_engine.getPhysicsWorld().getBodyInterface().GetRestitution(
+                            piece->getComponent<RigidBody>()->getBodyId()),
+                        0.3f);
+    }
+}
+
 // Breaking again and again cannot fill the scene.
 TEST_F(DestructionTest, TheNumberOfPiecesIsBounded)
 {

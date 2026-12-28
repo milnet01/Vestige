@@ -214,7 +214,7 @@ bool RigidBody::refreshBody(PhysicsWorld& world)
     if (m_isTried && !isWorthRetrying && currentSource() == m_madeFrom)
     {
         if (hasBody()
-            && (friction != m_madeFriction || restitution != m_madeRestitution
+            && (friction != m_madeFriction || effectiveRestitution() != m_madeRestitution
                 || surfaceOfBody() != m_madeSurface))
         {
             applySurface();
@@ -372,8 +372,8 @@ void RigidBody::createBody(PhysicsWorld& world)
         m_bodyId = world.createStaticBody(shape, pos, rot);
         break;
     case BodyMotionType::DYNAMIC:
-        m_bodyId = world.createDynamicBody(shape, pos, rot, mass, friction, restitution,
-                                           sweeps);
+        m_bodyId = world.createDynamicBody(shape, pos, rot, mass, friction,
+                                           effectiveRestitution(), sweeps);
         break;
     case BodyMotionType::KINEMATIC:
         m_bodyId = world.createKinematicBody(shape, pos, rot);
@@ -400,9 +400,9 @@ SurfaceMaterial RigidBody::surfaceOfBody() const
 void RigidBody::applySurface()
 {
     m_madeFriction = friction;
-    m_madeRestitution = restitution;
+    m_madeRestitution = effectiveRestitution();
     m_madeSurface = surfaceOfBody();
-    m_world->setBodySurface(m_bodyId, friction, restitution);
+    m_world->setBodySurface(m_bodyId, friction, m_madeRestitution);
     // The owning entity's id and the surface material, so that the
     // collision-event bus and the impact sounds can recover both from a Jolt
     // contact without a side map. A body with no owner gets entity id 0.

@@ -47,7 +47,6 @@ BreakableComponent* makeBreakable(Entity& entity, float mass, float breakImpulse
     auto* body = entity.getComponent<RigidBody>();
     body->motionType = BodyMotionType::DYNAMIC;
     body->mass = mass;
-    body->restitution = 0.3f;
     auto* breakable = entity.addComponent<BreakableComponent>();
     breakable->breakImpulse = breakImpulse;
     breakable->fragmentCount = pieces;
@@ -101,7 +100,6 @@ void addBreakablesDemo(Scene& scene, ResourceManager& resources, FoliageManager&
     ballBody->shapeType = CollisionShapeType::SPHERE;
     ballBody->shapeSize = glm::vec3(0.5f * diameter);
     ballBody->mass = 40.0f;
-    ballBody->restitution = 0.3f;
 }
 
 } // namespace Vestige

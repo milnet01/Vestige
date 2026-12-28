@@ -100,7 +100,7 @@ json writeRigidBody(const RigidBody& rb)
         {"shapeSize", vec3Json(rb.shapeSize)},
         {"mass", rb.mass},
         {"friction", rb.friction},
-        {"restitution", rb.restitution},
+        {"restitution", rb.restitution ? json(*rb.restitution) : json()},
         {"surfaceMaterial", static_cast<int>(rb.surfaceMaterial)}
     };
 }
@@ -113,8 +113,13 @@ void readRigidBody(const json& j, Entity& e, ResourceManager&)
     rb->shapeSize = clampShapeSize(readVec3(j, "shapeSize", rb->shapeSize));
     rb->mass = std::clamp(JsonNumber::valueOr(j, "mass", 1.0f), 0.01f, 1.0e6f);
     rb->friction = std::clamp(JsonNumber::valueOr(j, "friction", 0.5f), 0.0f, 10.0f);
-    // Not the class's default: a file without the key keeps the bounce it always had.
-    rb->restitution = std::clamp(JsonNumber::valueOr(j, "restitution", 0.3f), 0.0f, 1.0f);
+    // Null is a bounce left unset. A file without the key keeps the one it always had.
+    constexpr float RESTITUTION_OF_OLD_FILES = 0.3f;
+    if (const auto it = j.find("restitution"); it == j.end() || !it->is_null())
+    {
+        rb->restitution = std::clamp(
+            JsonNumber::valueOr(j, "restitution", RESTITUTION_OF_OLD_FILES), 0.0f, 1.0f);
+    }
     rb->surfaceMaterial = readEnum(j, "surfaceMaterial", SurfaceMaterial::Default,
                                    kSurfaceMaterialCount - 1);
 }
@@ -554,7 +559,8 @@ void readTween(const json& j, Entity& e, ResourceManager&)
 
 template <typename T, typename W>
 void add(ComponentSerializerRegistry& reg, const char* name, W write,
-         ComponentSerializerRegistry::DeserializeFn read)
+         ComponentSerializerRegistry::DeserializeFn read,
+         ComponentSerializerRegistry::AddBlankFn addBlank = {})
 {
     reg.registerEntry({
         name,
@@ -562,7 +568,8 @@ void add(ComponentSerializerRegistry& reg, const char* name, W write,
             auto* c = e.getComponent<T>();
             return c ? write(*c) : json();
         },
-        std::move(read)
+        std::move(read),
+        std::move(addBlank)
     });
 }
 
@@ -570,7 +577,8 @@ void add(ComponentSerializerRegistry& reg, const char* name, W write,
 
 void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
 {
-    add<RigidBody>(registry, "RigidBody", writeRigidBody, readRigidBody);
+    add<RigidBody>(registry, "RigidBody", writeRigidBody, readRigidBody,
+                   [](Entity& e) { e.addComponent<RigidBody>(); });
     add<JointComponent>(registry, "Joint", writeJoint, readJoint);
     registry.registerEntry({
         "Breakable",

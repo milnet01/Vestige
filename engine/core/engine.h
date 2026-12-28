@@ -214,6 +214,11 @@ public:
     ///        scancodes).
     static void addDefaultInputActions(InputActionMap& map);
 
+    /// @brief Lays the active scene's fixed colliders and the ground plane
+    ///        under it. initialize() calls it; does nothing before the physics
+    ///        world and a scene are there.
+    void createPhysicsStaticBodies();
+
     /// @brief Shuts down all subsystems and releases resources.
     void shutdown();
 
@@ -266,7 +271,6 @@ private:
     void addStillsViewpoints(const std::function<float(float, float)>& groundHeight);
     void drawLightGizmos(Scene& scene, const Selection& selection,
                          bool showAll = false);
-    void createPhysicsStaticBodies();
 
     /// @brief Switches the editor between Edit and Play (Escape), with the
     ///        cursor and camera controller to match.

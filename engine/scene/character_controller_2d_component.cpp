@@ -97,6 +97,7 @@ bool stepCharacterController2D(CharacterController2DComponent& c,
         c.jumpBufferRemaining = 0.0f;
         c.jumpingFromBuffer = true;
         jumpedThisFrame = true;
+        c.isJumping = true;
         c.jumpCutPending = true;
         // Consume coyote: you can't double-dip by releasing mid-buffer.
         c.timeSinceGrounded = c.coyoteTimeSec + 1.0f;
@@ -106,6 +107,7 @@ bool stepCharacterController2D(CharacterController2DComponent& c,
     // released. Once, not each frame: the height must not depend on the frame rate.
     if (velocity.y <= 0.0f)
     {
+        c.isJumping = false;
         c.jumpCutPending = false;
     }
     else if (c.jumpCutPending && !input.jumpHeld && !jumpedThisFrame)
@@ -115,7 +117,9 @@ bool stepCharacterController2D(CharacterController2DComponent& c,
     }
 
     // --- Wall slide: cap falling speed when hugging a wall ---
-    if (c.onWall && !c.onGround && velocity.x * static_cast<float>(c.wallDirection) > 0.0f)
+    // The body still counts as standing for a frame or more after a jump starts.
+    const bool isInAir = !c.onGround || c.isJumping;
+    if (c.onWall && isInAir && velocity.x * static_cast<float>(c.wallDirection) > 0.0f)
     {
         velocity.x = 0.0f;  // pressed against it, friction would hold the body up
     }
