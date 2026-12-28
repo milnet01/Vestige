@@ -19,6 +19,8 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Vestige
 {
@@ -45,6 +47,15 @@ struct WorkbenchTestAccess
     const std::string& status() const { return workbench.m_statusMessage; }
     bool hasFit() const { return workbench.m_hasFitResult; }
     bool hasValidation() const { return workbench.m_hasValidation; }
+    /// The convergence chart: iteration and R-squared of each point.
+    std::vector<std::pair<int, float>> convergence() const
+    {
+        std::vector<std::pair<int, float>> points;
+        for (const auto& point : workbench.m_convergenceHistory)
+            points.emplace_back(point.iteration, point.residual);
+        return points;
+    }
+    const FitResult& fitResult() const { return workbench.m_fitResult; }
     size_t undoSteps() const { return workbench.m_undoStack.size(); }
 };
 
@@ -115,6 +126,25 @@ TEST_F(WorkbenchActions, AFitThatCouldNotRunDoesNotShowTheOneBefore)
     m_bench.data().resize(1);
     m_bench.fit();
     EXPECT_FALSE(m_bench.hasFit());
+}
+
+TEST_F(WorkbenchActions, TheConvergenceChartEndsWhereTheFitEnded_1198)
+{
+    m_bench.select("beer_lambert");
+    m_bench.generateData();
+    m_bench.coefficients()["alpha"] *= 1.5f;
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+    ASSERT_TRUE(m_bench.fitResult().converged);
+
+    // Each point costs one fit of that many iterations, so a point past the
+    // iteration the fit ended on repeats the whole fit for nothing.
+    const auto chart = m_bench.convergence();
+    ASSERT_FALSE(chart.empty());
+    EXPECT_EQ(chart.back().first, m_bench.fitResult().iterations + 1);
+    EXPECT_EQ(chart.back().second, m_bench.fitResult().rSquared);
+    for (size_t i = 1; i < chart.size(); ++i)
+        EXPECT_LT(chart[i - 1].first, chart[i].first);
 }
 
 TEST_F(WorkbenchActions, ValidationWithTooFewTrainingPointsShowsTheReason)

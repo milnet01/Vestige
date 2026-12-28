@@ -1374,33 +1374,7 @@ void Workbench::runFit()
         return;
     }
 
-    // Convergence history: run fitter with exponentially increasing max iters
-    // to observe how R-squared improves (Improvement #5)
     m_convergenceHistory.clear();
-
-    std::vector<int> iterSteps;
-    for (int step = 1; step <= m_fitConfig.maxIterations; step *= 2)
-        iterSteps.push_back(step);
-    // Always include the actual configured max
-    if (iterSteps.empty() || iterSteps.back() != m_fitConfig.maxIterations)
-        iterSteps.push_back(m_fitConfig.maxIterations);
-
-    for (int maxIter : iterSteps)
-    {
-        FitConfig stepConfig = m_fitConfig;
-        stepConfig.maxIterations = maxIter;
-
-        FitResult stepResult = fitWithEmphasis(
-            *m_selectedFormula, m_dataPoints, m_coefficients,
-            QualityTier::FULL, stepConfig, m_fitEmphasis);
-
-        ConvergencePoint cp;
-        cp.iteration = maxIter;
-        cp.residual = stepResult.rSquared;
-        m_convergenceHistory.push_back(cp);
-    }
-
-    // Final fit with full configured iterations
     m_fitResult = fitWithEmphasis(*m_selectedFormula, m_dataPoints,
                                   m_coefficients, QualityTier::FULL,
                                   m_fitConfig, m_fitEmphasis);
@@ -1412,6 +1386,23 @@ void Workbench::runFit()
         showFitNotRun(m_fitResult.statusMessage);
         return;
     }
+
+    // Convergence chart (Improvement #5): the fitter reports only its last state,
+    // so the points before it come from fits stopped early, at 1, 2, 4 ...
+    // iterations. None runs as long as the fit above, whose own result is the
+    // last point.
+    const int iterationsRun = std::min(m_fitResult.iterations + 1, m_fitConfig.maxIterations);
+    for (int step = 1; step < iterationsRun; step = step > iterationsRun / 2 ? iterationsRun : step * 2)
+    {
+        FitConfig stepConfig = m_fitConfig;
+        stepConfig.maxIterations = step;
+        const FitResult stepResult = fitWithEmphasis(
+            *m_selectedFormula, m_dataPoints, m_coefficients,
+            QualityTier::FULL, stepConfig, m_fitEmphasis);
+        m_convergenceHistory.push_back({step, stepResult.rSquared});
+    }
+    m_convergenceHistory.push_back({iterationsRun, m_fitResult.rSquared});
+
     pushUndo("Before curve fit");
 
     // Clamp coefficients to bounds if enabled (Improvement #4). A clamp

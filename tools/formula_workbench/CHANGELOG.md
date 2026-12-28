@@ -9,6 +9,9 @@ All notable changes to the Formula Workbench are documented in this file.
 - **Applying a preset keeps your data (3D_E-1134).** `Apply Preset to
   Library` cleared the loaded data points and the fit. It now changes only
   the coefficients the preset names, and Undo restores them.
+- **Pressing Fit does less work (3D_E-1198).** The convergence chart
+  repeated the whole fit for every iteration cap up to the maximum. It now
+  stops at the iteration the fit ended on and reuses the fit's own result.
 - **The windows open side by side (3D_E-1064).** With no saved layout,
   the Workbench docks its panels into left, right, centre and bottom
   areas instead of piling them on one spot. A saved layout is kept.
