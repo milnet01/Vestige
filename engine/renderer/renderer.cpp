@@ -1785,6 +1785,9 @@ void Renderer::drawShadowBatch(Shader& shader, const InstanceBatch& batch,
     // Phase 13 G1: bind this batch's albedo for the RSM flux term.
     bindShadowFluxAlbedo(shader, batch.material);
     if (batch.mirrored) glFrontFace(GL_CW);  // 3D_E-1001
+    // A two-sided sheet blocks light whichever side faces the lamp.
+    const bool doubleSided = batch.material != nullptr && batch.material->isDoubleSided();
+    if (doubleSided) glDisable(GL_CULL_FACE);
     batch.mesh->bind();
     if (drawsShadowInstanced(batch))
     {
@@ -1826,6 +1829,7 @@ void Renderer::drawShadowBatch(Shader& shader, const InstanceBatch& batch,
         }
     }
     Mesh::unbind();
+    if (doubleSided) glEnable(GL_CULL_FACE);
     if (batch.mirrored) glFrontFace(GL_CCW);
 }
 

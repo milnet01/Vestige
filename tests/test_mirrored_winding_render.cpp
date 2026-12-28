@@ -25,6 +25,7 @@
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
@@ -235,6 +236,31 @@ TEST_F(MirroredWindingRenderTest, PlaneWithZeroNormalsIsLitNotInvalid)
     EXPECT_LT(distance(zeroNormals, plain), 0.02f)
         << "(" << zeroNormals.r << ", " << zeroNormals.g << ", " << zeroNormals.b
         << ") against (" << plain.r << ", " << plain.g << ", " << plain.b << ")";
+}
+
+// 3D_E-1612: the sun is above the plane, so a plane turned over shows it its
+// back. One-sided, that is culled; two-sided, it blocks the light all the same.
+TEST_F(MirroredWindingRenderTest, TwoSidedPlaneFacingAwayFromTheSunCastsAShadow)
+{
+    const glm::mat4 turnedOver =
+        glm::rotate(glm::mat4(1.0f), glm::pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+    const std::vector<float> empty = shadowDepthAfterFrame(nullptr);
+    const std::vector<float> facingSun = shadowDepthAfterFrame(&kIdentity);
+    m_material.setDoubleSided(true);
+    const std::vector<float> facingAway = shadowDepthAfterFrame(&turnedOver);
+
+    const auto written = [&empty](const std::vector<float>& layer)
+    {
+        int count = 0;
+        for (size_t i = 0; i < layer.size(); ++i)
+        {
+            if (std::abs(layer[i] - empty[i]) > 1e-4f) ++count;
+        }
+        return count;
+    };
+    const int expected = written(facingSun);
+    ASSERT_GT(expected, 0) << "the plane facing the sun wrote no shadow depth";
+    EXPECT_NEAR(written(facingAway), expected, expected / 50 + 2);
 }
 
 TEST_F(MirroredWindingRenderTest, MirroredPlaneCastsItsTwinsShadow)
