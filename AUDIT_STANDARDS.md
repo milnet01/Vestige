@@ -36,7 +36,7 @@ Run + capture output. Catches mechanical issues for free.
 
 **cppcheck.** `cppcheck --enable=all --std=c++17 --suppress=missingIncludeSystem --suppress=unusedFunction -I engine/ -I external/ engine/ app/ tests/`.
 
-**clang-tidy.** The check set is the repo-root `.clang-tidy` (see CODING_STANDARDS §15). A command-line `--checks` overrides it.
+**clang-tidy.** The check set is the repo-root `.clang-tidy`. A command-line `--checks` overrides it.
 
 **Sanitizers.** Debug build with `-fsanitize=address,undefined -fno-omit-frame-pointer`; run test suite. ASan catches leaks/overflow/UAF; UBSan catches UB/integer overflow/null deref.
 
