@@ -8,11 +8,14 @@
 ///        emits the paired Exit event.
 #include "physics/physics_world.h"
 #include "physics/contact_event.h"
+#include "physics/ground_probe.h"
 #include "physics/rigid_body.h"
 #include "core/event_bus.h"
 #include "scene/entity.h"
 
 #include <gtest/gtest.h>
+
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
 #include <vector>
@@ -265,5 +268,90 @@ TEST(ContactEvent, NoEventBusDoesNotCrash)
     step(world, 120);  // must not crash with no bus attached.
     SUCCEED();
 
+    world.shutdown();
+}
+
+// --- 3D_E-1791: the stand-in ground gives way to a floor at its height -------
+
+namespace
+{
+
+/// The plane that Engine lays under every scene at y = 0, here at @a height.
+void setupStandIn(PhysicsWorld& world, float height = 0.0f)
+{
+    const JPH::Ref<JPH::BoxShape> plane = new JPH::BoxShape(JPH::Vec3(500.0f, 0.5f, 500.0f));
+    world.setStandInGround(world.createStaticBody(plane.GetPtr(), glm::vec3(0.0f, height - 0.5f, 0.0f)));
+}
+
+/// Drops a box on @a world and returns what the bus heard, up to and including
+/// its removal.
+std::vector<CollisionEvent> dropABox(PhysicsWorld& world)
+{
+    EventBus bus;
+    world.setEventBus(bus);
+    std::vector<CollisionEvent> events;
+    bus.subscribe<CollisionEvent>([&events](const CollisionEvent& e) { events.push_back(e); });
+    const JPH::Ref<JPH::BoxShape> shape = new JPH::BoxShape(JPH::Vec3(0.25f, 0.25f, 0.25f));
+    const JPH::BodyID box = world.createDynamicBody(shape.GetPtr(), glm::vec3(0.0f, 1.5f, 0.0f));
+    step(world, 120);
+    world.destroyBody(box);
+    step(world, 2);
+    return events;
+}
+
+}  // namespace
+
+TEST(StandInGround, ABoxOnAFloorAtItsHeightHitsTheFloorOnly)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    setupStandIn(world);
+    Entity floor("Floor");
+    setupFloor(floor, world);
+
+    const std::vector<CollisionEvent> events = dropABox(world);
+    int enters = 0;
+    int exits = 0;
+    for (const CollisionEvent& e : events)
+    {
+        enters += e.isEnter ? 1 : 0;
+        exits += e.isEnter ? 0 : 1;
+        EXPECT_TRUE(e.entityA == floor.getId() || e.entityB == floor.getId()) << "not on the floor";
+        EXPECT_TRUE(!e.isEnter || e.matA == SurfaceMaterial::Stone || e.matB == SurfaceMaterial::Stone);
+    }
+    EXPECT_GE(enters, 1);
+    EXPECT_EQ(enters, exits) << "each Enter has its Exit";
+    world.shutdown();
+}
+
+TEST(StandInGround, WithoutAFloorItIsHit)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    setupStandIn(world);
+    const std::vector<CollisionEvent> events = dropABox(world);
+    ASSERT_FALSE(events.empty());
+    EXPECT_TRUE(events.front().isEnter);
+    EXPECT_GT(events.front().approachSpeed, 1.0f);
+    EXPECT_FALSE(events.back().isEnter);
+    world.shutdown();
+}
+
+TEST(StandInGround, AFootStandsOnTheFloorAtItsHeight)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    setupStandIn(world, 0.01f);  // so a ray meets it first, and not by chance
+    const glm::vec3 above(0.0f, 0.5f, 0.0f);
+    const auto bare = findGround(world, above, 1.5f, nullptr);
+    ASSERT_TRUE(bare.has_value());
+    EXPECT_EQ(bare->body, world.getStandInGround());
+
+    Entity floor("Floor");
+    setupFloor(floor, world);
+    const auto ground = findGround(world, above, 1.5f, nullptr);
+    ASSERT_TRUE(ground.has_value());
+    EXPECT_EQ(world.getSurfaceMaterial(ground->body), SurfaceMaterial::Stone);
+    EXPECT_NEAR(ground->height, 0.0f, 0.01f);
     world.shutdown();
 }

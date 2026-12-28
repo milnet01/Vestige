@@ -14,6 +14,7 @@
 #include "core/system_registry.h"
 #include "environment/terrain.h"
 #include "gl_test_fixture.h"
+#include "test_helpers.h"
 #include "input/input_bindings.h"
 #include "physics/physics_character_controller.h"
 #include "physics/physics_world.h"
@@ -21,12 +22,15 @@
 #include "systems/audio_system.h"
 #include "systems/character_system.h"
 #include "systems/footstep_system.h"
+#include "systems/impact_audio_system.h"
 
 #include <GLFW/glfw3.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <vector>
 
@@ -150,6 +154,7 @@ protected:
         const JPH::BodyID floor = world().createStaticBody(
             new JPH::BoxShape(JPH::Vec3(400.0f, 0.5f, 400.0f)), glm::vec3(0.0f, -0.5f, 0.0f));
         ASSERT_FALSE(floor.IsInvalid());
+        world().setBodyTags(floor, 0u, SurfaceMaterial::Stone);
         m_character = &systems.registerSystem<CharacterSystem>()->getPhysicsCharController();
         m_steps.initialize(m_engine);
         m_steps.setWalker(m_player.get());
@@ -175,6 +180,37 @@ protected:
             m_player->update(kFrame);
         }
         return static_cast<int>(m_audio->getAudioEngine().synthesisCount() - before);
+    }
+
+    /// Lays the ground plane of every scene at @a height over the floor.
+    void layStandInOnTheFloor(float height)
+    {
+        world().setStandInGround(world().createStaticBody(
+            new JPH::BoxShape(JPH::Vec3(500.0f, 0.5f, 500.0f)), glm::vec3(0.0f, height - 0.5f, 0.0f)));
+    }
+
+    /// The floor is stone; everything else sounds for a shorter time.
+    void giveStoneTheLongestSound()
+    {
+        const auto bank = std::filesystem::temp_directory_path() / "vestige_player_steps_bank.json";
+        const Testing::ScopedTempFiles files({bank.string()});
+        std::ofstream(bank) << R"({"version": 1, "materials": {
+            "stone":   {"model": "modal", "modes": [{"f": 500, "d": 1, "g": 1}], "durSec": 0.3},
+            "wood":    {"model": "modal", "modes": [{"f": 500, "d": 1, "g": 1}], "durSec": 0.05},
+            "default": {"model": "modal", "modes": [{"f": 500, "d": 1, "g": 1}], "durSec": 0.05}}})";
+        ASSERT_TRUE(m_audio->getAudioEngine().loadSynthBank(bank.string()));
+        m_audio->getAudioEngine().setMixMonitorActive(true);
+    }
+
+    /// Whether stone sounded since the last call: its sound is the longest.
+    bool stoneWasHeard()
+    {
+        AudioMixMonitor& monitor = m_audio->getAudioEngine().mixMonitor();
+        monitor.flushFrame();
+        const std::size_t samples = monitor.ring(AudioBus::Sfx).size();
+        monitor.setActive(false);  // forgets them
+        monitor.setActive(true);
+        return samples > Procedural::kSynthSampleRate / 10;
     }
 
     AudioSystem* m_audio = nullptr;
@@ -233,6 +269,59 @@ TEST_F(PlayerFootstepSounds, ThePhysicsCharacterStillStepsAndLands)
     frames(60, glm::vec3(0.0f));
     m_character->setPosition(m_character->getPosition() + glm::vec3(0.0f, 3.0f, 0.0f));
     EXPECT_EQ(frames(180, glm::vec3(0.0f)), 1) << "the landing";
+}
+
+// 3D_E-1791: the ground plane lies in the surface of a floor at y = 0, and the
+// steps on such a floor were those of bare ground.
+TEST_F(PlayerFootstepSounds, AStepOnAFloorAtTheGroundPlanesHeightSoundsOfTheFloor)
+{
+    giveStoneTheLongestSound();
+    layStandInOnTheFloor(0.01f);  // so the foot meets it first, and not by chance
+    ASSERT_TRUE(m_character->initialize(world(), glm::vec3(0.0f, 0.05f, 0.0f)));
+    m_steps.setWalker(nullptr);
+    const AudioEngine& device = m_audio->getAudioEngine();
+    for (int i = 0; i < 240 && device.synthesisCount() == 0; ++i)
+    {
+        world().update(kFrame, [&](float dt) { m_character->update(dt, glm::vec3(3.0f, 0.0f, 0.0f)); });
+        m_steps.update(kFrame);
+    }
+    ASSERT_EQ(device.synthesisCount(), 1u);
+    EXPECT_TRUE(stoneWasHeard()) << "with the physics character";
+
+    m_steps.setWalker(m_player.get());
+    m_player->setWalkMode(true);
+    holdForward(true);
+    ASSERT_GE(walk(60), 1);
+    EXPECT_TRUE(stoneWasHeard()) << "with the default controller";
+}
+
+TEST_F(PlayerFootstepSounds, ABoxDroppedOnSuchAFloorSoundsAsWithoutThePlane)
+{
+    giveStoneTheLongestSound();
+    ImpactAudioSystem impacts;
+    world().setEventBus(m_engine.getEventBus());
+    ASSERT_TRUE(impacts.initialize(m_engine));
+    const auto soundsOfADrop = [&]
+    {
+        const auto before = m_audio->getAudioEngine().synthesisCount();
+        const JPH::BodyID box = world().createDynamicBody(
+            new JPH::BoxShape(JPH::Vec3(0.25f, 0.25f, 0.25f)), glm::vec3(0.0f, 1.2f, 0.0f));
+        world().setBodyTags(box, 0u, SurfaceMaterial::Wood);
+        for (int i = 0; i < 120; ++i)
+        {
+            world().update(kFrame);
+            impacts.update(kFrame);
+        }
+        world().destroyBody(box);
+        return m_audio->getAudioEngine().synthesisCount() - before;
+    };
+    const auto onTheFloor = soundsOfADrop();
+    EXPECT_GE(onTheFloor, 1u);
+    EXPECT_TRUE(stoneWasHeard());
+    layStandInOnTheFloor(0.0f);
+    EXPECT_EQ(soundsOfADrop(), onTheFloor) << "the plane has no sound of its own there";
+    EXPECT_TRUE(stoneWasHeard());
+    impacts.shutdown();
 }
 
 #endif  // _WIN32

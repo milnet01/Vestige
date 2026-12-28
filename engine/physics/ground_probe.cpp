@@ -31,14 +31,29 @@ bool isInBranch(const Entity& root, EntityId entity)
                        [entity](const auto& child) { return isInBranch(*child, entity); });
 }
 
+/// Ground this near the stand-in's height lies in its surface (m).
+constexpr float SAME_LEVEL = 0.05f;
+/// A body that rests on the stand-in touches ground this far below it too (m):
+/// Jolt reports a contact from 2 cm away.
+constexpr float TOUCHED_BELOW = 0.015f;
+
 /// Lets a ray find what a character can stand on. See findGround().
 class GroundFilter final : public JPH::BodyFilter
 {
 public:
     GroundFilter(const Entity* self, EntityId other) : m_self(self), m_other(other) {}
 
+    /// Passes over this one body too.
+    void leaveOut(JPH::BodyID body) { m_leftOut = body; }
+    /// Passes over everything that can move.
+    void onlyStatic() { m_onlyStatic = true; }
+
     bool ShouldCollideLocked(const JPH::Body& body) const override
     {
+        if (body.GetID() == m_leftOut || (m_onlyStatic && !body.IsStatic()))
+        {
+            return false;
+        }
         // Only the parts of a ragdoll have a group filter.
         if (body.IsSensor() || body.GetCollisionGroup().GetGroupFilter() != nullptr)
         {
@@ -51,6 +66,8 @@ public:
 private:
     const Entity* m_self;
     EntityId m_other;
+    JPH::BodyID m_leftOut;
+    bool m_onlyStatic = false;
 };
 
 /// True when @a body closes round @a from: what is above it there is a surface
@@ -70,13 +87,11 @@ bool isInside(const JPH::Body& body, const JPH::RVec3& from, const JPH::RayCastS
                                            ray.GetPointOnRay(nearest.mHit.mFraction)).GetY() > 0.0f;
 }
 
-} // namespace
-
-std::optional<GroundHit> findGround(const PhysicsWorld& physics, const glm::vec3& from, float reach,
-                                    const Entity* self, EntityId other)
+/// The nearest ground below @a from among the bodies @a filter lets through.
+std::optional<GroundHit> nearestGround(const PhysicsWorld& physics, const glm::vec3& from,
+                                       float reach, const GroundFilter& filter)
 {
     const JPH::PhysicsSystem& system = *physics.getSystem();
-    const GroundFilter filter(self, other);
     JPH::RayCastSettings settings;
     settings.mTreatConvexAsSolid = false;  // it does not find what it starts in
     // A floor made of triangles is ground whichever way they are wound.
@@ -113,6 +128,31 @@ std::optional<GroundHit> findGround(const PhysicsWorld& physics, const glm::vec3
         top = hit.height - STEP_PAST;  // the underside of a solid it is in: on below it
     }
     return std::nullopt;
+}
+
+} // namespace
+
+std::optional<GroundHit> findGround(const PhysicsWorld& physics, const glm::vec3& from, float reach,
+                                    const Entity* self, EntityId other)
+{
+    GroundFilter filter(self, other);
+    const auto hit = nearestGround(physics, from, reach, filter);
+    if (!hit || hit->body != physics.getStandInGround())
+    {
+        return hit;
+    }
+    filter.leaveOut(hit->body);
+    const auto real = nearestGround(physics, from, from.y - hit->height + SAME_LEVEL, filter);
+    return real ? real : hit;
+}
+
+bool isRealGroundAt(const PhysicsWorld& physics, const glm::vec3& point)
+{
+    GroundFilter filter(nullptr, 0);
+    filter.leaveOut(physics.getStandInGround());
+    filter.onlyStatic();
+    return nearestGround(physics, point + glm::vec3(0.0f, SAME_LEVEL, 0.0f), SAME_LEVEL + TOUCHED_BELOW, filter)
+        .has_value();
 }
 
 } // namespace Vestige

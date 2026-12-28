@@ -173,8 +173,18 @@ std::optional<SurfaceMaterial> FootstepSystem::surfaceUnder(const glm::vec3& fee
 {
     if (m_walker == nullptr)
     {
+        const JPH::BodyID ground = m_controller->getGroundBodyId();
+        if (!ground.IsInvalid() && ground == m_world->getStandInGround())
+        {
+            // It may be the floor at the same height that they stand on.
+            if (const auto real = findGround(*m_world, feet + glm::vec3(0.0f, kGroundProbeAbove, 0.0f),
+                                             kGroundProbeReach, nullptr))
+            {
+                return m_world->getSurfaceMaterial(real->body);
+            }
+        }
         // Invalid / removed ground reads as Default.
-        return m_world->getSurfaceMaterial(m_controller->getGroundBodyId());
+        return m_world->getSurfaceMaterial(ground);
     }
     if (!m_world->isInitialized())
     {

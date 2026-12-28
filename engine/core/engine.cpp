@@ -3032,7 +3032,8 @@ void Engine::createPhysicsStaticBodies()
     // createTerrainCollider adds the real surface later.
     const JPH::Ref<JPH::BoxShape> ground = new JPH::BoxShape(JPH::Vec3(500, 0.5f, 500));
     // Left untagged (Default) on purpose: it stands in for ground the scene does not have.
-    m_physicsWorld.createStaticBody(ground.GetPtr(), glm::vec3(0, -0.5f, 0));
+    m_physicsWorld.setStandInGround(
+        m_physicsWorld.createStaticBody(ground.GetPtr(), glm::vec3(0, -0.5f, 0)));
 
     Logger::info("Physics: created " + std::to_string(count) +
                  " static bodies from scene + ground plane");

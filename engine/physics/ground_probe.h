@@ -29,7 +29,8 @@ struct GroundHit
 ///        ragdolls are none, and neither is a solid that @a from lies inside:
 ///        that one is beside whoever asks, not under them. What is below such a
 ///        solid is still found. A floor of triangles is ground whichever way
-///        they are wound.
+///        they are wound. The stand-in ground (PhysicsWorld::setStandInGround)
+///        gives way to other ground at its height.
 /// @param from Where to look from (world space).
 /// @param reach How far down (m).
 /// @param self Who asks: no body of this entity or of one below it is ground.
@@ -38,5 +39,10 @@ struct GroundHit
 /// @return Nothing when there is no ground within reach.
 std::optional<GroundHit> findGround(const PhysicsWorld& physics, const glm::vec3& from, float reach,
                                     const Entity* self, EntityId other = 0);
+
+/// @brief Whether a static body other than the stand-in ground has its surface
+///        at @a point: up to a few centimetres above, or so little below that
+///        what rests at @a point touches it.
+bool isRealGroundAt(const PhysicsWorld& physics, const glm::vec3& point);
 
 } // namespace Vestige

@@ -6,6 +6,7 @@
 #include "physics/physics_world.h"
 #include "physics/jolt_helpers.h"
 #include "physics/contact_event.h"
+#include "physics/ground_probe.h"
 #include "core/event_bus.h"
 #include "core/logger.h"
 
@@ -245,6 +246,7 @@ void PhysicsWorld::shutdown()
         m_physicsSystem->SetContactListener(nullptr);
     }
     m_contactListener.reset();
+    m_standInGround = JPH::BodyID();
 
     m_physicsSystem.reset();
     m_jobSystem.reset();
@@ -326,7 +328,8 @@ void PhysicsWorld::drainContactEvents()
         return;
     }
     // Always drain (even with no bus) so the listener's queue stays bounded.
-    const std::vector<PendingContact>& pending = m_contactListener->takeDrained();
+    const auto& pending = m_contactListener->takeDrained(
+        [this](const glm::vec3& point) { return isRealGroundAt(*this, point); });
     if (!m_eventBus)
     {
         return;
@@ -485,6 +488,16 @@ SurfaceMaterial PhysicsWorld::getSurfaceMaterial(JPH::BodyID bodyId) const
         return SurfaceMaterial::Default;
     }
     return unpackMaterial(m_physicsSystem->GetBodyInterface().GetUserData(bodyId));
+}
+
+void PhysicsWorld::setStandInGround(JPH::BodyID bodyId)
+{
+    if (!m_initialized)
+    {
+        return;
+    }
+    m_standInGround = bodyId;
+    m_contactListener->setStandInGround(bodyId);
 }
 
 EntityId PhysicsWorld::getBodyEntity(JPH::BodyID bodyId) const

@@ -43,6 +43,7 @@
 #include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
@@ -56,19 +57,45 @@ namespace Vestige
 class ContactEventListener final : public JPH::ContactListener
 {
 public:
+    /// @brief A contact as it waits in the queue.
+    struct QueuedContact : PendingContact
+    {
+        JPH::SubShapeIDPair pair;
+        bool onStandIn = false;  ///< Enter only: one of the two is the stand-in ground.
+    };
+
     ContactEventListener() = default;
 
     /// @brief Swaps the accumulated pending contacts out for main-thread
     ///        draining. Reuses the internal buffer across frames (no per-frame
     ///        allocation in steady state). Must be called every frame even
     ///        when there is no EventBus, or the queue would grow unbounded.
-    const std::vector<PendingContact>& takeDrained()
+    /// @param isRealGroundAt Whether the scene has ground of its own at a
+    ///        point. There a contact with the stand-in ground is left out, its
+    ///        Enter and its Exit: the hit is on the ground lying in it.
+    template <typename IsRealGroundAt>
+    const std::vector<QueuedContact>& takeDrained(IsRealGroundAt&& isRealGroundAt)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_drained.clear();
         m_drained.swap(m_pending);
+        for (std::size_t i = 0; i < m_drained.size();)
+        {
+            if (m_drained[i].onStandIn && isRealGroundAt(m_drained[i].point))
+            {
+                dropContact(i);
+            }
+            else
+            {
+                ++i;
+            }
+        }
         return m_drained;
     }
+
+    /// @brief Names the body that stands in for ground the scene does not have.
+    ///        Call between physics steps, as setGravityStep.
+    void setStandInGround(JPH::BodyID body) { m_standInGround = body; }
 
     /// @brief Sets the speed one Jolt collision step of gravity adds, which
     ///        approachSpeed leaves out. Call before each physics step, never
@@ -111,7 +138,9 @@ public:
         const JPH::SubShapeIDPair key(b1.GetID(), manifold.mSubShapeID1,
                                       b2.GetID(), manifold.mSubShapeID2);
 
-        PendingContact pc;
+        QueuedContact pc;
+        pc.pair = key;
+        pc.onStandIn = !isTrigger && (b1.GetID() == m_standInGround || b2.GetID() == m_standInGround);
         pc.entityA = eA;
         pc.entityB = eB;
         pc.point = glm::vec3(worldPoint.GetX(), worldPoint.GetY(), worldPoint.GetZ());
@@ -144,7 +173,8 @@ public:
         {
             return;  // contact we never recorded (e.g. predates the listener).
         }
-        PendingContact pc;
+        QueuedContact pc;
+        pc.pair = pair;
         pc.entityA = it->second.entityA;
         pc.entityB = it->second.entityB;
         pc.isTrigger = it->second.isTrigger;
@@ -154,6 +184,25 @@ public:
     }
 
 private:
+    /// @brief Takes the Enter at @a index out of m_drained together with its
+    ///        Exit, whether that is there too or still to come.
+    void dropContact(std::size_t index)
+    {
+        const JPH::SubShapeIDPair pair = m_drained[index].pair;
+        const auto enter = m_drained.begin() + static_cast<std::ptrdiff_t>(index);
+        const auto exit = std::find_if(enter + 1, m_drained.end(), [&pair](const QueuedContact& c)
+                                       { return c.phase == PendingContact::Phase::Exit && c.pair == pair; });
+        if (exit != m_drained.end())
+        {
+            m_drained.erase(exit);
+        }
+        else
+        {
+            m_pairCache.erase(pair);
+        }
+        m_drained.erase(enter);
+    }
+
     /// @brief 0 for a body no hit can push (static or kinematic).
     static float inverseMass(const JPH::Body& body)
     {
@@ -176,10 +225,11 @@ private:
     };
 
     JPH::Vec3 m_gravityStep = JPH::Vec3::sZero();  ///< Written between steps only.
+    JPH::BodyID m_standInGround;                   ///< Written between steps only.
 
     std::mutex m_mutex;
-    std::vector<PendingContact> m_pending;   ///< Filled on job threads.
-    std::vector<PendingContact> m_drained;   ///< Reused main-thread swap buffer.
+    std::vector<QueuedContact> m_pending;    ///< Filled on job threads.
+    std::vector<QueuedContact> m_drained;    ///< Reused main-thread swap buffer.
     std::unordered_map<JPH::SubShapeIDPair, PairInfo> m_pairCache;  ///< Live contacts.
 };
 

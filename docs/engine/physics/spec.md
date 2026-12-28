@@ -131,7 +131,7 @@ Key abstractions:
 | `RagdollPreset` | struct | Shape, mass and joint limits per body part; `fitToSkeleton` derives them from a skeleton's bind pose. `ragdoll_preset.h` |
 | `Ragdoll` | class | A Jolt ragdoll and its conversion to and from skeleton poses. Its per-frame calls allocate nothing. `ragdoll.h` |
 | `RagdollComponent` | `Component` | Knock-down impulse, mass, stiffness and getting-up times; owns the character's `Ragdoll`. `ragdoll_component.h` |
-| `findGround` | function | The ground straight below a point, and the body it belongs to, leaving out one entity's own bodies. `ground_probe.h` |
+| `findGround` | function | The ground straight below a point, and the body it belongs to, leaving out one entity's own bodies. The ground plane `Engine` lays at Y 0 (`PhysicsWorld::setStandInGround`) gives way to ground of the scene's own at its height, here and in `CollisionEvent`s. `ground_probe.h` |
 | `Strike` / `strikesOf` / `addStrike` | struct + functions | What one body does to another in a `CollisionEvent`, counting only the striker's own motion; one strike per striker and struck entity. `strike.h` |
 | `DismembermentZones` | class | Health and cut plane per severable limb; severing one severs those below it. `dismemberment_zones.h` |
 | `cutLimb` | function | Cuts every mesh of a character at one joint; touches no GPU state, so it runs on a worker. `severed_limb.h` |

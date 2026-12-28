@@ -169,6 +169,14 @@ public:
     ///       callback (read `inBody.GetUserData()` lock-free there instead).
     SurfaceMaterial getSurfaceMaterial(JPH::BodyID bodyId) const;
 
+    /// @brief Names the body that stands in for ground the scene does not have
+    ///        (invalid for none). Where the scene has ground of its own at the
+    ///        same height, that is what a foot stands on and what a falling
+    ///        object hits: findGround() finds it first, and no CollisionEvent
+    ///        reports the stand-in there. Call after initialize().
+    void setStandInGround(JPH::BodyID bodyId);
+    JPH::BodyID getStandInGround() const { return m_standInGround; }
+
     /// @brief Returns a body's owning entity id (0 == none).
     /// @note MAIN THREAD ONLY — same locking caveat as getSurfaceMaterial.
     EntityId getBodyEntity(JPH::BodyID bodyId) const;
@@ -400,6 +408,7 @@ private:
     // ----- Collision-event bus (AX4 S3) -----
     std::unique_ptr<ContactEventListener> m_contactListener;
     EventBus* m_eventBus = nullptr;
+    JPH::BodyID m_standInGround;  ///< See setStandInGround().
 
     /// @brief Drains the contact listener's queue and publishes one
     ///        CollisionEvent per pending contact on m_eventBus. Always drains
