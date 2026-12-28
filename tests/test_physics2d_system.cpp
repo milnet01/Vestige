@@ -628,6 +628,179 @@ TEST(Physics2DBodyLifetime, RemovedColliderTakesTheBodyAwayAndANewOneBringsItBac
     EXPECT_EQ(rig.system.liveBodyCount(), 1u);
 }
 
+// --- Bodies follow what the author edits (3D_E-1576, 3D_E-1763) --------------
+
+namespace
+{
+
+glm::vec3 bodyPosition(EngineRig& rig, const Entity& entity)
+{
+    return rig.engine.getPhysicsWorld().getBodyPosition(
+        entity.getComponent<RigidBody2DComponent>()->bodyId);
+}
+
+/// One frame as the engine runs it: physics first, then the 2D system.
+void frames(EngineRig& rig, int count)
+{
+    for (int i = 0; i < count; ++i)
+    {
+        rig.engine.getPhysicsWorld().update(1.0f / 60.0f);
+        rig.scene->update(1.0f / 60.0f);
+        rig.system.update(1.0f / 60.0f);
+    }
+}
+
+Entity* addFloor(EngineRig& rig, const glm::vec2& centre)
+{
+    Entity* floor = rig.scene->createEntity("Floor");
+    floor->transform.position = glm::vec3(centre, 0.0f);
+    addBox2D(*floor);
+    floor->getComponent<RigidBody2DComponent>()->type = BodyType2D::Static;
+    floor->getComponent<Collider2DComponent>()->halfExtents = glm::vec2(5.0f, 0.5f);
+    rig.system.ensureBody(*floor);
+    return floor;
+}
+
+}  // namespace
+
+TEST(Physics2DEditing, AMovingObjectDraggedInEditModeStaysWhereItIsPut)
+{
+    for (const BodyType2D type : {BodyType2D::Dynamic, BodyType2D::Kinematic})
+    {
+        EngineRig rig;
+        Entity* player = rig.scene->createEntity("Player");
+        addBox2D(*player);
+        player->getComponent<RigidBody2DComponent>()->type = type;
+        player->getComponent<Collider2DComponent>()->zOffset = 0.25f;
+        rig.system.ensureBody(*player);
+        rig.engine.getPhysicsWorld().setPaused(true);
+
+        player->transform.position = glm::vec3(6.0f, 4.0f, 0.0f);
+        player->transform.rotation.z = 30.0f;
+        frames(rig, 3);
+
+        EXPECT_NEAR(player->transform.position.x, 6.0f, 1e-4f) << "snapped back";
+        EXPECT_NEAR(player->transform.position.y, 4.0f, 1e-4f);
+        EXPECT_NEAR(player->transform.rotation.z, 30.0f, 1e-3f);
+        EXPECT_NEAR(bodyPosition(rig, *player).x, 6.0f, 1e-4f) << "the body stayed behind";
+        EXPECT_NEAR(bodyPosition(rig, *player).z, 0.25f, 1e-4f);
+
+        rig.engine.getPhysicsWorld().setPaused(false);
+        frames(rig, 1);
+        EXPECT_NEAR(player->transform.position.x, 6.0f, 1e-3f) << "Play starts elsewhere";
+        EXPECT_NEAR(player->transform.rotation.z, 30.0f, 0.5f);
+    }
+}
+
+TEST(Physics2DEditing, AMovedPlatformIsStoodOnAtItsNewPlace)
+{
+    EngineRig rig;
+    Entity* floor = addFloor(rig, {0.0f, 0.0f});
+    rig.engine.getPhysicsWorld().setPaused(true);
+    floor->transform.position = glm::vec3(30.0f, 2.0f, 0.0f);
+    frames(rig, 1);
+    EXPECT_NEAR(bodyPosition(rig, *floor).x, 30.0f, 1e-4f);
+    EXPECT_NEAR(bodyPosition(rig, *floor).y, 2.0f, 1e-4f);
+
+    rig.engine.getPhysicsWorld().setPaused(false);
+    Entity* box = rig.scene->createEntity("Box");
+    box->transform.position = glm::vec3(30.0f, 4.0f, 0.0f);
+    addBox2D(*box);
+    rig.system.ensureBody(*box);
+    frames(rig, 120);
+    EXPECT_NEAR(box->transform.position.y, 3.0f, 0.1f) << "fell through the drawn platform";
+}
+
+TEST(Physics2DEditing, AStaticBodyPlacedByCodeIsNotPulledBack)
+{
+    EngineRig rig;
+    Entity* floor = addFloor(rig, {0.0f, 0.0f});
+    frames(rig, 1);
+    rig.system.setTransform(*floor, {8.0f, 1.0f}, 0.0f);
+    frames(rig, 3);
+    EXPECT_NEAR(bodyPosition(rig, *floor).x, 8.0f, 1e-4f);
+}
+
+TEST(Physics2DEditing, AnEditedColliderChangesWhereABoxRests)
+{
+    EngineRig rig;
+    Entity* floor = addFloor(rig, {0.0f, 0.0f});
+    Entity* box = rig.scene->createEntity("Box");
+    box->transform.position = glm::vec3(0.0f, 1.2f, 0.0f);
+    addBox2D(*box);
+    rig.system.ensureBody(*box);
+
+    floor->getComponent<Collider2DComponent>()->halfExtents = glm::vec2(5.0f, 0.1f);
+    frames(rig, 180);
+    EXPECT_NEAR(box->transform.position.y, 0.6f, 0.05f);
+    EXPECT_EQ(rig.system.liveBodyCount(), 2u);
+}
+
+TEST(Physics2DEditing, AnEditedSurfaceReachesTheBodyThatExists)
+{
+    EngineRig rig;
+    Entity* box = rig.scene->createEntity("Box");
+    addBox2D(*box);
+    const JPH::BodyID id = rig.system.ensureBody(*box);
+    auto* rb = box->getComponent<RigidBody2DComponent>();
+    rb->friction = 0.9f;
+    rb->restitution = 0.7f;
+    rig.system.update(0.016f);
+
+    const auto& bodies = rig.engine.getPhysicsWorld().getBodyInterface();
+    EXPECT_EQ(rb->bodyId, id) << "a new body was made for a surface change";
+    EXPECT_FLOAT_EQ(bodies.GetFriction(id), 0.9f);
+    EXPECT_FLOAT_EQ(bodies.GetRestitution(id), 0.7f);
+}
+
+TEST(Physics2DEditing, AnEditInPlayKeepsTheBodysPlaceAndSpeed)
+{
+    EngineRig rig;
+    Entity* box = rig.scene->createEntity("Box");
+    addBox2D(*box);
+    auto* rb = box->getComponent<RigidBody2DComponent>();
+    rig.system.ensureBody(*box);
+    rig.system.setTransform(*box, {3.0f, 9.0f}, 0.4f);
+    rig.system.setLinearVelocity(*box, {2.0f, 1.0f});
+    rb->gravityScale = 0.0f;
+    rig.system.update(0.016f);
+
+    EXPECT_NEAR(bodyPosition(rig, *box).x, 3.0f, 1e-4f);
+    EXPECT_NEAR(bodyPosition(rig, *box).y, 9.0f, 1e-4f);
+    EXPECT_NEAR(rig.system.getLinearVelocity(*box).x, 2.0f, 1e-4f);
+    frames(rig, 30);
+    EXPECT_NEAR(rig.system.getLinearVelocity(*box).y, 1.0f, 0.05f) << "gravity still pulls it";
+}
+
+TEST(Physics2DEditing, ARefusedColliderGetsABodyOnceItIsPutRight)
+{
+    EngineRig rig;
+    Entity* entity = rig.scene->createEntity("Shape");
+    addBox2D(*entity);
+    auto* cc = entity->getComponent<Collider2DComponent>();
+    cc->shape = ColliderShape2D::Polygon;
+    cc->vertices = {{0, 0}, {1, 0}};
+    EXPECT_TRUE(rig.system.ensureBody(*entity).IsInvalid());
+    rig.system.update(0.016f);
+    EXPECT_EQ(rig.system.liveBodyCount(), 0u);
+
+    cc->vertices = {{0, 0}, {1, 0}, {0, 1}};
+    rig.system.update(0.016f);
+    EXPECT_EQ(rig.system.liveBodyCount(), 1u);
+}
+
+TEST(Physics2DEditing, AnObjectAddedInEditModeGetsABody)
+{
+    EngineRig rig;
+    addFloor(rig, {0.0f, 0.0f});
+    rig.engine.getPhysicsWorld().setPaused(true);
+    Entity* copy = rig.scene->createEntity("Copy of Floor");
+    addBox2D(*copy);
+    frames(rig, 2);
+    EXPECT_EQ(rig.system.liveBodyCount(), 2u);
+    EXPECT_TRUE(rig.exists(copy->getComponent<RigidBody2DComponent>()->bodyId));
+}
+
 // --- Collision events of 2D bodies (3D_E-1295) -------------------------------
 
 TEST(Physics2DEvents, ContactNamesBothEntities)

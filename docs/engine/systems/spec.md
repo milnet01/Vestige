@@ -266,7 +266,7 @@ class ParticleVfxSystem : public ISystem {
 class Physics2DSystem : public ISystem {
     bool initialize(Engine&) override;
     void update(float dt) override;            // syncBodies, then velocities and transforms back to entities.
-    void syncBodies(Scene&);                   // bodies follow deleted, restored and replaced entities.
+    void syncBodies(Scene&);                   // bodies follow deleted, restored, replaced and edited entities.
     void onSceneLoad(Scene&) override;         // ensureBody for every entity with RigidBody2D + Collider2D.
     void onSceneUnload(Scene&) override;       // destroys every body.
 

@@ -6,12 +6,11 @@
 #include "systems/physics2d_system.h"
 #include "core/engine.h"
 #include "core/logger.h"
+#include "physics/jolt_helpers.h"
 #include "physics/physics_layers.h"
 #include "physics/physics_world.h"
 #include "physics/surface_material.h"
-#include "scene/collider_2d_component.h"
 #include "scene/entity.h"
-#include "scene/rigid_body_2d_component.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 
@@ -33,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace Vestige
@@ -63,6 +63,20 @@ float zAngleOf(const glm::mat4& matrix, float scaleX)
     const float sign = scaleX < 0.0f ? -1.0f : 1.0f;
     return std::atan2(matrix[0][1] * sign, matrix[0][0] * sign);
 }
+
+/// @brief Where an entity puts its body: its place, at the collider's zOffset,
+/// and its angle about Z.
+struct BodyPose
+{
+    BodyPose(const glm::mat4& world, float scaleX, float zOffset)
+        : position(glm::vec3(world[3]) + glm::vec3(0.0f, 0.0f, zOffset))
+        , rotation(glm::angleAxis(zAngleOf(world, scaleX), glm::vec3(0.0f, 0.0f, 1.0f)))
+    {
+    }
+
+    glm::vec3 position;
+    glm::quat rotation;
+};
 
 /// @brief Builds a refcounted Jolt shape matching a 2D collider.
 /// Returns an empty Ref on malformed input. Z-extrusion makes the shape
@@ -182,6 +196,36 @@ JPH::EAllowedDOFs resolveDofs(const RigidBody2DComponent& rb)
 
 } // namespace
 
+Physics2DSystem::BodySource::BodySource(const RigidBody2DComponent& rb,
+                                        const Collider2DComponent& cc)
+    : type(rb.type)
+    , mass(rb.mass)
+    , linearDamping(rb.linearDamping)
+    , angularDamping(rb.angularDamping)
+    , gravityScale(rb.gravityScale)
+    , fixedRotation(rb.fixedRotation)
+    , shape(cc.shape)
+    , halfExtents(cc.halfExtents)
+    , radius(cc.radius)
+    , height(cc.height)
+    , vertices(cc.vertices)
+    , isSensor(cc.isSensor)
+    , zThickness(cc.zThickness)
+    , zOffset(cc.zOffset)
+{
+}
+
+bool Physics2DSystem::BodySource::isStillFor(const RigidBody2DComponent& rb,
+                                             const Collider2DComponent& cc) const
+{
+    return type == rb.type && mass == rb.mass && linearDamping == rb.linearDamping
+        && angularDamping == rb.angularDamping && gravityScale == rb.gravityScale
+        && fixedRotation == rb.fixedRotation && shape == cc.shape
+        && halfExtents == cc.halfExtents && radius == cc.radius && height == cc.height
+        && vertices == cc.vertices && isSensor == cc.isSensor
+        && zThickness == cc.zThickness && zOffset == cc.zOffset;
+}
+
 bool Physics2DSystem::initialize(Engine& engine)
 {
     m_engine = &engine;
@@ -269,7 +313,67 @@ void Physics2DSystem::update(float /*deltaTime*/)
         rb->angularVelocity = vAngular.GetZ();
     }
 
-    syncTransforms(*scene);
+    if (!m_physicsWorld->isPausedForEditing())
+    {
+        syncTransforms(*scene);  // in Edit mode the entity is the authority
+    }
+}
+
+Physics2DSystem::Motion Physics2DSystem::motionOf(JPH::BodyID id) const
+{
+    const auto& bodies = m_physicsWorld->getBodyInterface();
+    const JPH::Vec3 position = bodies.GetPosition(id);
+    const JPH::Quat rotation = bodies.GetRotation(id);
+    const JPH::Vec3 velocity = bodies.GetLinearVelocity(id);
+    Motion motion;
+    motion.position = glm::vec2(position.GetX(), position.GetY());
+    motion.rotation = 2.0f * std::atan2(rotation.GetZ(), rotation.GetW());
+    motion.velocity = glm::vec2(velocity.GetX(), velocity.GetY());
+    motion.spin = bodies.GetAngularVelocity(id).GetZ();
+    return motion;
+}
+
+void Physics2DSystem::followEntity(TrackedBody& tracked, const Entity& entity,
+                                   const RigidBody2DComponent& rb,
+                                   const Collider2DComponent& cc)
+{
+    if (rb.friction != tracked.friction || rb.restitution != tracked.restitution)
+    {
+        tracked.friction = rb.friction;
+        tracked.restitution = rb.restitution;
+        m_physicsWorld->setBodySurface(tracked.id, rb.friction, rb.restitution);
+        m_physicsWorld->wakeBodiesNear(tracked.id);  // what rests on it may slide now
+    }
+
+    const bool isStatic = rb.type == BodyType2D::Static;
+    if (!isStatic && !m_physicsWorld->isPausedForEditing())
+    {
+        return;  // physics moves it
+    }
+    const glm::mat4 world = currentWorldMatrix(entity);
+    const BodyPose pose(world, entity.transform.scale.x, cc.zOffset);
+    if (!isStatic)
+    {
+        m_physicsWorld->holdBodyAt(tracked.id, pose.position, pose.rotation);
+    }
+    else if (world != tracked.placedAt)
+    {
+        // Only when the entity moved, so setTransform() can place it apart.
+        tracked.placedAt = world;
+        m_physicsWorld->moveStaticBody(tracked.id, pose.position, pose.rotation);
+    }
+}
+
+void Physics2DSystem::makeMissingBodies(Scene& scene)
+{
+    scene.forEachEntity([this](Entity& e)
+    {
+        if (e.getComponent<RigidBody2DComponent>() && e.getComponent<Collider2DComponent>()
+            && m_bodyByEntity.count(e.getId()) == 0 && m_physicsWorld->hasRoomForBody())
+        {
+            ensureBody(e);
+        }
+    });
 }
 
 void Physics2DSystem::syncBodies(Scene& scene)
@@ -278,19 +382,37 @@ void Physics2DSystem::syncBodies(Scene& scene)
     {
         return;
     }
-    std::vector<Entity*> toRemake;
+    const bool isEditing = m_physicsWorld->isPausedForEditing();
+    struct Remake
+    {
+        Entity* entity;
+        std::optional<Motion> motion;  ///< Of the body it had, where physics moved it.
+    };
+    std::vector<Remake> toRemake;
     for (auto it = m_bodyByEntity.begin(); it != m_bodyByEntity.end(); )
     {
         TrackedBody& tracked = it->second;
         Entity* entity = scene.findEntityById(it->first);
         auto* rb = entity ? entity->getComponent<RigidBody2DComponent>() : nullptr;
-        const bool complete = rb && entity->getComponent<Collider2DComponent>();
-        if (complete && !tracked.id.IsInvalid() && rb->bodyId == tracked.id)
+        const auto* cc = entity ? entity->getComponent<Collider2DComponent>() : nullptr;
+        const bool complete = rb && cc;
+        const bool hasOwnBody = complete && !tracked.id.IsInvalid() && rb->bodyId == tracked.id;
+        if (complete && (hasOwnBody || tracked.isRefused) && tracked.madeFrom.isStillFor(*rb, *cc))
         {
+            if (hasOwnBody)
+            {
+                followEntity(tracked, *entity, *rb, *cc);
+            }
             ++it;
             continue;
         }
 
+        std::optional<Motion> motion;
+        if (hasOwnBody && !isEditing && tracked.madeFrom.type != BodyType2D::Static
+            && rb->type != BodyType2D::Static)
+        {
+            motion = motionOf(tracked.id);
+        }
         destroyTracked(tracked);
         if (rb)
         {
@@ -298,7 +420,7 @@ void Physics2DSystem::syncBodies(Scene& scene)
         }
         if (complete)
         {
-            toRemake.push_back(entity);  // ensureBody tracks it again
+            toRemake.push_back({entity, motion});  // ensureBody tracks it again
             it = m_bodyByEntity.erase(it);
         }
         else if (!entity && tracked.owner.expired())
@@ -310,9 +432,20 @@ void Physics2DSystem::syncBodies(Scene& scene)
             ++it;  // undo can still bring the entity or its components back
         }
     }
-    for (Entity* entity : toRemake)
+    for (const Remake& remake : toRemake)
     {
-        ensureBody(*entity);
+        const JPH::BodyID id = ensureBody(*remake.entity);
+        if (remake.motion && !id.IsInvalid())
+        {
+            setTransform(*remake.entity, remake.motion->position, remake.motion->rotation);
+            m_physicsWorld->getBodyInterface().SetLinearAndAngularVelocity(
+                id, JPH::Vec3(remake.motion->velocity.x, remake.motion->velocity.y, 0.0f),
+                JPH::Vec3(0.0f, 0.0f, remake.motion->spin));
+        }
+    }
+    if (isEditing)
+    {
+        makeMissingBodies(scene);
     }
 }
 
@@ -412,6 +545,16 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
         destroyTracked(existing->second);  // made for an earlier owner of this id
     }
 
+    // Until a body is made, the settings count as refused: syncBodies then
+    // tries again only when they change.
+    TrackedBody tracked;
+    tracked.madeFrom = BodySource(*rb, *cc);
+    tracked.isRefused = true;
+    rb->bodyId = {};
+    rb->lifeToken = std::make_shared<char>();
+    tracked.owner = rb->lifeToken;
+    m_bodyByEntity[entity.getId()] = tracked;
+
     if (cc->shape == ColliderShape2D::EdgeChain && rb->type == BodyType2D::Dynamic)
     {
         // A triangle mesh has no volume, so Jolt cannot give it a mass.
@@ -430,12 +573,7 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     }
 
     const glm::mat4 world = currentWorldMatrix(entity);
-    const glm::vec3 pos(world[3]);
-    JPH::Vec3 position(pos.x, pos.y, pos.z + cc->zOffset);
-
-    // Z rotation only — 2D.
-    const float zRadians = zAngleOf(world, entity.transform.scale.x);
-    JPH::Quat rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), zRadians);
+    const BodyPose pose(world, entity.transform.scale.x, cc->zOffset);
 
     JPH::EMotionType motion = JPH::EMotionType::Dynamic;
     JPH::ObjectLayer layer = ObjectLayers::DYNAMIC;
@@ -452,7 +590,8 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
             break;
     }
 
-    JPH::BodyCreationSettings settings(shape, position, rotation, motion, layer);
+    JPH::BodyCreationSettings settings(shape, toJolt(pose.position), toJolt(pose.rotation),
+                                       motion, layer);
     settings.mAllowedDOFs = resolveDofs(*rb);
     settings.mFriction = rb->friction;
     settings.mRestitution = rb->restitution;
@@ -470,7 +609,9 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     const JPH::BodyID id = m_physicsWorld->createBody(settings);
     if (id.IsInvalid())
     {
+        // The world is full, which is no fault of the settings.
         Logger::warning("[Physics2DSystem] No body created for '" + entity.getName() + "'");
+        m_bodyByEntity.erase(entity.getId());
         return {};
     }
     // Collision events name the entity by this tag. A 2D collider has no
@@ -478,8 +619,12 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     m_physicsWorld->setBodyTags(id, entity.getId(), SurfaceMaterial::Default);
 
     rb->bodyId = id;
-    rb->lifeToken = std::make_shared<char>();
-    m_bodyByEntity[entity.getId()] = TrackedBody{id, rb->lifeToken};
+    tracked.id = id;
+    tracked.isRefused = false;
+    tracked.friction = rb->friction;
+    tracked.restitution = rb->restitution;
+    tracked.placedAt = world;
+    m_bodyByEntity[entity.getId()] = std::move(tracked);
     return id;
 }
 

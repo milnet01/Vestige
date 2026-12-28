@@ -19,6 +19,8 @@
 #pragma once
 
 #include "core/i_system.h"
+#include "scene/collider_2d_component.h"
+#include "scene/rigid_body_2d_component.h"
 
 #include <glm/glm.hpp>
 
@@ -29,14 +31,13 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Vestige
 {
 
 class Entity;
 class PhysicsWorld;
-class RigidBody2DComponent;
-class Collider2DComponent;
 class Scene;
 
 class Physics2DSystem : public ISystem
@@ -85,7 +86,12 @@ public:
     /// @brief Brings the bodies in line with @a scene: destroys the body of an
     /// entity that has left it or lost its 2D components, and makes one again
     /// when that entity is back (the editor's undo), or when another entity
-    /// has taken its id. update() calls it for the active scene.
+    /// has taken its id. An edited surface goes to the body that exists; other
+    /// edited settings make a new body, which keeps a moving one's place and
+    /// speed. A static body is moved when its entity is. In the editor's Edit
+    /// mode every body is held where its entity is, and an entity that has just
+    /// got its 2D components gets a body. update() calls it for the active
+    /// scene.
     void syncBodies(Scene& scene);
 
     // -- Headless (test-facing) --
@@ -107,12 +113,61 @@ public:
     std::size_t liveBodyCount() const;
 
 private:
+    /// @brief The settings a body was made from.
+    struct BodySource
+    {
+        BodySource() = default;
+        BodySource(const RigidBody2DComponent& rb, const Collider2DComponent& cc);
+
+        /// @brief False when a setting that only a new body can take on differs.
+        bool isStillFor(const RigidBody2DComponent& rb, const Collider2DComponent& cc) const;
+
+        BodyType2D type = BodyType2D::Dynamic;
+        float mass = 0.0f;
+        float linearDamping = 0.0f;
+        float angularDamping = 0.0f;
+        float gravityScale = 0.0f;
+        bool fixedRotation = false;
+        ColliderShape2D shape = ColliderShape2D::Box;
+        glm::vec2 halfExtents = glm::vec2(0.0f);
+        float radius = 0.0f;
+        float height = 0.0f;
+        std::vector<glm::vec2> vertices;
+        bool isSensor = false;
+        float zThickness = 0.0f;
+        float zOffset = 0.0f;
+    };
+
     /// @brief The body made for one entity.
     struct TrackedBody
     {
-        JPH::BodyID id;  ///< Invalid while the entity is out of the scene.
+        JPH::BodyID id;  ///< Invalid while there is no body; see isRefused.
         std::weak_ptr<const void> owner;  ///< RigidBody2DComponent::lifeToken.
+        BodySource madeFrom;
+        float friction = 0.0f;     ///< What the body has now.
+        float restitution = 0.0f;  ///< What the body has now.
+        glm::mat4 placedAt = glm::mat4(1.0f);  ///< Entity's world matrix a static body has.
+        bool isRefused = false;    ///< madeFrom gives no body; wait for an edit.
     };
+
+    /// @brief Where a body is and how it moves, to give to the one that
+    ///        replaces it.
+    struct Motion
+    {
+        glm::vec2 position;
+        float rotation = 0.0f;  ///< About Z, radians.
+        glm::vec2 velocity;
+        float spin = 0.0f;      ///< About Z, radians a second.
+    };
+    Motion motionOf(JPH::BodyID id) const;
+
+    /// @brief Gives a body whose settings are unchanged its entity's edited
+    ///        surface, and its entity's place where the entity decides it.
+    void followEntity(TrackedBody& tracked, const Entity& entity,
+                      const RigidBody2DComponent& rb, const Collider2DComponent& cc);
+
+    /// @brief Makes bodies for the entities of @a scene that have none yet.
+    void makeMissingBodies(Scene& scene);
 
     /// @brief Destroys the body, if there is one, and invalidates its id.
     void destroyTracked(TrackedBody& tracked);
