@@ -58,7 +58,41 @@ void forEachSaved(const Entity& entity, const Visit& visit)
     }
 }
 
+/// Calls @a visit with each entity of @a original's tree and its copy.
+template <typename Visit>
+void forEachCopied(const Entity& original, Entity& copy, const Visit& visit)
+{
+    visit(original, copy);
+    const auto& from = original.getChildren();
+    const auto& to = copy.getChildren();
+    for (size_t i = 0; i < from.size() && i < to.size(); ++i)
+    {
+        forEachCopied(*from[i], *to[i], visit);
+    }
+}
+
 } // namespace
+
+void retargetCopy(const Entity& original, Entity& copy)
+{
+    std::unordered_map<uint32_t, uint32_t> copyOf;
+    forEachCopied(original, copy, [&copyOf](const Entity& from, const Entity& to)
+    {
+        copyOf.emplace(from.getId(), to.getId());
+    });
+    forEachCopied(original, copy, [&copyOf](const Entity&, Entity& to)
+    {
+        for (const ReferenceField& field : REFERENCE_FIELDS)
+        {
+            uint32_t* target = field.find(to);
+            const auto found = target ? copyOf.find(*target) : copyOf.end();
+            if (found != copyOf.end())
+            {
+                *target = found->second;
+            }
+        }
+    });
+}
 
 FileNumbers numberTargets(const std::vector<const Entity*>& roots)
 {

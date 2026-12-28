@@ -11,6 +11,7 @@
 #include "scene/camera_component.h"
 #include "core/event_bus.h"
 #include "core/system_events.h"
+#include "utils/entity_references.h"
 
 #include <algorithm>
 #include <cassert>
@@ -326,6 +327,7 @@ Entity* Scene::duplicateEntity(uint32_t entityId)
     }
 
     auto clone = original->clone();
+    EntityReferences::retargetCopy(*original, *clone);
 
     // Place as sibling (same parent as original)
     Entity* parent = original->getParent();

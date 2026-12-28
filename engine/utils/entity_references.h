@@ -49,6 +49,11 @@ FileNumbers numberTargets(const std::vector<const Entity*>& roots);
 void writeFileNumbers(nlohmann::json& components, const FileNumbers& numbers,
                       const std::string& entityName);
 
+/// @brief Points each link inside @a copy that names an entity of @a original's
+///        tree at that entity's copy. A link to anything else stays.
+/// @param copy What @a original.clone() returned, children in the same order.
+void retargetCopy(const Entity& original, Entity& copy);
+
 /// @brief Collects entities as they load, then turns their numbers into ids.
 class Loader
 {

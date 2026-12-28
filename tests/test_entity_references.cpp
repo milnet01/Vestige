@@ -202,3 +202,33 @@ TEST_F(EntityReferencesTest, PlayThenStopKeepsTheLinks)
     EXPECT_EQ(hanger->getComponent<IKComponent>()->targetEntityId, lampId);
     EXPECT_NE(scene.findEntityById(postId), nullptr);
 }
+
+// 3D_E-1431: a duplicated door and frame hang together, not on the old frame.
+// What names something outside the copied group goes on naming it.
+TEST_F(EntityReferencesTest, ADuplicatedGroupLinksItsOwnCopies_1431)
+{
+    Scene scene("Made");
+    const uint32_t lamp = scene.createEntity("Lamp")->getId();
+    Entity* group = scene.createEntity("Doorway");
+    Entity* frame = group->addChild(std::make_unique<Entity>("Frame"));
+    Entity* door = group->addChild(std::make_unique<Entity>("Door"));
+    Entity* handle = door->addChild(std::make_unique<Entity>("Handle"));
+    door->addComponent<JointComponent>()->connectedEntityId = frame->getId();
+    door->addComponent<IKComponent>()->targetEntityId = lamp;
+    handle->addComponent<JointComponent>();  // joined to the world
+    frame->addComponent<IKComponent>()->targetEntityId = handle->getId();
+    scene.rebuildEntityIndex();
+
+    const Entity* copy = scene.duplicateEntity(group->getId());
+
+    ASSERT_NE(copy, nullptr);
+    const Entity& newFrame = *copy->getChildren()[0];
+    const Entity& newDoor = *copy->getChildren()[1];
+    const Entity& newHandle = *newDoor.getChildren()[0];
+    EXPECT_EQ(newDoor.getComponent<JointComponent>()->connectedEntityId, newFrame.getId());
+    EXPECT_EQ(newDoor.getComponent<IKComponent>()->targetEntityId, lamp);
+    EXPECT_EQ(newFrame.getComponent<IKComponent>()->targetEntityId, newHandle.getId());
+    EXPECT_EQ(newHandle.getComponent<JointComponent>()->connectedEntityId, 0u);
+    EXPECT_EQ(door->getComponent<JointComponent>()->connectedEntityId, frame->getId())
+        << "the original was changed";
+}
