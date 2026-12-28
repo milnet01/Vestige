@@ -13,6 +13,7 @@
 #include "scene/camera_component.h"
 #include "scene/character_controller_2d_component.h"
 #include "scene/collider_2d_component.h"
+#include "scene/component_limits.h"
 #include "scene/entity.h"
 #include "scene/pressure_plate_component.h"
 #include "scene/rigid_body_2d_component.h"
@@ -40,9 +41,9 @@ namespace
 using json = nlohmann::json;
 
 // A scene file can hold any number; keep each read to what the engine can use.
-constexpr float kMaxExtent = 1.0e6f;
-constexpr float kMaxSeconds = 3600.0f;
-constexpr float kMinSize = 0.001f;
+constexpr float kMaxExtent = ComponentLimits::MAX_EXTENT;
+constexpr float kMaxSeconds = ComponentLimits::MAX_SECONDS;
+constexpr float kMinSize = ComponentLimits::MIN_SIZE;
 
 template <typename Vec>
 json vecJson(const Vec& v)
@@ -163,10 +164,11 @@ json writeCamera(const CameraComponent& c)
 void readCamera(const json& j, Entity& e)
 {
     auto* c = e.addComponent<CameraComponent>();
-    c->fov = JsonField::readInRange(j, "fov", c->fov, 1.0f, 179.0f);
+    c->fov = JsonField::readInRange(j, "fov", c->fov,
+                                    ComponentLimits::MIN_FOV, ComponentLimits::MAX_FOV);
     c->nearPlane = JsonField::readInRange(j, "nearPlane", c->nearPlane, kMinSize, kMaxExtent);
     c->farPlane = JsonField::readInRange(j, "farPlane", c->farPlane,
-                                         c->nearPlane + kMinSize, 2.0f * kMaxExtent);
+                                         c->nearPlane + kMinSize, ComponentLimits::MAX_FAR_PLANE);
     c->orthoSize = JsonField::readInRange(j, "orthoSize", c->orthoSize, kMinSize, kMaxExtent);
     c->projectionType = readEnum(j, "projection", c->projectionType, ProjectionType::ORTHOGRAPHIC);
 }

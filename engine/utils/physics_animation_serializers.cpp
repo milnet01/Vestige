@@ -20,6 +20,7 @@
 #include "physics/rigid_body.h"
 #include "resource/model.h"
 #include "resource/resource_manager.h"
+#include "scene/component_limits.h"
 #include "scene/entity.h"
 #include "scene/freezable_component.h"
 #include "scene/interactable_component.h"
@@ -52,9 +53,6 @@ json vec3Json(const glm::vec3& v)
 
 // A scene file can hold any number; keep each read to what the physics and
 // animation code can use (Jolt asserts on zero-size shapes and zero axes).
-constexpr float kMinShapeExtent = 0.001f;
-constexpr float kMaxShapeExtent = 10000.0f;
-constexpr size_t kMaxAnimStates = 256;
 constexpr size_t kMaxAnimTransitions = 1024;
 
 /// An enum saved as its number; one past either end becomes the nearest.
@@ -65,17 +63,10 @@ E readEnum(const json& j, const char* key, E fallback, int maxValue)
         JsonField::readInRange(j, key, static_cast<int>(fallback), 0, maxValue));
 }
 
-/// The direction at @a key with length 1; @a fallback when it has none.
-glm::vec3 readDirection(const json& j, const char* key, const glm::vec3& fallback)
+glm::vec3 unitOr(const glm::vec3& v, const glm::vec3& fallback)
 {
-    const glm::vec3 v = JsonField::readVecOr(j, key, fallback);
     const float len = glm::length(v);
-    if (!std::isfinite(len) || len <= 1e-6f)
-    {
-        JsonField::warnUnusable(key);
-        return fallback;
-    }
-    return v / len;
+    return (std::isfinite(len) && len > 1e-6f) ? v / len : fallback;
 }
 
 // --- RigidBody ---
@@ -98,9 +89,12 @@ void readRigidBody(const json& j, Entity& e, ResourceManager&)
     rb->motionType = readEnum(j, "motionType", BodyMotionType::STATIC, 2);
     rb->shapeType = readEnum(j, "shapeType", CollisionShapeType::BOX, 4);
     rb->shapeSize = JsonField::readVecInRange(j, "shapeSize", rb->shapeSize,
-                                              kMinShapeExtent, kMaxShapeExtent);
-    rb->mass = JsonField::readInRange(j, "mass", 1.0f, 0.01f, 1.0e6f);
-    rb->friction = JsonField::readInRange(j, "friction", 0.5f, 0.0f, 10.0f);
+                                              ComponentLimits::MIN_SHAPE_SIZE,
+                                              ComponentLimits::MAX_SHAPE_SIZE);
+    rb->mass = JsonField::readInRange(j, "mass", 1.0f,
+                                      ComponentLimits::MIN_MASS, ComponentLimits::MAX_MASS);
+    rb->friction = JsonField::readInRange(j, "friction", 0.5f,
+                                          0.0f, ComponentLimits::MAX_FRICTION);
     // Null is a bounce left unset. A file without the key keeps the one it always had.
     constexpr float RESTITUTION_OF_OLD_FILES = 0.3f;
     if (const auto it = j.find("restitution"); it == j.end() || !it->is_null())
@@ -132,9 +126,13 @@ void readJoint(const json& j, Entity& e, ResourceManager&)
     c->type = readEnum(j, "type", ConstraintType::HINGE, 4);
     c->connectedEntityId = JsonField::readOr(j, "connectedEntityId", 0u);
     c->pivotOffset = JsonField::readVecOr(j, "pivotOffset", glm::vec3(0.0f));
-    c->axis = readDirection(j, "axis", glm::vec3(0.0f, 1.0f, 0.0f));
-    c->limitMin = JsonField::readInRange(j, "limitMin", -180.0f, -180.0f, 180.0f);
-    c->limitMax = JsonField::readInRange(j, "limitMax", 180.0f, -180.0f, 180.0f);
+    // A zero axis is read as the up axis, which create() takes for one as well.
+    c->axis = unitOr(JsonField::readVecOr(j, "axis", glm::vec3(0.0f, 1.0f, 0.0f)),
+                     glm::vec3(0.0f, 1.0f, 0.0f));
+    // Kept as saved: usableLimits() holds a hinge to 180 degrees each way, and a
+    // slider's are distances.
+    c->limitMin = JsonField::readOr(j, "limitMin", c->limitMin);
+    c->limitMax = JsonField::readOr(j, "limitMax", c->limitMax);
     if (c->limitMin > c->limitMax)
     {
         JsonField::warn("\"limitMin\" is above \"limitMax\"; the two are swapped");
@@ -335,7 +333,8 @@ void readIK(const json& j, Entity& e, ResourceManager&)
     c->targetEntityId = JsonField::readOr(j, "targetEntityId", 0u);
     c->targetPosition = JsonField::readVecOr(j, "targetPosition", glm::vec3(0.0f));
     c->poleVector = JsonField::readVecOr(j, "poleVector", glm::vec3(0.0f, 0.0f, 1.0f));
-    c->maxAngleDeg = JsonField::readInRange(j, "maxAngleDeg", 90.0f, 0.0f, 180.0f);
+    c->maxAngleDeg = JsonField::readInRange(j, "maxAngleDeg", 90.0f,
+                                            0.0f, ComponentLimits::MAX_IK_ANGLE);
     c->weight = JsonField::readInRange(j, "weight", 1.0f, 0.0f, 1.0f);
 }
 
@@ -426,7 +425,7 @@ void readStateMachine(const json& j, Entity& e, ResourceManager&)
     auto* c = e.addComponent<AnimationStateMachineComponent>();
     for (const json& s : JsonField::arrayAt(j, "states"))
     {
-        if (c->states.size() >= kMaxAnimStates || !s.is_object())
+        if (c->states.size() >= ComponentLimits::MAX_ANIM_STATES || !s.is_object())
         {
             JsonField::warn("\"states\" is cut short: too many entries, or one that is no object");
             break;
@@ -434,7 +433,8 @@ void readStateMachine(const json& j, Entity& e, ResourceManager&)
         AnimState st;
         st.name = JsonField::readOr(s, "name", std::string());
         st.clipIndex = JsonField::readOr(s, "clipIndex", -1);
-        st.playbackSpeed = JsonField::readInRange(s, "playbackSpeed", 1.0f, 0.0f, 100.0f);
+        st.playbackSpeed = JsonField::readInRange(s, "playbackSpeed", 1.0f,
+                                                  0.0f, ComponentLimits::MAX_STATE_SPEED);
         st.loop = JsonField::readOr(s, "loop", true);
         c->states.push_back(st);
     }

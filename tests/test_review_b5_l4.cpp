@@ -416,9 +416,9 @@ TEST(ReviewB5NodeEditor, AFailedSaveLeavesTheOldLayoutFile_C448)
         const std::string payload = "{\"nodes\":{\"node:7\":{}}}";
         const auto reason = static_cast<ax::NodeEditor::SaveReasonFlags>(0u);
 
-        // Up to the process id: the same for every write of this file.
+        // ".v" and 8 hex digits: the same for every write of this file.
         const std::string temp = AtomicWrite::TestHooks::nextTempPath(file).filename().string();
-        const std::string tempStart = temp.substr(0, temp.rfind('-'));
+        const std::string tempStart = temp.substr(0, 10);
 
         AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::TempWriteFailed);
         EXPECT_FALSE(nodeEditorWidget_saveSettings(payload.data(), payload.size(), reason, &widget));

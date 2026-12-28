@@ -7,6 +7,7 @@
 
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
+#include "scene/component_limits.h"
 #include "scene/entity.h"
 #include "utils/component_serializer_registry.h"
 #include "utils/json_field.h"
@@ -49,7 +50,6 @@ json writeFace(const FacialAnimationComponent& c)
 void readFace(const json& j, Entity& e, ResourceManager&)
 {
     constexpr float kMaxSeconds = 3600.0f;
-    constexpr float kMaxDistance = 10000.0f;
 
     auto* c = e.addComponent<FacialAnimationComponent>();
     c->expression = readEnum(j, "expression", c->expression, static_cast<int>(Emotion::COUNT));
@@ -68,7 +68,8 @@ void readFace(const json& j, Entity& e, ResourceManager&)
     c->gazeTarget = JsonField::readOr(j, "gazeTarget", c->gazeTarget);
     c->headJoint = JsonField::readOr(j, "headJoint", c->headJoint);
     c->eyePosition = JsonField::readVecInRange(j, "eyePosition", c->eyePosition,
-                                               -kMaxDistance, kMaxDistance);
+                                               -ComponentLimits::MAX_EYE_DISTANCE,
+                                               ComponentLimits::MAX_EYE_DISTANCE);
 }
 
 json writeLips(const LipSyncComponent& c)

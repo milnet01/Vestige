@@ -46,6 +46,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -67,18 +68,18 @@ void plantFile(const fs::path& path, std::chrono::hours age)
     fs::last_write_time(path, fs::file_time_type::clock::now() - age);
 }
 
-/// A temp file of @a target that no write to come will use.
-fs::path leftoverPath(const fs::path& target, const std::string& number)
+/// A temp file of @a target with @a mark, 7 digits or letters, for its own part.
+fs::path leftoverPath(const fs::path& target, const std::string& mark)
 {
     const fs::path next = AtomicWrite::TestHooks::nextTempPath(target);
     const std::string name = next.filename().string();
-    return next.parent_path() / (name.substr(0, name.rfind('-') + 1) + number + ".tmp");
+    return next.parent_path() / (name.substr(0, name.size() - 11) + mark + ".tmp");
 }
 
 /// What a crash part way through an atomic write of @a target leaves behind.
 fs::path plantLeftover(const fs::path& target)
 {
-    const fs::path leftover = leftoverPath(target, "999999999");
+    const fs::path leftover = leftoverPath(target, "zzzzzzz");
     plantFile(leftover, std::chrono::hours(2));
     return leftover;
 }
@@ -299,14 +300,14 @@ TEST(AtomicWriteTempFile, OnlyOldTempFilesOfTheTargetAreCleared)
     fs::create_directories(dir);
     const fs::path target = dir / "temple.json";
     const fs::path leftover = plantLeftover(target);
-    const fs::path inUse = leftoverPath(target, "999999998");
+    const fs::path inUse = leftoverPath(target, "zzzzzzy");
     plantFile(inUse, std::chrono::hours(0));
     const fs::path ofAnother = plantLeftover(dir / "other.json");
-    const std::string start = leftover.filename().string().substr(0, 18);  // ".vestige-<hash>-"
+    const std::string start = leftover.filename().string().substr(0, 10);  // ".v<hash>"
     const std::vector<std::string> users = {
         "temple.json.tmp", "temple.json.1.tmp", "temple.json.2026-12-27.tmp",
-        "temple.json.12-3.tmp", start + "12.tmp", start + "12-.tmp", start + "12-3.tmp.bak",
-        start + "12-3-4.tmp", start + "my-3.tmp"};
+        "temple.json.12-3.tmp", start + ".tmp", start + "zzzzzz.tmp", start + "zzzzzzzz.tmp",
+        start + "zzz-zzz.tmp", start + "ABCDEFG.tmp", start + "zzzzzzz.tmp.bak"};
     for (const std::string& name : users)
     {
         plantFile(dir / name, std::chrono::hours(48));
@@ -327,6 +328,57 @@ TEST(AtomicWriteTempFile, OnlyOldTempFilesOfTheTargetAreCleared)
               { return entry.message.find(leftover.filename().string()) != std::string::npos; }), 1)
         << "a deleted file is named in the log";
     fs::remove_all(dir, ec);
+}
+
+// A replace and a virus scanner both hold a file open for a moment. The open
+// file here refuses a replace on Windows only; elsewhere the write just passes.
+TEST(AtomicWriteTempFile, ATargetHeldOpenForAMomentIsStillSaved)
+{
+    const Testing::ScopedTempDir dir("atomic_held");
+    const fs::path target = dir.path() / "temple.json";
+    std::ofstream(target) << "old";
+    auto held = std::make_unique<std::ifstream>(target);
+    ASSERT_TRUE(held->is_open());
+    std::thread holder([&held]
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        held.reset();
+    });
+
+    const AtomicWrite::Status status = AtomicWrite::writeFile(target, "new");
+    holder.join();
+
+    EXPECT_EQ(status, AtomicWrite::Status::Ok);
+    EXPECT_EQ(fs::file_size(target), 3u);
+    std::ifstream in(target);
+    std::string text;
+    in >> text;
+    EXPECT_EQ(text, "new");
+}
+
+// The temp name is longer than a short target's. In a folder this deep, only the
+// target fits in the 259 characters Windows gives a path.
+TEST(AtomicWriteTempFile, AShortNameInADeepFolderCanBeSaved)
+{
+    const Testing::ScopedTempDir dir("atomic_deep");
+    constexpr std::size_t FOLDER_LENGTH = 244;
+    fs::path folder = dir.path();
+    ASSERT_LT(folder.string().size() + 2, FOLDER_LENGTH);
+    while (folder.string().size() + 2 < FOLDER_LENGTH)
+    {
+        const std::size_t room = FOLDER_LENGTH - folder.string().size() - 1;
+        folder /= std::string(room > 42 ? 40 : room, 'd');
+    }
+    fs::create_directories(folder);
+    const fs::path target = folder / "a.json";
+    const fs::path next = AtomicWrite::TestHooks::nextTempPath(target);
+    EXPECT_LE(next.filename().string().size(), 21u);
+    EXPECT_GT(next.string().size(), 259u);
+
+    EXPECT_EQ(AtomicWrite::writeFile(target, "x"), AtomicWrite::Status::Ok);
+
+    EXPECT_TRUE(fs::exists(target));
+    EXPECT_EQ(std::distance(fs::directory_iterator(folder), fs::directory_iterator()), 1);
 }
 
 #ifndef _WIN32  // Windows limits the whole path, and the temp folder's length varies

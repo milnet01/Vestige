@@ -20,6 +20,7 @@
 #include "scene/mesh_renderer.h"
 #include "scene/light_component.h"
 #include "scene/camera_component.h"
+#include "scene/component_limits.h"
 #include "scene/particle_emitter.h"
 #include "scene/water_surface.h"
 #include "audio/audio_source_component.h"
@@ -59,6 +60,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <optional>
 
 namespace Vestige
@@ -68,6 +70,17 @@ namespace Vestige
 // Helpers
 // ---------------------------------------------------------------------------
 
+
+/// Keeps a value the user has just changed to what a scene file can hold. A
+/// field's own range stops a drag, not a number typed after Ctrl+click.
+static bool limited(bool changed, float& value, float low, float high)
+{
+    if (changed)
+    {
+        value = std::clamp(value, low, high);
+    }
+    return changed;
+}
 
 /// @brief Draws a labelled separator for component sections.
 static bool drawComponentHeader(const char* label, bool canRemove = false)
@@ -1705,15 +1718,27 @@ void InspectorPanel::drawCameraComponent(Entity& entity)
 
     if (comp->projectionType == ProjectionType::PERSPECTIVE)
     {
-        tr.track(ImGui::SliderFloat("FOV", &comp->fov, 1.0f, 120.0f, "%.1f deg"));
+        tr.track(limited(ImGui::SliderFloat("FOV", &comp->fov, 1.0f, 120.0f, "%.1f deg"),
+                         comp->fov, ComponentLimits::MIN_FOV, ComponentLimits::MAX_FOV));
     }
     else
     {
-        tr.track(ImGui::DragFloat("Ortho Size", &comp->orthoSize, 0.1f, 0.1f, 100.0f, "%.1f m"));
+        tr.track(limited(
+            ImGui::DragFloat("Ortho Size", &comp->orthoSize, 0.1f, 0.1f, 100.0f, "%.1f m"),
+            comp->orthoSize, ComponentLimits::MIN_SIZE, ComponentLimits::MAX_EXTENT));
     }
 
-    tr.track(ImGui::DragFloat("Near Plane", &comp->nearPlane, 0.01f, 0.001f, 10.0f, "%.3f m"));
-    tr.track(ImGui::DragFloat("Far Plane (Cull)", &comp->farPlane, 10.0f, 10.0f, 10000.0f, "%.0f m"));
+    // Each stays on its own side of the other.
+    constexpr float MIN_DEPTH = 0.01f;
+    tr.track(limited(
+        ImGui::DragFloat("Near Plane", &comp->nearPlane, 0.01f, 0.001f, 10.0f, "%.3f m"),
+        comp->nearPlane, ComponentLimits::MIN_SIZE,
+        std::clamp(comp->farPlane - MIN_DEPTH, ComponentLimits::MIN_SIZE,
+                   ComponentLimits::MAX_EXTENT)));
+    tr.track(limited(
+        ImGui::DragFloat("Far Plane (Cull)", &comp->farPlane, 10.0f, 10.0f, 10000.0f, "%.0f m"),
+        comp->farPlane, std::min(comp->nearPlane + MIN_DEPTH, ComponentLimits::MAX_FAR_PLANE),
+        ComponentLimits::MAX_FAR_PLANE));
     s_undo.end(tr, *comp, entity.getId(), m_commandHistory, m_currentScene,
                "Change Camera property");
 
@@ -2793,17 +2818,34 @@ void InspectorPanel::drawRigidBody(Entity& entity)
     }
 
     // --- Shape size (only for primitive shapes) ---
+    const auto sized = [&tr](bool changed, float& size)
+    {
+        tr.track(limited(changed, size, ComponentLimits::MIN_SHAPE_SIZE,
+                         ComponentLimits::MAX_SHAPE_SIZE));
+    };
     switch (rb->shapeType)
     {
     case CollisionShapeType::BOX:
-        tr.track(ImGui::DragFloat3("Half Extents", &rb->shapeSize.x, 0.01f, 0.01f, 100.0f, "%.2f"));
+    {
+        const bool changed =
+            ImGui::DragFloat3("Half Extents", &rb->shapeSize.x, 0.01f, 0.01f, 100.0f, "%.2f");
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            limited(changed, rb->shapeSize[axis], ComponentLimits::MIN_SHAPE_SIZE,
+                    ComponentLimits::MAX_SHAPE_SIZE);
+        }
+        tr.track(changed);
         break;
+    }
     case CollisionShapeType::SPHERE:
-        tr.track(ImGui::DragFloat("Radius", &rb->shapeSize.x, 0.01f, 0.01f, 100.0f, "%.2f"));
+        sized(ImGui::DragFloat("Radius", &rb->shapeSize.x, 0.01f, 0.01f, 100.0f, "%.2f"),
+              rb->shapeSize.x);
         break;
     case CollisionShapeType::CAPSULE:
-        tr.track(ImGui::DragFloat("Radius##cap", &rb->shapeSize.x, 0.01f, 0.01f, 50.0f, "%.2f"));
-        tr.track(ImGui::DragFloat("Half Height", &rb->shapeSize.y, 0.01f, 0.01f, 50.0f, "%.2f"));
+        sized(ImGui::DragFloat("Radius##cap", &rb->shapeSize.x, 0.01f, 0.01f, 50.0f, "%.2f"),
+              rb->shapeSize.x);
+        sized(ImGui::DragFloat("Half Height", &rb->shapeSize.y, 0.01f, 0.01f, 50.0f, "%.2f"),
+              rb->shapeSize.y);
         break;
     case CollisionShapeType::CONVEX_HULL:
     case CollisionShapeType::MESH:
@@ -2840,12 +2882,14 @@ void InspectorPanel::drawRigidBody(Entity& entity)
     // --- Physics properties ---
     if (rb->motionType == BodyMotionType::DYNAMIC)
     {
-        tr.track(ImGui::DragFloat("Mass", &rb->mass, 0.1f, 0.01f, 10000.0f, "%.2f kg"));
+        tr.track(limited(ImGui::DragFloat("Mass", &rb->mass, 0.1f, 0.01f, 10000.0f, "%.2f kg"),
+                         rb->mass, ComponentLimits::MIN_MASS, ComponentLimits::MAX_MASS));
     }
-    tr.track(ImGui::DragFloat("Friction", &rb->friction, 0.01f, 0.0f, 2.0f, "%.2f"));
+    tr.track(limited(ImGui::DragFloat("Friction", &rb->friction, 0.01f, 0.0f, 2.0f, "%.2f"),
+                     rb->friction, 0.0f, ComponentLimits::MAX_FRICTION));
     float restitution = rb->effectiveRestitution();
-    const bool isRestitutionEdited =
-        ImGui::DragFloat("Restitution", &restitution, 0.01f, 0.0f, 1.0f, "%.2f");
+    const bool isRestitutionEdited = ImGui::DragFloat(
+        "Restitution", &restitution, 0.01f, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     tr.track(isRestitutionEdited);
     if (isRestitutionEdited)
     {
@@ -3272,9 +3316,15 @@ void InspectorPanel::drawPressurePlate(Entity& entity)
     static SectionUndo<PressurePlateComponent, PressurePlateFields> s_undo;
     s_undo.begin(*plate);
     EditTracker tr;
-    tr.track(ImGui::DragFloat("Detection Radius", &plate->detectionRadius, 0.05f, 0.1f, 20.0f, "%.2f m"));
-    tr.track(ImGui::DragFloat("Detection Height", &plate->detectionHeight, 0.05f, 0.0f, 5.0f, "%.2f m"));
-    tr.track(ImGui::DragFloat("Query Interval", &plate->queryInterval, 0.01f, 0.02f, 1.0f, "%.2f s"));
+    tr.track(limited(
+        ImGui::DragFloat("Detection Radius", &plate->detectionRadius, 0.05f, 0.1f, 20.0f, "%.2f m"),
+        plate->detectionRadius, ComponentLimits::MIN_SIZE, ComponentLimits::MAX_EXTENT));
+    tr.track(limited(
+        ImGui::DragFloat("Detection Height", &plate->detectionHeight, 0.05f, 0.0f, 5.0f, "%.2f m"),
+        plate->detectionHeight, -ComponentLimits::MAX_EXTENT, ComponentLimits::MAX_EXTENT));
+    tr.track(limited(
+        ImGui::DragFloat("Query Interval", &plate->queryInterval, 0.01f, 0.02f, 1.0f, "%.2f s"),
+        plate->queryInterval, 0.0f, ComponentLimits::MAX_SECONDS));
     tr.track(ImGui::Checkbox("Inverted", &plate->inverted));
     if (ImGui::IsItemHovered())
     {
@@ -3478,9 +3528,13 @@ void InspectorPanel::drawJoint(Entity& entity)
     }
     ImGui::DragFloat3("Pivot offset", &joint->pivotOffset.x, 0.05f);
     ImGui::DragFloat3("Axis", &joint->axis.x, 0.01f);
-    ImGui::DragFloat("Limit min (0 or less)", &joint->limitMin, 1.0f, -10000.0f, 0.0f);
-    ImGui::DragFloat("Limit max (0 or more)", &joint->limitMax, 1.0f, 0.0f, 10000.0f);
-    ImGui::DragFloat("Break force (N, 0 = never)", &joint->breakForce, 10.0f, 0.0f, 1.0e7f);
+    constexpr float NO_LIMIT = std::numeric_limits<float>::max();
+    limited(ImGui::DragFloat("Limit min (0 or less)", &joint->limitMin, 1.0f, -10000.0f, 0.0f),
+            joint->limitMin, -NO_LIMIT, 0.0f);
+    limited(ImGui::DragFloat("Limit max (0 or more)", &joint->limitMax, 1.0f, 0.0f, 10000.0f),
+            joint->limitMax, 0.0f, NO_LIMIT);
+    limited(ImGui::DragFloat("Break force (N, 0 = never)", &joint->breakForce, 10.0f, 0.0f, 1.0e7f),
+            joint->breakForce, 0.0f, NO_LIMIT);
     ImGui::TextDisabled(joint->isBroken()    ? "Broken. Edit the joint to mend it."
                         : joint->isCreated() ? "Joint active"
                                              : "Needs a RigidBody here (and on the other entity)");
@@ -3788,7 +3842,8 @@ void InspectorPanel::drawIK(Entity& entity)
     }
     else
     {
-        ImGui::DragFloat("Max angle", &ik->maxAngleDeg, 1.0f, 1.0f, 180.0f);
+        ImGui::DragFloat("Max angle", &ik->maxAngleDeg, 1.0f, 1.0f, ComponentLimits::MAX_IK_ANGLE,
+                         "%.3f", ImGuiSliderFlags_AlwaysClamp);
     }
     int target = static_cast<int>(ik->targetEntityId);
     if (ImGui::InputInt("Target entity ID (0 = fixed point, -1 = missing)", &target))
@@ -3799,7 +3854,7 @@ void InspectorPanel::drawIK(Entity& entity)
     {
         ImGui::DragFloat3("Target position", &ik->targetPosition.x, 0.05f);
     }
-    ImGui::SliderFloat("Weight", &ik->weight, 0.0f, 1.0f);
+    ImGui::SliderFloat("Weight", &ik->weight, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::TextDisabled("Needs a SkeletonAnimator on this entity");
     ImGui::Spacing();
 }
@@ -4065,7 +4120,13 @@ void InspectorPanel::drawFacialAnimation(Entity& entity)
     }
     if (face->gaze != FacialAnimationComponent::GazeMode::AHEAD)
     {
-        tr.track(ImGui::DragFloat3("Eye position", &face->eyePosition.x, 0.005f));
+        const bool eyesMoved = ImGui::DragFloat3("Eye position", &face->eyePosition.x, 0.005f);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            limited(eyesMoved, face->eyePosition[axis], -ComponentLimits::MAX_EYE_DISTANCE,
+                    ComponentLimits::MAX_EYE_DISTANCE);
+        }
+        tr.track(eyesMoved);
         if (ImGui::IsItemHovered())
         {
             ImGui::SetTooltip("The point between the eyes, measured from this entity.\n"
@@ -4179,11 +4240,15 @@ void InspectorPanel::drawAnimationStateMachine(Entity& entity)
             changed = true;
         }
         changed |= ImGui::InputInt("Clip index", &s.clipIndex);
-        changed |= ImGui::DragFloat("Speed", &s.playbackSpeed, 0.01f, 0.0f, 10.0f);
+        changed |= limited(ImGui::DragFloat("Speed", &s.playbackSpeed, 0.01f, 0.0f, 10.0f),
+                           s.playbackSpeed, 0.0f, ComponentLimits::MAX_STATE_SPEED);
         changed |= ImGui::Checkbox("Loop", &s.loop);
         ImGui::PopID();
     }
-    if (ImGui::Button("Add state"))
+    ImGui::BeginDisabled(sm->states.size() >= ComponentLimits::MAX_ANIM_STATES);
+    const bool addState = ImGui::Button("Add state");
+    ImGui::EndDisabled();
+    if (addState)
     {
         AnimState s;
         s.name = "State " + std::to_string(sm->states.size());

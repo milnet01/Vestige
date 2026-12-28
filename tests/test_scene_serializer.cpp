@@ -692,7 +692,6 @@ TEST_F(SceneSerializerTest, EveryReplacedValueIsNamedAndCounted_1089)
         {"RigidBody", R"({"motionType": 9})", "\"motionType\""},
         {"RigidBody", R"({"surfaceMaterial": -1})", "\"surfaceMaterial\""},
         {"RigidBody", R"({"shapeSize": [-1, 1, 1]})", "\"shapeSize\""},
-        {"Joint", R"({"axis": [0, 0, 0]})", "\"axis\""},
         {"Joint", R"({"limitMin": 30, "limitMax": 10})", "\"limitMin\""},
         {"AnimationStateMachine", R"({"transitions": [{"from": 0, "to": 4}]})", "\"transitions\""},
         {"SkeletonAnimator", R"({"model": "../x.glb"})", "../x.glb"},

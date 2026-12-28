@@ -130,6 +130,19 @@ public:
         return at.has_value();
     }
 
+    /// Types @a text over the value of a slider or drag field and presses Enter,
+    /// as after Tab to it, so the field need not be in view.
+    void typeDirectly(ImGuiID id, const char* text)
+    {
+        ImGuiContext& context = *ImGui::GetCurrentContext();
+        context.NavNextActivateId = id;
+        context.NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+        frames(2);
+        ImGui::GetIO().AddInputCharactersUTF8(text);
+        frames(2);
+        press(ImGuiKey_Enter);
+    }
+
     void press(ImGuiKey key)
     {
         ImGui::GetIO().AddKeyEvent(key, true);

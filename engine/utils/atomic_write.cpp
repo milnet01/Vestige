@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <iterator>
+#include <random>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -48,9 +50,31 @@ unsigned long processId()
 #endif
 }
 
-/// How the temp files of @a targetPath begin: ".vestige-<8 hex digits>-". The
-/// digits stand for the target's file name, whose own length would otherwise
-/// push the temp name past what a folder can hold.
+/// Where this process starts counting its temp names. Random, because two
+/// machines that save into one shared folder can have the same process id.
+std::uint64_t firstNumber()
+{
+    static const std::uint64_t first = []
+    {
+        std::uint64_t mixed = processId() * 0x9E3779B97F4A7C15ull;
+        try
+        {
+            std::random_device device;
+            mixed ^= (static_cast<std::uint64_t>(device()) << 32) | device();
+        }
+        catch (const std::exception&)
+        {
+            mixed ^= static_cast<std::uint64_t>(
+                std::chrono::system_clock::now().time_since_epoch().count());
+        }
+        return mixed;
+    }();
+    return first;
+}
+
+/// How the temp files of @a targetPath begin: ".v" and 8 hex digits, which stand
+/// for the target's file name. The name itself could push the temp name past
+/// what a folder can hold.
 std::string tempNameStart(const fs::path& targetPath)
 {
     const fs::path name = targetPath.filename();
@@ -59,19 +83,29 @@ std::string tempNameStart(const fs::path& targetPath)
     {
         hash = (hash ^ static_cast<std::uint32_t>(unit)) * 16777619u;
     }
-    char text[32];
-    std::snprintf(text, sizeof(text), ".vestige-%08x-", static_cast<unsigned>(hash));
+    char text[16];
+    std::snprintf(text, sizeof(text), ".v%08x", static_cast<unsigned>(hash));
     return text;
 }
 
-/// The temp file of write @a number: tempNameStart, "<process id>-<number>.tmp".
-/// Two running copies, or two threads, that save one target at once each have
-/// their own, so the rename can only publish a whole file.
+constexpr char MARK_DIGITS[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+constexpr std::size_t MARK_LENGTH = 7;
+
+/// The temp file of write @a number: tempNameStart, MARK_LENGTH of MARK_DIGITS
+/// that no other write has, and ".tmp". Two running copies, or two threads, that
+/// save one target at once each have their own, so the rename can only publish a
+/// whole file.
 fs::path tempPathFor(const fs::path& targetPath, unsigned number)
 {
+    std::string mark(MARK_LENGTH, '0');
+    std::uint64_t rest = firstNumber() + number;
+    for (char& digit : mark)
+    {
+        digit = MARK_DIGITS[rest % 36u];
+        rest /= 36u;
+    }
     fs::path tmpPath = targetPath;
-    tmpPath.replace_filename(tempNameStart(targetPath) + std::to_string(processId()) + "-"
-                             + std::to_string(number) + ".tmp");
+    tmpPath.replace_filename(tempNameStart(targetPath) + mark + ".tmp");
     return tmpPath;
 }
 
@@ -79,38 +113,58 @@ fs::path tempPathFor(const fs::path& targetPath, unsigned number)
 /// strings, because a name in the folder need not convert to any other.
 bool isTempName(const fs::path::string_type& name, const fs::path::string_type& start)
 {
-    if (name.compare(0, start.size(), start) != 0)
-    {
-        return false;
-    }
     using Char = fs::path::value_type;
-    const auto isDigit = [](Char c) { return c >= Char('0') && c <= Char('9'); };
-    const auto idBegin = name.begin() + static_cast<std::ptrdiff_t>(start.size());
-    const auto idEnd = std::find_if_not(idBegin, name.end(), isDigit);
-    if (idEnd == idBegin || idEnd == name.end() || *idEnd != Char('-'))
+    const fs::path::string_type end = fs::path(".tmp").native();
+    const std::size_t markEnd = start.size() + MARK_LENGTH;
+    return name.size() == markEnd + end.size() && name.compare(0, start.size(), start) == 0
+        && name.compare(markEnd, end.size(), end) == 0
+        && std::all_of(name.begin() + static_cast<std::ptrdiff_t>(start.size()),
+                       name.begin() + static_cast<std::ptrdiff_t>(markEnd), [](Char c)
+                       { return (c >= Char('0') && c <= Char('9'))
+                             || (c >= Char('a') && c <= Char('z')); });
+}
+
+/// @a path in a form the system opens however long it is. Windows refuses one
+/// of MAX_PATH characters or more, unless it is absolute and has a prefix that
+/// turns the limit off. The temp name can be longer than the target's, so the
+/// target can fit where its temp file does not.
+fs::path openable(const fs::path& path)
+{
+#ifdef _WIN32
+    std::error_code ec;
+    const fs::path whole = fs::absolute(path, ec);
+    std::wstring text = whole.lexically_normal().make_preferred().wstring();
+    if (ec || text.size() < MAX_PATH || text.compare(0, 4, L"\\\\?\\") == 0)
     {
-        return false;
+        return path;
     }
-    const auto numberEnd = std::find_if_not(idEnd + 1, name.end(), isDigit);
-    return numberEnd != idEnd + 1
-        && fs::path::string_type(numberEnd, name.end()) == fs::path(".tmp").native();
+    const bool onServer = text.compare(0, 2, L"\\\\") == 0;  // \\server\share\...
+    return onServer ? L"\\\\?\\UNC\\" + text.substr(2) : L"\\\\?\\" + text;
+#else
+    return path;
+#endif
 }
 
 /// Deletes the temp files that a crash part way through a write of
-/// @a targetPath left behind, once too old to belong to a write still running.
-/// The write itself is done by then, so nothing here may fail it.
+/// @a targetPath left behind, once an hour older than @a targetPath, which has
+/// just been written: both times come from the disk's own clock, which on a
+/// shared folder is not this machine's. The write itself is done by then, so
+/// nothing here may fail it.
 void removeLeftoverTempFiles(const fs::path& targetPath) noexcept
 {
     constexpr auto LEFTOVER_AGE = std::chrono::hours(1);
     try
     {
-        const fs::path folder =
-            targetPath.has_parent_path() ? targetPath.parent_path() : fs::path(".");
+        // Of the temp file, so that Windows can open what is found there.
+        const fs::path beside = openable(tempPathFor(targetPath, 0)).parent_path();
+        const fs::path folder = beside.empty() ? fs::path(".") : beside;
         const fs::path::string_type start = fs::path(tempNameStart(targetPath)).native();
         const std::string targetName = targetPath.filename().u8string();
         std::error_code ec;
+        const fs::file_time_type now = fs::last_write_time(targetPath, ec);
         const fs::directory_iterator end;
-        for (fs::directory_iterator it(folder, ec); !ec && it != end; it.increment(ec))
+        for (fs::directory_iterator it = ec ? end : fs::directory_iterator(folder, ec);
+             !ec && it != end; it.increment(ec))
         {
             const fs::path name = it->path().filename();
             std::error_code entryError;
@@ -119,7 +173,7 @@ void removeLeftoverTempFiles(const fs::path& targetPath) noexcept
                 continue;
             }
             const auto written = fs::last_write_time(it->path(), entryError);
-            if (!entryError && fs::file_time_type::clock::now() - written > LEFTOVER_AGE
+            if (!entryError && now - written > LEFTOVER_AGE
                 && fs::remove(it->path(), entryError))
             {
                 Logger::info("Removed " + name.string() + ", left by an interrupted save of "
@@ -324,8 +378,9 @@ std::filesystem::path nextTempPath(const std::filesystem::path& targetPath)
 } // namespace TestHooks
 #endif
 
-Status writeFile(const fs::path& targetPath, std::string_view contents)
+Status writeFile(const fs::path& givenPath, std::string_view contents)
 {
+    const fs::path targetPath = openable(givenPath);
 #ifdef VESTIGE_TEST_HOOKS
     if (g_forceFailureArmed)
     {
@@ -354,7 +409,7 @@ Status writeFile(const fs::path& targetPath, std::string_view contents)
 
     // Tmp file sits in the same directory as the target so the
     // rename stays within one filesystem (required for atomicity).
-    const fs::path tmpPath = tempPathFor(targetPath, g_writeCount.fetch_add(1));
+    const fs::path tmpPath = openable(tempPathFor(targetPath, g_writeCount.fetch_add(1)));
 
 #ifdef _WIN32
     if (!writeTempFileAndFlush(tmpPath, contents))

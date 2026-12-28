@@ -13,10 +13,10 @@
 /// (https://calvin.loncaric.us/articles/CreateFile.html).
 ///
 /// Steps:
-///   1. Write payload to `.vestige-<hash>-<process id>-<number>.tmp`, a
-///      name no other write has, in the same directory. The hash stands for
-///      the target's file name. A later write of the same target deletes one
-///      that a crash left behind, and nothing else.
+///   1. Write payload to `.v<8 hex digits><7 digits or letters>.tmp`, a
+///      name no other write has, in the same directory. The hex digits stand
+///      for the target's file name. A later write of the same target deletes
+///      one that a crash left behind, and nothing else.
 ///      (Same-directory is required so `rename(2)` stays atomic —
 ///      cross-filesystem rename falls back to copy+unlink.)
 ///   2. `fsync(tmp_fd)` — flush file contents to disk.

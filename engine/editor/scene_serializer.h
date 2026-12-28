@@ -45,7 +45,7 @@ struct SceneSerializerResult
     bool success = false;
     std::string errorMessage;
     int entityCount = 0;       ///< Number of entities saved/loaded.
-    int warningCount = 0;      ///< Parts that could not be read and were left out.
+    int warningCount = 0;      ///< Values replaced and parts left out; the Console names each.
     int missingAssetCount = 0; ///< Models and textures named but not found; kept on save.
 };
 
