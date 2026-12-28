@@ -129,6 +129,7 @@ void registerLatentNodeTypes(NodeTypeRegistry& registry)
                 ctx.triggerOutput(node, "Finished");
                 return;
             }
+            duration = ScriptContext::limitLatentSeconds(duration);
 
             ScriptInstance* inst = &ctx.instance();
             uint32_t nodeId = node.nodeId;
@@ -206,6 +207,7 @@ void registerLatentNodeTypes(NodeTypeRegistry& registry)
                 ctx.triggerOutput(node, "Finished");
                 return;
             }
+            duration = ScriptContext::limitLatentSeconds(duration);
 
             glm::vec3 start = entity->transform.position;
 

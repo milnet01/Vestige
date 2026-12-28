@@ -122,6 +122,16 @@ public:
 
     // -- Latent actions --
 
+    /// @brief Most actions that may wait at once, for one node and for the
+    /// whole script. Without a limit, a wait started every frame that never
+    /// ends would use ever more memory and time. The lower limit for one node
+    /// leaves room for the script's other timers; it still lets a Delay
+    /// started every frame at 60 FPS last 17 seconds.
+    static constexpr size_t MAX_PENDING_ACTIONS_PER_NODE = 1024;
+    static constexpr size_t MAX_PENDING_ACTIONS = 4096;
+
+    /// @brief Queues an action to finish on a later frame. Past a limit above
+    /// it is dropped, so its output never fires; the first drop is logged.
     void addLatentAction(PendingLatentAction action);
     std::vector<PendingLatentAction>& pendingActions() { return m_pendingActions; }
 
@@ -235,6 +245,7 @@ private:
     std::unordered_map<uint32_t, ScriptNodeInstance> m_nodeInstances;
     Blackboard m_graphBlackboard;
     std::vector<PendingLatentAction> m_pendingActions;
+    bool m_pendingLimitReported = false;  ///< One log line per initialize().
     std::vector<uint32_t> m_subscriptions; ///< EventBus subscription IDs
     int m_eventDispatchDepth = 0;
 

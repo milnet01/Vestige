@@ -5,6 +5,11 @@
 /// @brief ScriptInstance implementation.
 #include "scripting/script_instance.h"
 
+#include "core/logger.h"
+
+#include <algorithm>
+#include <string>
+
 namespace Vestige
 {
 
@@ -16,6 +21,7 @@ void ScriptInstance::initialize(const ScriptGraph& graph, uint32_t entityId)
     m_nodeInstances.clear();
     m_graphBlackboard.clear();
     m_pendingActions.clear();
+    m_pendingLimitReported = false;
     m_subscriptions.clear();
 
     // Bump generation — latent-action callbacks captured under a previous
@@ -91,6 +97,25 @@ const ScriptNodeInstance* ScriptInstance::getNodeInstance(uint32_t nodeId) const
 
 void ScriptInstance::addLatentAction(PendingLatentAction action)
 {
+    const auto isSameNode = [&action](const PendingLatentAction& waiting)
+    { return waiting.nodeId == action.nodeId; };
+    const size_t waiting = m_pendingActions.size();
+    const bool isFull = waiting >= MAX_PENDING_ACTIONS
+        || (waiting >= MAX_PENDING_ACTIONS_PER_NODE
+            && static_cast<size_t>(std::count_if(m_pendingActions.begin(), m_pendingActions.end(),
+                                                 isSameNode)) >= MAX_PENDING_ACTIONS_PER_NODE);
+    if (isFull)
+    {
+        if (!m_pendingLimitReported)
+        {
+            m_pendingLimitReported = true;
+            Logger::warning("[ScriptInstance] Too many waiting actions in graph '"
+                            + (m_graph ? m_graph->name : std::string()) + "': node "
+                            + std::to_string(action.nodeId)
+                            + " starts waits faster than they end. New ones are dropped.");
+        }
+        return;
+    }
     m_pendingActions.push_back(std::move(action));
 }
 

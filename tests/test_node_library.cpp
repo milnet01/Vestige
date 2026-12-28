@@ -14,10 +14,16 @@
 #include "scripting/pure_nodes.h"
 #include "scripting/flow_nodes.h"
 #include "scripting/latent_nodes.h"
+#include "core/engine.h"
+#include "scene/entity.h"
+#include "scene/scene.h"
+#include "scene/scene_manager.h"
 
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -741,6 +747,88 @@ TEST_F(NodeLibraryTest, WaitForConditionSchedulesConditionBasedLatent)
     // Flip the flag — condition now returns true
     instance.graphBlackboard().set("flag", ScriptValue(true));
     EXPECT_TRUE(instance.pendingActions()[0].condition());
+}
+
+// 3D_E-1135: a wait started every frame added one waiting action a frame for ever.
+TEST_F(NodeLibraryTest, AWaitThatNeverEndsStopsAddingToTheQueue_1135)
+{
+    PureNodeFixture f;
+    const uint32_t wait = f.addNode("WaitForCondition");
+    f.setProp(wait, "VarName", ScriptValue(std::string("never")));
+    const uint32_t delay = f.addNode("Delay");
+    f.initialize();
+    const auto run = [&](uint32_t node, int times)
+    {
+        for (int i = 0; i < times; ++i)
+        {
+            ScriptContext ctx(f.instance, m_registry, nullptr);
+            ctx.executeNode(node);
+        }
+    };
+
+    run(wait, 2000);
+    const size_t waiting = f.instance.pendingActions().size();
+    EXPECT_GT(waiting, 0u);
+    run(wait, 2000);
+    EXPECT_EQ(f.instance.pendingActions().size(), waiting);
+
+    run(delay, 1);
+    EXPECT_EQ(f.instance.pendingActions().size(), waiting + 1)
+        << "the stuck wait stopped the script's other timers";
+}
+
+TEST_F(NodeLibraryTest, ManyWaitingNodesShareOneLimit_1135)
+{
+    PureNodeFixture f;
+    std::vector<uint32_t> waits;
+    for (int i = 0; i < 8; ++i)
+    {
+        waits.push_back(f.addNode("WaitForCondition"));
+    }
+    f.initialize();
+    const auto runAll = [&]
+    {
+        for (const uint32_t node : waits)
+        {
+            for (int i = 0; i < 1000; ++i)
+            {
+                ScriptContext ctx(f.instance, m_registry, nullptr);
+                ctx.executeNode(node);
+            }
+        }
+    };
+
+    runAll();
+    const size_t waiting = f.instance.pendingActions().size();
+    EXPECT_LT(waiting, 8000u);
+    runAll();
+    EXPECT_EQ(f.instance.pendingActions().size(), waiting);
+}
+
+// Counting 1e30 down by a frame leaves 1e30, so the action never ended.
+TEST_F(NodeLibraryTest, HugeDurationsAreCutToAnHour_1135)
+{
+    Engine engine;
+    engine.getSceneManager().createScene("s");
+    engine.getSceneManager().setActiveScene("s");
+    const uint32_t owner =
+        engine.getSceneManager().getActiveScene()->createEntity("Owner")->getId();
+
+    for (const char* type : {"Timeline", "MoveTo"})
+    {
+        SCOPED_TRACE(type);
+        ScriptGraph graph;
+        const uint32_t id = graph.addNode(type);
+        graph.findNode(id)->properties["Duration"] = ScriptValue(1e30f);
+        ScriptInstance instance;
+        instance.initialize(graph, owner);
+        ScriptContext ctx(instance, m_registry, &engine);
+        ctx.executeNode(id);
+
+        ASSERT_EQ(instance.pendingActions().size(), 1u);
+        EXPECT_FLOAT_EQ(instance.pendingActions()[0].remainingTime, 3600.0f);
+        EXPECT_FLOAT_EQ(instance.pendingActions()[0].totalDuration, 3600.0f);
+    }
 }
 
 TEST_F(NodeLibraryTest, ForLoopClampsIterationCountAndReports)

@@ -100,6 +100,14 @@ public:
 
     // -- Latent support --
 
+    /// @brief Longest time a latent action may take. Far above it, taking one
+    /// frame off the remaining time no longer changes the float.
+    static constexpr float MAX_LATENT_SECONDS = 3600.0f;
+
+    /// @brief @a seconds cut to MAX_LATENT_SECONDS, with a warning when it was
+    /// longer.
+    static float limitLatentSeconds(float seconds);
+
     /// @brief Register a time-based latent action (e.g. Delay).
     /// After the given seconds, the specified output pin will be triggered.
     void scheduleDelay(const ScriptNodeInstance& node,

@@ -258,13 +258,23 @@ void ScriptContext::setVariable(const std::string& name, VariableScope scope,
 // Latent support
 // ---------------------------------------------------------------------------
 
+float ScriptContext::limitLatentSeconds(float seconds)
+{
+    if (seconds <= MAX_LATENT_SECONDS)
+    {
+        return seconds;
+    }
+    Logger::warning("[ScriptContext] A wait of " + std::to_string(seconds)
+                    + " seconds is cut to " + std::to_string(MAX_LATENT_SECONDS));
+    return MAX_LATENT_SECONDS;
+}
+
 void ScriptContext::scheduleDelay(const ScriptNodeInstance& node,
                                   const std::string& outputPin, float seconds)
 {
-    // Clamp to [0, MAX_DELAY_SECONDS] to reject negative, NaN, or huge values
+    // Clamp to [0, MAX_LATENT_SECONDS] to reject negative, NaN, or huge values
     // that would make the action effectively never fire (or fire immediately
-    // with garbage state). 1 hour is a reasonable upper bound for gameplay.
-    constexpr float MAX_DELAY_SECONDS = 3600.0f;
+    // with garbage state).
     float clamped = seconds;
     if (!std::isfinite(clamped) || clamped < 0.0f)
     {
@@ -273,13 +283,7 @@ void ScriptContext::scheduleDelay(const ScriptNodeInstance& node,
                         ") — clamping to 0");
         clamped = 0.0f;
     }
-    else if (clamped > MAX_DELAY_SECONDS)
-    {
-        Logger::warning("[ScriptContext] scheduleDelay seconds (" +
-                        std::to_string(seconds) + ") exceeds max (" +
-                        std::to_string(MAX_DELAY_SECONDS) + ") — clamping");
-        clamped = MAX_DELAY_SECONDS;
-    }
+    clamped = limitLatentSeconds(clamped);
 
     PendingLatentAction action;
     action.nodeId = node.nodeId;
