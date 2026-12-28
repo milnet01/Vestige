@@ -218,7 +218,7 @@ bool ObjLoader::load(const std::string& filePath,
 
     // Counted for one warning each at the end, not one per line.
     size_t shortLines = 0;    // a v or vn with fewer than three numbers
-    size_t unusableFaces = 0; // a corner that names no position in the file
+    size_t unusableFaces = 0; // a corner that names no position read so far
 
     std::vector<VertexKey> corners;  // of the face being read
     std::string line;
@@ -358,7 +358,8 @@ bool ObjLoader::load(const std::string& filePath,
     if (unusableFaces > 0)
     {
         Logger::warning("OBJ file has " + std::to_string(unusableFaces)
-            + " faces that name a vertex the file does not have; they are left out: " + filePath);
+            + " faces that use a vertex not defined before the face; they are left out: "
+            + filePath);
     }
 
     if (outVertices.empty())

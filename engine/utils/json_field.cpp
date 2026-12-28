@@ -52,6 +52,20 @@ void warnUnusable(const char* key)
     warn(std::string("\"") + key + "\" has a value that cannot be used; its default is kept");
 }
 
+void warnLimited(const char* key)
+{
+    warn(std::string("\"") + key + "\" is outside its limits; the nearest one is used");
+}
+
+void checkName(const char* key, const std::string& name, const std::string& used)
+{
+    if (name != used)
+    {
+        warn(std::string("\"") + key + "\" holds the unknown name '" + name + "'; '" + used
+             + "' is used");
+    }
+}
+
 const nlohmann::json& arrayAt(const nlohmann::json& obj, const char* key)
 {
     static const nlohmann::json EMPTY = nlohmann::json::array();

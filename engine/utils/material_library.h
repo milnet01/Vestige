@@ -29,13 +29,17 @@ bool saveMaterial(const std::string& name, const Material& material,
                   const ResourceManager& resources, const std::string& assetPath);
 
 /// @brief Loads a material preset from a JSON file and applies it to the target material.
+///        A field that cannot be used takes its default, as in a scene.
 /// @param name Preset name (filename without extension).
 /// @param target The material to apply loaded properties to.
 /// @param resources ResourceManager for loading textures.
 /// @param assetPath Base asset directory path.
-/// @return True if loaded successfully.
+/// @param replacedValues When given, receives how many values could not be used
+///        and were replaced; the Console names each.
+/// @return True if loaded. False leaves @a target as it was.
 bool loadMaterial(const std::string& name, Material& target,
-                  ResourceManager& resources, const std::string& assetPath);
+                  ResourceManager& resources, const std::string& assetPath,
+                  int* replacedValues = nullptr);
 
 /// @brief Lists all available material preset names in the materials directory.
 /// @param assetPath Base asset directory path.

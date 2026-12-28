@@ -34,6 +34,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <string>
 
 namespace Vestige
 {
@@ -55,22 +57,25 @@ constexpr float kMaxShapeExtent = 10000.0f;
 constexpr size_t kMaxAnimStates = 256;
 constexpr size_t kMaxAnimTransitions = 1024;
 
-glm::vec3 clampShapeSize(const glm::vec3& v)
-{
-    return glm::clamp(v, glm::vec3(kMinShapeExtent), glm::vec3(kMaxShapeExtent));
-}
-
-glm::vec3 unitOr(const glm::vec3& v, const glm::vec3& fallback)
-{
-    const float len = glm::length(v);
-    return (std::isfinite(len) && len > 1e-6f) ? v / len : fallback;
-}
-
+/// An enum saved as its number; one past either end becomes the nearest.
 template <typename E>
 E readEnum(const json& j, const char* key, E fallback, int maxValue)
 {
-    const int v = JsonField::readOr(j, key, static_cast<int>(fallback));
-    return static_cast<E>(std::clamp(v, 0, maxValue));
+    return static_cast<E>(
+        JsonField::readInRange(j, key, static_cast<int>(fallback), 0, maxValue));
+}
+
+/// The direction at @a key with length 1; @a fallback when it has none.
+glm::vec3 readDirection(const json& j, const char* key, const glm::vec3& fallback)
+{
+    const glm::vec3 v = JsonField::readVecOr(j, key, fallback);
+    const float len = glm::length(v);
+    if (!std::isfinite(len) || len <= 1e-6f)
+    {
+        JsonField::warnUnusable(key);
+        return fallback;
+    }
+    return v / len;
 }
 
 // --- RigidBody ---
@@ -92,15 +97,16 @@ void readRigidBody(const json& j, Entity& e, ResourceManager&)
     auto* rb = e.addComponent<RigidBody>();
     rb->motionType = readEnum(j, "motionType", BodyMotionType::STATIC, 2);
     rb->shapeType = readEnum(j, "shapeType", CollisionShapeType::BOX, 4);
-    rb->shapeSize = clampShapeSize(JsonField::readVecOr(j, "shapeSize", rb->shapeSize));
-    rb->mass = std::clamp(JsonField::readOr(j, "mass", 1.0f), 0.01f, 1.0e6f);
-    rb->friction = std::clamp(JsonField::readOr(j, "friction", 0.5f), 0.0f, 10.0f);
+    rb->shapeSize = JsonField::readVecInRange(j, "shapeSize", rb->shapeSize,
+                                              kMinShapeExtent, kMaxShapeExtent);
+    rb->mass = JsonField::readInRange(j, "mass", 1.0f, 0.01f, 1.0e6f);
+    rb->friction = JsonField::readInRange(j, "friction", 0.5f, 0.0f, 10.0f);
     // Null is a bounce left unset. A file without the key keeps the one it always had.
     constexpr float RESTITUTION_OF_OLD_FILES = 0.3f;
     if (const auto it = j.find("restitution"); it == j.end() || !it->is_null())
     {
-        rb->restitution = std::clamp(
-            JsonField::readOr(j, "restitution", RESTITUTION_OF_OLD_FILES), 0.0f, 1.0f);
+        rb->restitution = JsonField::readInRange(j, "restitution", RESTITUTION_OF_OLD_FILES,
+                                                 0.0f, 1.0f);
     }
     rb->surfaceMaterial = readEnum(j, "surfaceMaterial", SurfaceMaterial::Default,
                                    kSurfaceMaterialCount - 1);
@@ -126,15 +132,16 @@ void readJoint(const json& j, Entity& e, ResourceManager&)
     c->type = readEnum(j, "type", ConstraintType::HINGE, 4);
     c->connectedEntityId = JsonField::readOr(j, "connectedEntityId", 0u);
     c->pivotOffset = JsonField::readVecOr(j, "pivotOffset", glm::vec3(0.0f));
-    c->axis = unitOr(JsonField::readVecOr(j, "axis", glm::vec3(0.0f, 1.0f, 0.0f)),
-                     glm::vec3(0.0f, 1.0f, 0.0f));
-    c->limitMin = std::clamp(JsonField::readOr(j, "limitMin", -180.0f), -180.0f, 180.0f);
-    c->limitMax = std::clamp(JsonField::readOr(j, "limitMax", 180.0f), -180.0f, 180.0f);
+    c->axis = readDirection(j, "axis", glm::vec3(0.0f, 1.0f, 0.0f));
+    c->limitMin = JsonField::readInRange(j, "limitMin", -180.0f, -180.0f, 180.0f);
+    c->limitMax = JsonField::readInRange(j, "limitMax", 180.0f, -180.0f, 180.0f);
     if (c->limitMin > c->limitMax)
     {
+        JsonField::warn("\"limitMin\" is above \"limitMax\"; the two are swapped");
         std::swap(c->limitMin, c->limitMax);
     }
-    c->breakForce = std::max(0.0f, JsonField::readOr(j, "breakForce", 0.0f));
+    c->breakForce = JsonField::readInRange(j, "breakForce", 0.0f, 0.0f,
+                                           std::numeric_limits<float>::max());
 }
 
 // --- Breakable ---
@@ -175,23 +182,18 @@ std::shared_ptr<Material> readInsideMaterial(const json& j, ResourceManager& res
 void readBreakable(const json& j, Entity& e, ResourceManager& resources)
 {
     auto* c = e.addComponent<BreakableComponent>();
-    c->breakImpulse = std::clamp(JsonField::readOr(j, "breakImpulse", c->breakImpulse),
-                                 0.0f, BreakableComponent::MAX_BREAK_IMPULSE);
-    c->fragmentCount = std::clamp(JsonField::readOr(j, "fragmentCount", c->fragmentCount),
-                                  BreakableComponent::MIN_PIECES, BreakableComponent::MAX_PIECES);
-    c->fragmentLifetime = std::clamp(
-        JsonField::readOr(j, "fragmentLifetime", c->fragmentLifetime),
-        BreakableComponent::MIN_LIFETIME, BreakableComponent::MAX_LIFETIME);
-    c->fragmentMassDensity = std::clamp(
-        JsonField::readOr(j, "fragmentMassDensity", c->fragmentMassDensity),
-        BreakableComponent::MIN_DENSITY, BreakableComponent::MAX_DENSITY);
+    c->breakImpulse = JsonField::readInRange(j, "breakImpulse", c->breakImpulse,
+                                             0.0f, BreakableComponent::MAX_BREAK_IMPULSE);
+    c->fragmentCount = JsonField::readInRange(j, "fragmentCount", c->fragmentCount,
+                                              BreakableComponent::MIN_PIECES,
+                                               BreakableComponent::MAX_PIECES);
+    c->fragmentLifetime = JsonField::readInRange(j, "fragmentLifetime", c->fragmentLifetime,
+                                                 BreakableComponent::MIN_LIFETIME,
+                                                  BreakableComponent::MAX_LIFETIME);
+    c->fragmentMassDensity = JsonField::readInRange(j, "fragmentMassDensity", c->fragmentMassDensity,
+                                                    BreakableComponent::MIN_DENSITY,
+                                                     BreakableComponent::MAX_DENSITY);
     c->insideMaterial = readInsideMaterial(j, resources);
-}
-
-/// A number kept within a range.
-float readClamped(const json& j, const char* key, float fallback, float low, float high)
-{
-    return std::clamp(JsonField::readOr(j, key, fallback), low, high);
 }
 
 // --- Ragdoll ---
@@ -212,11 +214,12 @@ void readRagdoll(const json& j, Entity& e, ResourceManager&)
     using C = RagdollComponent;
     auto* c = e.addComponent<C>();
     c->knockdownImpulse =
-        readClamped(j, "knockdownImpulse", c->knockdownImpulse, 0.0f, C::MAX_KNOCKDOWN_IMPULSE);
-    c->bodyMass = readClamped(j, "bodyMass", c->bodyMass, C::MIN_MASS, C::MAX_MASS);
-    c->stiffness = readClamped(j, "stiffness", c->stiffness, 0.0f, 1.0f);
-    c->getUpDelay = readClamped(j, "getUpDelay", c->getUpDelay, 0.0f, C::MAX_SECONDS);
-    c->getUpTime = readClamped(j, "getUpTime", c->getUpTime, 0.0f, C::MAX_SECONDS);
+        JsonField::readInRange(j, "knockdownImpulse", c->knockdownImpulse,
+                               0.0f, C::MAX_KNOCKDOWN_IMPULSE);
+    c->bodyMass = JsonField::readInRange(j, "bodyMass", c->bodyMass, C::MIN_MASS, C::MAX_MASS);
+    c->stiffness = JsonField::readInRange(j, "stiffness", c->stiffness, 0.0f, 1.0f);
+    c->getUpDelay = JsonField::readInRange(j, "getUpDelay", c->getUpDelay, 0.0f, C::MAX_SECONDS);
+    c->getUpTime = JsonField::readInRange(j, "getUpTime", c->getUpTime, 0.0f, C::MAX_SECONDS);
     c->getsUp = JsonField::readOr(j, "getsUp", c->getsUp);
 }
 
@@ -239,6 +242,7 @@ void readMotionMatching(const json& j, Entity& e, ResourceManager&)
     {
         if (c->route.size() == C::MAX_ROUTE_POINTS)
         {
+            JsonField::warn("\"route\" is cut short: too many points");
             break;
         }
         MotionRoutePoint point;
@@ -251,21 +255,28 @@ void readMotionMatching(const json& j, Entity& e, ResourceManager&)
             JsonField::warn("a \"route\" point has no usable \"offset\"; it is left out");
             continue;
         }
-        point.offset = glm::clamp(point.offset, -C::MAX_OFFSET, C::MAX_OFFSET);
-        point.speed = readClamped(saved, "speed", point.speed, 0.0f, C::MAX_SPEED);
+        if (glm::clamp(point.offset, -C::MAX_OFFSET, C::MAX_OFFSET) != point.offset)
+        {
+            JsonField::warnLimited("offset");
+            point.offset = glm::clamp(point.offset, -C::MAX_OFFSET, C::MAX_OFFSET);
+        }
+        point.speed = JsonField::readInRange(saved, "speed", point.speed, 0.0f, C::MAX_SPEED);
         c->route.push_back(point);
     }
     c->loopRoute = JsonField::readOr(j, "loopRoute", c->loopRoute);
     for (const json& name : JsonField::arrayAt(j, "excludedClips"))
     {
+        if (c->excludedClips.size() == C::MAX_EXCLUDED_CLIPS)
+        {
+            JsonField::warn("\"excludedClips\" is cut short: too many names");
+            break;
+        }
         if (!name.is_string())
         {
             JsonField::warnUnusable("excludedClips");
+            continue;
         }
-        else if (c->excludedClips.size() < C::MAX_EXCLUDED_CLIPS)
-        {
-            c->excludedClips.push_back(name.get<std::string>());
-        }
+        c->excludedClips.push_back(name.get<std::string>());
     }
 }
 
@@ -288,11 +299,13 @@ void readDismemberable(const json& j, Entity& e, ResourceManager& resources)
 {
     using C = DismemberableComponent;
     auto* c = e.addComponent<C>();
-    c->toughness = readClamped(j, "toughness", c->toughness, C::MIN_TOUGHNESS, C::MAX_TOUGHNESS);
+    c->toughness = JsonField::readInRange(j, "toughness", c->toughness,
+                                          C::MIN_TOUGHNESS, C::MAX_TOUGHNESS);
     c->minimumImpulse =
-        readClamped(j, "minimumImpulse", c->minimumImpulse, 0.0f, C::MAX_IMPULSE);
+        JsonField::readInRange(j, "minimumImpulse", c->minimumImpulse, 0.0f, C::MAX_IMPULSE);
     c->limbLifetime =
-        readClamped(j, "limbLifetime", c->limbLifetime, C::MIN_LIFETIME, C::MAX_LIFETIME);
+        JsonField::readInRange(j, "limbLifetime", c->limbLifetime,
+                               C::MIN_LIFETIME, C::MAX_LIFETIME);
     c->insideMaterial = readInsideMaterial(j, resources);
 }
 
@@ -322,8 +335,8 @@ void readIK(const json& j, Entity& e, ResourceManager&)
     c->targetEntityId = JsonField::readOr(j, "targetEntityId", 0u);
     c->targetPosition = JsonField::readVecOr(j, "targetPosition", glm::vec3(0.0f));
     c->poleVector = JsonField::readVecOr(j, "poleVector", glm::vec3(0.0f, 0.0f, 1.0f));
-    c->maxAngleDeg = std::clamp(JsonField::readOr(j, "maxAngleDeg", 90.0f), 0.0f, 180.0f);
-    c->weight = std::clamp(JsonField::readOr(j, "weight", 1.0f), 0.0f, 1.0f);
+    c->maxAngleDeg = JsonField::readInRange(j, "maxAngleDeg", 90.0f, 0.0f, 180.0f);
+    c->weight = JsonField::readInRange(j, "weight", 1.0f, 0.0f, 1.0f);
 }
 
 // --- SkeletonAnimator (3D_E-1425): its model by path, its clip by name ---
@@ -350,10 +363,6 @@ json writeAnimator(const SkeletonAnimator& c)
 
 void readAnimator(const json& j, Entity& e, ResourceManager& resources)
 {
-    const auto integer = [&j](const char* key, int fallback, int low, int high)
-    {
-        return std::clamp(JsonField::readOr(j, key, fallback), low, high);
-    };
     constexpr float kMaxSpeed = 100.0f;
     constexpr float kMaxSeconds = 86400.0f;
     constexpr int kMaxClipIndex = 65535;
@@ -362,7 +371,7 @@ void readAnimator(const json& j, Entity& e, ResourceManager& resources)
     std::string path = JsonField::readOr(j, "model", std::string());
     if (!PathSandbox::isSafeRelativeAsset(path))
     {
-        Logger::warning("scene: unsafe path rejected for model: " + path);
+        JsonField::warn("unsafe path rejected for model: " + path);
         path.clear();
     }
     if (const auto model = path.empty() ? nullptr : resources.loadModel(path))
@@ -376,16 +385,16 @@ void readAnimator(const json& j, Entity& e, ResourceManager& resources)
 
     AnimatorPlayback p;
     p.clip = JsonField::readOr(j, "clip", p.clip);
-    p.clipIndex = integer("clipIndex", p.clipIndex, -1, kMaxClipIndex);
-    p.time = readClamped(j, "time", p.time, 0.0f, kMaxSeconds);
-    p.speed = readClamped(j, "speed", p.speed, -kMaxSpeed, kMaxSpeed);
+    p.clipIndex = JsonField::readInRange(j, "clipIndex", p.clipIndex, -1, kMaxClipIndex);
+    p.time = JsonField::readInRange(j, "time", p.time, 0.0f, kMaxSeconds);
+    p.speed = JsonField::readInRange(j, "speed", p.speed, -kMaxSpeed, kMaxSpeed);
     p.looping = JsonField::readOr(j, "looping", p.looping);
     p.playing = JsonField::readOr(j, "playing", p.playing);
     p.paused = JsonField::readOr(j, "paused", p.paused);
-    p.rootMotionMode = static_cast<RootMotionMode>(
-        integer("rootMotion", static_cast<int>(p.rootMotionMode), 0,
-                static_cast<int>(RootMotionMode::APPLY_TO_TRANSFORM)));
-    p.rootMotionBone = integer("rootMotionBone", p.rootMotionBone, 0, Skeleton::MAX_JOINTS - 1);
+    p.rootMotionMode = readEnum(j, "rootMotion", p.rootMotionMode,
+                                static_cast<int>(RootMotionMode::APPLY_TO_TRANSFORM));
+    p.rootMotionBone = JsonField::readInRange(j, "rootMotionBone", p.rootMotionBone, 0,
+                                              Skeleton::MAX_JOINTS - 1);
     c->setPlayback(p);
     if (!p.clip.empty() && c->getActiveClipIndex() < 0)
     {
@@ -425,7 +434,7 @@ void readStateMachine(const json& j, Entity& e, ResourceManager&)
         AnimState st;
         st.name = JsonField::readOr(s, "name", std::string());
         st.clipIndex = JsonField::readOr(s, "clipIndex", -1);
-        st.playbackSpeed = std::clamp(JsonField::readOr(s, "playbackSpeed", 1.0f), 0.0f, 100.0f);
+        st.playbackSpeed = JsonField::readInRange(s, "playbackSpeed", 1.0f, 0.0f, 100.0f);
         st.loop = JsonField::readOr(s, "loop", true);
         c->states.push_back(st);
     }
@@ -440,11 +449,12 @@ void readStateMachine(const json& j, Entity& e, ResourceManager&)
         AnimTransition tr;
         tr.fromState = JsonField::readOr(t, "from", -1);
         tr.toState = JsonField::readOr(t, "to", -1);
-        tr.crossfadeDuration = std::clamp(JsonField::readOr(t, "crossfade", 0.2f), 0.0f, 60.0f);
-        tr.exitTime = std::clamp(JsonField::readOr(t, "exitTime", 0.0f), 0.0f, 1.0f);
+        tr.crossfadeDuration = JsonField::readInRange(t, "crossfade", 0.2f, 0.0f, 60.0f);
+        tr.exitTime = JsonField::readInRange(t, "exitTime", 0.0f, 0.0f, 1.0f);
         if (tr.fromState < -1 || tr.fromState >= count || tr.toState < 0 || tr.toState >= count)
         {
-            continue;  // points at a state that does not exist
+            JsonField::warn("a \"transitions\" entry names no state there is; it is left out");
+            continue;
         }
         c->transitions.push_back(tr);
     }
@@ -469,16 +479,16 @@ void readInteractable(const json& j, Entity& e, ResourceManager&)
 {
     auto* c = e.addComponent<InteractableComponent>();
     c->type = readEnum(j, "type", InteractionType::GRAB, 2);
-    c->maxGrabMass = std::clamp(JsonField::readOr(j, "maxGrabMass", c->maxGrabMass), 0.0f, 1.0e6f);
-    c->throwForce = std::clamp(JsonField::readOr(j, "throwForce", c->throwForce), 0.0f, 1.0e6f);
-    c->grabDistance = std::clamp(JsonField::readOr(j, "grabDistance", c->grabDistance), 0.0f,
-                                 InteractableComponent::MAX_REACH);
-    c->holdDistance = std::clamp(JsonField::readOr(j, "holdDistance", c->holdDistance), 0.1f,
-                                 InteractableComponent::MAX_HOLD_DISTANCE);
-    c->holdSpringFrequency = std::clamp(
-        JsonField::readOr(j, "holdSpringFrequency", c->holdSpringFrequency), 0.1f, 30.0f);
-    c->holdSpringDamping = std::clamp(
-        JsonField::readOr(j, "holdSpringDamping", c->holdSpringDamping), 0.0f, 10.0f);
+    c->maxGrabMass = JsonField::readInRange(j, "maxGrabMass", c->maxGrabMass, 0.0f, 1.0e6f);
+    c->throwForce = JsonField::readInRange(j, "throwForce", c->throwForce, 0.0f, 1.0e6f);
+    c->grabDistance = JsonField::readInRange(j, "grabDistance", c->grabDistance,
+                                             0.0f, InteractableComponent::MAX_REACH);
+    c->holdDistance = JsonField::readInRange(j, "holdDistance", c->holdDistance,
+                                             0.1f, InteractableComponent::MAX_HOLD_DISTANCE);
+    c->holdSpringFrequency = JsonField::readInRange(j, "holdSpringFrequency", c->holdSpringFrequency,
+                                                    0.1f, 30.0f);
+    c->holdSpringDamping = JsonField::readInRange(j, "holdSpringDamping", c->holdSpringDamping,
+                                                  0.0f, 10.0f);
     c->promptText = JsonField::readOr(j, "promptText", c->promptText);
 }
 
@@ -490,8 +500,8 @@ json writeFreezable(const FreezableComponent& c)
 void readFreezable(const json& j, Entity& e, ResourceManager&)
 {
     auto* c = e.addComponent<FreezableComponent>();
-    c->duration = std::clamp(JsonField::readOr(j, "duration", c->duration), 0.0f, 86400.0f);
-    c->timeScale = std::clamp(JsonField::readOr(j, "timeScale", c->timeScale), 0.0f, 1.0f);
+    c->duration = JsonField::readInRange(j, "duration", c->duration, 0.0f, 86400.0f);
+    c->timeScale = JsonField::readInRange(j, "timeScale", c->timeScale, 0.0f, 1.0f);
 }
 
 // --- Tween (a move of the entity itself, from when the scene plays) ---
@@ -510,12 +520,15 @@ json writeTween(const TweenManager& c)
 void readTween(const json& j, Entity& e, ResourceManager&)
 {
     TransformTweenSettings& s = e.addComponent<TweenManager>()->startTween;
-    s.property = readEnum(j, "property", s.property, static_cast<int>(TransformProperty::SCALE));
-    s.change = glm::clamp(JsonField::readVecOr(j, "change", s.change), glm::vec3(-1.0e6f), glm::vec3(1.0e6f));
-    s.duration = std::clamp(JsonField::readOr(j, "duration", s.duration), 0.0f, 86400.0f);
-    s.ease = easeTypeFromName(JsonField::readOr(j, "ease", std::string(easeTypeName(s.ease))))
-                 .value_or(s.ease);
-    s.playback = readEnum(j, "playback", s.playback, static_cast<int>(TweenPlayback::PING_PONG));
+    s.property = readEnum(j, "property", s.property,
+                          static_cast<int>(TransformProperty::SCALE));
+    s.change = JsonField::readVecInRange(j, "change", s.change, -1.0e6f, 1.0e6f);
+    s.duration = JsonField::readInRange(j, "duration", s.duration, 0.0f, 86400.0f);
+    const std::string ease = JsonField::readOr(j, "ease", std::string(easeTypeName(s.ease)));
+    s.ease = easeTypeFromName(ease).value_or(s.ease);
+    JsonField::checkName("ease", ease, easeTypeName(s.ease));
+    s.playback = readEnum(j, "playback", s.playback,
+                          static_cast<int>(TweenPlayback::PING_PONG));
 }
 
 template <typename T, typename W>

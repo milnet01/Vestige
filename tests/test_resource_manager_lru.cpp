@@ -16,7 +16,15 @@
 #include <gtest/gtest.h>
 #include "resource/resource_manager.h"
 #include "resource/lru_cache.h"
+#include "resource/model.h"
 #include "gl_test_fixture.h"
+#include "test_helpers.h"
+
+#include <stb_image_write.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 
 namespace Vestige::ResourceManagerLru::Test
 {
@@ -230,6 +238,114 @@ TEST_F(ResourceManagerPlaneMeshTest, MeshKeysFollowEveryChangeOfTheCache)
     rm.clearAll();
     EXPECT_EQ(rm.findMeshKey(cube), "") << "no longer in the cache";
     EXPECT_EQ(rm.findMeshKey(nullptr), "");
+}
+
+namespace
+{
+
+/// The same address, owning nothing, so that a cache may evict what it names.
+template <typename T>
+std::shared_ptr<T> addressOf(const std::shared_ptr<T>& held)
+{
+    return std::shared_ptr<T>(std::shared_ptr<void>(), held.get());
+}
+
+/// Writes a one-pixel PNG.
+bool writePixel(const std::filesystem::path& file)
+{
+    const std::uint8_t pixel[4] = {128, 128, 128, 255};
+    return stbi_write_png(file.string().c_str(), 1, 1, 4, pixel, 4) != 0;
+}
+
+/// Writes a glTF file with one triangle.
+void writeTriangleModel(const std::filesystem::path& file)
+{
+    std::ofstream{file} << R"({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 44, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIAAAA="}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                        {"buffer": 0, "byteOffset": 36, "byteLength": 6}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 3},
+                      {"bufferView": 1, "componentType": 5123, "type": "SCALAR", "count": 3}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+        "nodes": [{"mesh": 0}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0
+    })";
+}
+
+}  // namespace
+
+// Each test looks something up, changes the cache one way, and looks again.
+TEST_F(ResourceManagerPlaneMeshTest, TextureKeysFollowATextureLoadedLater)
+{
+    const Testing::ScopedTempDir dir("lru_texture");
+    ASSERT_TRUE(writePixel(dir.path() / "a.png"));
+    ASSERT_TRUE(writePixel(dir.path() / "b.png"));
+    ResourceManager rm;
+    const auto first = rm.loadTexture((dir.path() / "a.png").string());
+    EXPECT_NE(rm.findTexturePath(first).find("a.png"), std::string::npos);
+
+    const auto second = rm.loadTexture((dir.path() / "b.png").string());
+
+    EXPECT_NE(rm.findTexturePath(second).find("b.png"), std::string::npos);
+}
+
+TEST_F(ResourceManagerPlaneMeshTest, MeshKeysFollowAModelLoadedLater)
+{
+    const Testing::ScopedTempDir dir("lru_model");
+    writeTriangleModel(dir.path() / "tri.gltf");
+    ResourceManager rm;
+    EXPECT_EQ(rm.findMeshKey(rm.getCubeMesh()), "__builtin_cube");
+
+    const auto model = rm.loadModel((dir.path() / "tri.gltf").string());
+
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_primitives.size(), 1u);
+    EXPECT_NE(rm.findMeshKey(model->m_primitives[0].mesh).find("tri.gltf"), std::string::npos);
+}
+
+TEST_F(ResourceManagerPlaneMeshTest, TextureKeysFollowASmallerLimit)
+{
+    const Testing::ScopedTempDir dir("lru_texture_limit");
+    ASSERT_TRUE(writePixel(dir.path() / "a.png"));
+    ResourceManager rm;
+    const auto evicted = addressOf(rm.loadTexture((dir.path() / "a.png").string()));
+    ASSERT_NE(rm.findTexturePath(evicted), "");
+
+    rm.setTextureCacheLimit(0);
+
+    ASSERT_EQ(rm.getTextureCount(), 0u);
+    EXPECT_EQ(rm.findTexturePath(evicted), "");
+}
+
+TEST_F(ResourceManagerPlaneMeshTest, MeshKeysFollowASmallerMeshLimit)
+{
+    ResourceManager rm;
+    const auto evicted = addressOf(rm.getCubeMesh());
+    ASSERT_NE(rm.findMeshKey(evicted), "");
+
+    rm.setMeshCacheLimit(0);
+
+    ASSERT_EQ(rm.getMeshCount(), 0u);
+    EXPECT_EQ(rm.findMeshKey(evicted), "");
+}
+
+TEST_F(ResourceManagerPlaneMeshTest, MeshKeysFollowASmallerModelLimit)
+{
+    const Testing::ScopedTempDir dir("lru_model_limit");
+    writeTriangleModel(dir.path() / "tri.gltf");
+    ResourceManager rm;
+    auto model = rm.loadModel((dir.path() / "tri.gltf").string());
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_primitives.size(), 1u);
+    const auto part = model->m_primitives[0].mesh;
+    model.reset();
+    ASSERT_NE(rm.findMeshKey(part), "");
+
+    rm.setModelCacheLimit(0);
+
+    EXPECT_EQ(rm.findMeshKey(part), "");
 }
 
 }  // namespace Vestige::ResourceManagerLru::Test

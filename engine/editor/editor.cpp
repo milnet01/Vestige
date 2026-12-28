@@ -6,6 +6,7 @@
 #include "editor/editor.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/commands/entity_property_command.h"
+#include "editor/load_notice.h"
 #include "core/event_bus.h"
 #include "core/logger.h"
 #include "core/system_events.h"
@@ -940,10 +941,17 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                             if (ImGui::MenuItem(displayName.c_str(), nullptr,
                                                 false, canSpawnPrefab))
                             {
+                                int replacedValues = 0;
                                 Entity* e = m_prefabSystem.loadPrefab(
-                                    prefabFile, *scene, *m_resourceManager);
+                                    prefabFile, *scene, *m_resourceManager, &replacedValues);
                                 if (e)
                                 {
+                                    const std::string notice = loadNotice(
+                                        "Prefab '" + displayName + "'", replacedValues);
+                                    if (!notice.empty())
+                                    {
+                                        showNotification(notice, LOAD_NOTICE_SECONDS);
+                                    }
                                     EntityActions::setLocalPosition(e->transform, spawnPos);
                                     m_selection.select(e->getId());
                                     m_commandHistory.execute(
@@ -1146,6 +1154,10 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         ImGui::SetNextWindowSizeConstraints(ImVec2(280, 200), ImVec2(FLT_MAX, FLT_MAX));
         ImGui::Begin("Inspector");
         m_inspectorPanel.draw(scene, m_selection);
+        if (const std::string notice = m_inspectorPanel.takeNotice(); !notice.empty())
+        {
+            showNotification(notice, LOAD_NOTICE_SECONDS);
+        }
         ImGui::End();
 
         if (m_showConsole)
@@ -2020,10 +2032,10 @@ PerformancePanel& Editor::getPerformancePanel()
     return m_performancePanel;
 }
 
-void Editor::showNotification(const std::string& text)
+void Editor::showNotification(const std::string& text, float seconds)
 {
     m_notifyText = text;
-    m_notifyTimer = 2.0f;
+    m_notifyTimer = seconds;
 }
 
 std::string Editor::editorConfigDir()

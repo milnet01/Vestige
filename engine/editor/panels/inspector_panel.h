@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Vestige
@@ -59,6 +60,10 @@ public:
     /// @param scene Active scene (may be nullptr).
     /// @param selection Current editor selection.
     void draw(Scene* scene, Selection& selection);
+
+    /// @brief What the last draw() has to tell the user; empty when nothing.
+    ///        Reading it clears it.
+    std::string takeNotice() { return std::exchange(m_notice, {}); }
 
 private:
     void drawTransform(Entity& entity);
@@ -128,6 +133,7 @@ private:
     bool m_presetsStale = true;
     uint32_t m_presetsFor = 0;
     std::string m_presetsPath;
+    std::string m_notice;
     Material m_materialBefore;
 };
 

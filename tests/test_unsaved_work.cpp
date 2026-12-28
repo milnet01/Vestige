@@ -512,7 +512,7 @@ TEST(DamagedFile, PrefabWithAWrongTypeLoadsWithoutThatField_1089)
 {
     const ScopedConfig config;
     const fs::path file = config.root / "typo.json";
-    writeText(file, R"({"name":"Typo","root":{"name":"Top","visible":"no",
+    writeText(file, R"({"name":7,"root":{"name":"Top","visible":"no",
                         "children":[{"name":5},{"name":"Second"}]}})");
     Scene scene("Working");
     ResourceManager resources;
@@ -520,9 +520,11 @@ TEST(DamagedFile, PrefabWithAWrongTypeLoadsWithoutThatField_1089)
     Logger::clearEntries();
 
     Entity* loaded = nullptr;
-    EXPECT_NO_THROW(loaded = prefabs.loadPrefab(file.string(), scene, resources));
+    int replacedValues = 0;
+    EXPECT_NO_THROW(loaded = prefabs.loadPrefab(file.string(), scene, resources, &replacedValues));
 
     ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(replacedValues, 3) << "the prefab's own name, \"visible\" and a child's name";
     EXPECT_TRUE(loaded->isVisible());
     ASSERT_EQ(loaded->getChildren().size(), 2u);
     EXPECT_EQ(loaded->getChildren()[0]->getName(), "Entity");
@@ -634,24 +636,35 @@ TEST(DamagedName, RecentFilesKeepTheOtherScenes_1535)
 }
 #endif
 
-TEST(DamagedFile, PresetWithAWrongTypeLeavesTheMaterialAlone_1457)
+TEST(DamagedFile, PresetWithAWrongTypeLoadsWithoutThatField_1089)
 {
     const ScopedConfig config;
     writeText(config.root / "materials" / "bad.json",
               R"({"type":"PBR","albedo":[0.9,0.9,0.9],"metallic":"x"})");
+    ResourceManager resources;
+    Material material;
+    material.setMetallic(0.7f);
+
+    int replacedValues = 0;
+    EXPECT_TRUE(MaterialLibrary::loadMaterial("bad", material, resources, config.root.string(),
+                                              &replacedValues));
+
+    EXPECT_EQ(replacedValues, 1);
+    EXPECT_EQ(material.getAlbedo(), glm::vec3(0.9f));
+    EXPECT_FLOAT_EQ(material.getMetallic(), 0.0f);
+}
+
+TEST(DamagedFile, PresetThatHoldsNoMaterialLeavesTheMaterialAlone_1457)
+{
+    const ScopedConfig config;
     writeText(config.root / "materials" / "list.json", "[]");
     ResourceManager resources;
     Material material;
     material.setAlbedo(glm::vec3(0.1f, 0.2f, 0.3f));
 
-    for (const char* name : {"bad", "list"})
-    {
-        bool loaded = true;
-        EXPECT_NO_THROW(loaded = MaterialLibrary::loadMaterial(
-                            name, material, resources, config.root.string()));
-        EXPECT_FALSE(loaded) << name;
-        EXPECT_EQ(material.getAlbedo(), glm::vec3(0.1f, 0.2f, 0.3f)) << name;
-    }
+    EXPECT_FALSE(MaterialLibrary::loadMaterial("list", material, resources, config.root.string()));
+
+    EXPECT_EQ(material.getAlbedo(), glm::vec3(0.1f, 0.2f, 0.3f));
 }
 
 TEST(DamagedFile, UnreadableMaterialsFolderListsNoPresets_1141)

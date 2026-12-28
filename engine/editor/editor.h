@@ -556,8 +556,8 @@ private:
     float m_notifyTimer = 0.0f;
 
 public:
-    /// @brief Shows a brief notification overlay that fades after ~2 seconds.
-    void showNotification(const std::string& text);
+    /// @brief Shows a brief notification overlay that fades after @a seconds.
+    void showNotification(const std::string& text, float seconds = 2.0f);
 
     /// @brief Returns true if all light gizmos should be drawn (not just selected).
     bool isShowAllLightGizmos() const { return m_showAllLightGizmos; }

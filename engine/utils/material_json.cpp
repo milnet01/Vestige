@@ -65,18 +65,22 @@ const char* const FILTER_NAMES[] = {
 static_assert(std::size(FILTER_NAMES) == static_cast<size_t>(TextureFilterMode::ANISOTROPIC_16X) + 1,
               "FILTER_NAMES must list every TextureFilterMode");
 
-/// The filter name @a filters gives the slot @a key; empty when it gives none.
-std::string savedFilter(const json& filters, const char* key)
+/// Sets one number of @a mat from the file. The setter keeps it within its own
+/// limits, so a number that comes back different was outside them.
+void applyNumber(const json& j, const char* key, float fallback, Material& mat,
+                 void (Material::*set)(float), float (Material::*get)() const)
 {
-    if (!filters.is_object() || !filters.contains(key) || !filters[key].is_string())
+    const float value = JsonField::readOr(j, key, fallback);
+    (mat.*set)(value);
+    if ((mat.*get)() != value)
     {
-        return {};
+        JsonField::warnLimited(key);
     }
-    return filters[key].get<std::string>();
 }
 
 /// Gives @a texture the filter called @a name. Textures are shared, so an empty
-/// name (a file saved before filters were kept) or an unknown one leaves it be.
+/// name (a file saved before filters were kept) or, with a warning, an unknown
+/// one leaves it be.
 void applyFilter(const std::string& name, Texture& texture)
 {
     for (size_t i = 0; i < std::size(FILTER_NAMES); ++i)
@@ -84,7 +88,13 @@ void applyFilter(const std::string& name, Texture& texture)
         if (name == FILTER_NAMES[i])
         {
             texture.setFilterMode(static_cast<TextureFilterMode>(i));
+            return;
         }
+    }
+    if (!name.empty())
+    {
+        JsonField::checkName("textureFilters", name,
+                             FILTER_NAMES[static_cast<size_t>(texture.getFilterMode())]);
     }
 }
 
@@ -94,7 +104,7 @@ bool pathAllowed(const std::string& path, const char* key, TexturePaths paths)
     {
         return true;
     }
-    Logger::warning(std::string("scene: unsafe path rejected for ") + key + ": " + path);
+    JsonField::warn(std::string("unsafe path rejected for ") + key + ": " + path);
     return false;
 }
 
@@ -171,31 +181,48 @@ json toJson(const Material& mat, const ResourceManager& resources)
 
 void apply(const json& j, Material& mat, ResourceManager& resources, TexturePaths paths)
 {
-    if (JsonField::readOr(j, "type", std::string("PBR")) == "BLINN_PHONG")
+    const std::string type = JsonField::readOr(j, "type", std::string("PBR"));
+    if (type == "BLINN_PHONG")
     {
         mat.setType(MaterialType::BLINN_PHONG);
         mat.setDiffuseColor(JsonField::readVecOr(j, "diffuseColor", glm::vec3(0.8f)));
         mat.setSpecularColor(JsonField::readVecOr(j, "specularColor", glm::vec3(1.0f)));
-        mat.setShininess(JsonField::readOr(j, "shininess", 32.0f));
+        applyNumber(j, "shininess", 32.0f, mat, &Material::setShininess, &Material::getShininess);
     }
     else
     {
+        JsonField::checkName("type", type, "PBR");
         mat.setType(MaterialType::PBR);
         mat.setAlbedo(JsonField::readVecOr(j, "albedo", glm::vec3(0.8f)));
-        mat.setMetallic(JsonField::readOr(j, "metallic", 0.0f));
-        mat.setRoughness(JsonField::readOr(j, "roughness", 0.5f));
-        mat.setAo(JsonField::readOr(j, "ao", 1.0f));
+        applyNumber(j, "metallic", 0.0f, mat, &Material::setMetallic, &Material::getMetallic);
+        applyNumber(j, "roughness", 0.5f, mat, &Material::setRoughness, &Material::getRoughness);
+        applyNumber(j, "ao", 1.0f, mat, &Material::setAo, &Material::getAo);
         mat.setEmissive(JsonField::readVecOr(j, "emissive", glm::vec3(0.0f)));
-        mat.setEmissiveStrength(JsonField::readOr(j, "emissiveStrength", 1.0f));
-        mat.setClearcoat(JsonField::readOr(j, "clearcoat", 0.0f));
-        mat.setClearcoatRoughness(JsonField::readOr(j, "clearcoatRoughness", 0.04f));
-        mat.setUvScale(JsonField::readOr(j, "uvScale", 1.0f));
-        mat.setSubsurfaceStrength(JsonField::readOr(j, "subsurfaceStrength", 0.0f));
+        applyNumber(j, "emissiveStrength", 1.0f, mat,
+                    &Material::setEmissiveStrength, &Material::getEmissiveStrength);
+        applyNumber(j, "clearcoat", 0.0f, mat, &Material::setClearcoat, &Material::getClearcoat);
+        applyNumber(j, "clearcoatRoughness", 0.04f, mat,
+                    &Material::setClearcoatRoughness, &Material::getClearcoatRoughness);
+        applyNumber(j, "uvScale", 1.0f, mat, &Material::setUvScale, &Material::getUvScale);
+        applyNumber(j, "subsurfaceStrength", 0.0f, mat,
+                    &Material::setSubsurfaceStrength, &Material::getSubsurfaceStrength);
         mat.setSubsurfaceColor(JsonField::readVecOr(j, "subsurfaceColor", glm::vec3(1.0f)));
-        mat.setSubsurfaceThickness(JsonField::readOr(j, "subsurfaceThickness", 0.5f));
+        applyNumber(j, "subsurfaceThickness", 0.5f, mat,
+                    &Material::setSubsurfaceThickness, &Material::getSubsurfaceThickness);
     }
 
-    const json filters = j.value("textureFilters", json::object());
+    json filters = json::object();
+    if (const auto saved = j.find("textureFilters"); saved != j.end())
+    {
+        if (saved->is_object())
+        {
+            filters = *saved;
+        }
+        else
+        {
+            JsonField::warnUnusable("textureFilters");
+        }
+    }
 
     // Loads read every slot, PBR-only ones included.
     for (const auto& slot : TEXTURE_SLOTS)
@@ -215,7 +242,7 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
         if (auto tex = resources.getTextureByKey(path, slot.linear))
         {
             (mat.*slot.set)(tex);
-            const std::string filter = savedFilter(filters, slot.key);
+            const std::string filter = JsonField::readOr(filters, slot.key, std::string());
             if (resources.isDefaultTexture(tex))
             {
                 mat.missingTextures[slot.key] = {path, filter};
@@ -227,18 +254,23 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
         }
     }
 
-    mat.setHeightScale(JsonField::readOr(j, "heightScale", 0.05f));
+    applyNumber(j, "heightScale", 0.05f, mat, &Material::setHeightScale, &Material::getHeightScale);
     mat.setPomEnabled(JsonField::readOr(j, "pomEnabled", false));
     mat.setStochasticTiling(JsonField::readOr(j, "stochasticTiling", false));
 
     const std::string alphaStr = JsonField::readOr(j, "alphaMode", std::string("OPAQUE"));
     if (alphaStr == "MASK")       mat.setAlphaMode(AlphaMode::MASK);
     else if (alphaStr == "BLEND") mat.setAlphaMode(AlphaMode::BLEND);
-    else                          mat.setAlphaMode(AlphaMode::OPAQUE);
+    else
+    {
+        JsonField::checkName("alphaMode", alphaStr, "OPAQUE");
+        mat.setAlphaMode(AlphaMode::OPAQUE);
+    }
 
-    mat.setAlphaCutoff(JsonField::readOr(j, "alphaCutoff", 0.5f));
+    applyNumber(j, "alphaCutoff", 0.5f, mat, &Material::setAlphaCutoff, &Material::getAlphaCutoff);
     mat.setDoubleSided(JsonField::readOr(j, "doubleSided", false));
-    mat.setBaseColorAlpha(JsonField::readOr(j, "baseColorAlpha", 1.0f));
+    applyNumber(j, "baseColorAlpha", 1.0f, mat,
+                &Material::setBaseColorAlpha, &Material::getBaseColorAlpha);
 }
 
 } // namespace MaterialJson

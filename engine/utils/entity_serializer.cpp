@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <mutex>
 #include <string_view>
 
@@ -68,8 +69,7 @@ static std::string sanitizeAssetPath(const std::string& raw, const char* fieldNa
 {
     if (!PathSandbox::isSafeRelativeAsset(raw))
     {
-        Logger::warning(std::string("scene: unsafe path rejected for ")
-            + fieldName + ": " + raw);
+        JsonField::warn(std::string("unsafe path rejected for ") + fieldName + ": " + raw);
         return {};
     }
     return raw;
@@ -223,9 +223,7 @@ static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManag
         }
         else
         {
-            Logger::warning("Entity '" + entity.getName()
-                            + "': saved mesh recipe is invalid or out of range; "
-                              "loading it without a mesh");
+            JsonField::warn("\"procedural\" is invalid or out of range; there is no mesh");
         }
     }
 
@@ -247,10 +245,8 @@ static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManag
         auto* mr = entity.addComponent<MeshRenderer>(mesh, material);
         mr->setMissingMesh(missing);
         mr->setCastsShadow(JsonField::readOr(j, "castsShadow", true));
-        const int surface = JsonField::readOr(j, "surfaceMaterial", 0);
-        mr->setSurfaceMaterial(surface >= 0 && surface < kSurfaceMaterialCount
-                                   ? static_cast<SurfaceMaterial>(surface)
-                                   : SurfaceMaterial::Default);
+        mr->setSurfaceMaterial(JsonField::readEnumOr(
+            j, "surfaceMaterial", SurfaceMaterial::Default, kSurfaceMaterialCount - 1));
     }
 }
 
@@ -441,10 +437,10 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
 {
     auto& cfg = comp.getConfig();
 
-    cfg.emissionRate = std::clamp(JsonField::readOr(j, "emissionRate", cfg.emissionRate),
-                                  0.0f, ParticleEmitterConfig::MAX_EMISSION_RATE);
-    cfg.maxParticles = std::clamp(JsonField::readOr(j, "maxParticles", cfg.maxParticles),
-                                  1, ParticleEmitterConfig::MAX_PARTICLES);
+    cfg.emissionRate = JsonField::readInRange(j, "emissionRate", cfg.emissionRate,
+                                              0.0f, ParticleEmitterConfig::MAX_EMISSION_RATE);
+    cfg.maxParticles = JsonField::readInRange(j, "maxParticles", cfg.maxParticles,
+                                              1, ParticleEmitterConfig::MAX_PARTICLES);
     cfg.looping = JsonField::readOr(j, "looping", cfg.looping);
     cfg.duration = JsonField::readOr(j, "duration", cfg.duration);
 
@@ -455,18 +451,41 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
     cfg.startSizeMin = JsonField::readOr(j, "startSizeMin", cfg.startSizeMin);
     cfg.startSizeMax = JsonField::readOr(j, "startSizeMax", cfg.startSizeMax);
     // The spawn code draws between each pair, which needs min <= max.
-    if (cfg.startLifetimeMin > cfg.startLifetimeMax) std::swap(cfg.startLifetimeMin, cfg.startLifetimeMax);
-    if (cfg.startSpeedMin > cfg.startSpeedMax) std::swap(cfg.startSpeedMin, cfg.startSpeedMax);
-    if (cfg.startSizeMin > cfg.startSizeMax) std::swap(cfg.startSizeMin, cfg.startSizeMax);
+    const auto putInOrder = [](const char* lowKey, float& low, float& high)
+    {
+        if (low > high)
+        {
+            JsonField::warn(std::string("\"") + lowKey + "\" is above its maximum; the two are swapped");
+            std::swap(low, high);
+        }
+    };
+    putInOrder("startLifetimeMin", cfg.startLifetimeMin, cfg.startLifetimeMax);
+    putInOrder("startSpeedMin", cfg.startSpeedMin, cfg.startSpeedMax);
+    putInOrder("startSizeMin", cfg.startSizeMin, cfg.startSizeMax);
     cfg.startColor = JsonField::readVecOr(j, "startColor", cfg.startColor);
 
     cfg.gravity = JsonField::readVecOr(j, "gravity", cfg.gravity);
 
-    cfg.shape = stringToShape(JsonField::readOr(j, "shape", shapeToString(cfg.shape)));
+    const std::string shape = JsonField::readOr(j, "shape", shapeToString(cfg.shape));
+    cfg.shape = stringToShape(shape);
+    JsonField::checkName("shape", shape, shapeToString(cfg.shape));
     cfg.shapeRadius = JsonField::readOr(j, "shapeRadius", cfg.shapeRadius);
     cfg.shapeConeAngle = JsonField::readOr(j, "shapeConeAngle", cfg.shapeConeAngle);
     cfg.shapeBoxSize = JsonField::readVecOr(j, "shapeBoxSize", cfg.shapeBoxSize);
+    const ParticleEmitterConfig fromFile = cfg;
     cfg.clampShape();
+    if (cfg.shapeRadius != fromFile.shapeRadius)
+    {
+        JsonField::warnLimited("shapeRadius");
+    }
+    if (cfg.shapeConeAngle != fromFile.shapeConeAngle)
+    {
+        JsonField::warnLimited("shapeConeAngle");
+    }
+    if (cfg.shapeBoxSize != fromFile.shapeBoxSize)
+    {
+        JsonField::warnLimited("shapeBoxSize");
+    }
 
     // Over-lifetime
     cfg.useColorOverLifetime = JsonField::readOr(j, "useColorOverLifetime", false);
@@ -482,14 +501,16 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
     cfg.blendMode = (blend == "alphaBlend")
                         ? ParticleEmitterConfig::BlendMode::ALPHA_BLEND
                         : ParticleEmitterConfig::BlendMode::ADDITIVE;
+    JsonField::checkName("blendMode", blend, blend == "alphaBlend" ? "alphaBlend" : "additive");
 
     cfg.texturePath = sanitizeAssetPath(JsonField::readOr(j, "texturePath", std::string("")), "texturePath");
 
     // Light coupling
     cfg.emitsLight = JsonField::readOr(j, "emitsLight", false);
     cfg.lightColor = JsonField::readVecOr(j, "lightColor", cfg.lightColor);
-    cfg.lightRange = std::max(JsonField::readOr(j, "lightRange", cfg.lightRange),
-                              ParticleEmitterConfig::MIN_LIGHT_RANGE);
+    cfg.lightRange = JsonField::readInRange(j, "lightRange", cfg.lightRange,
+                                            ParticleEmitterConfig::MIN_LIGHT_RANGE,
+                                            std::numeric_limits<float>::max());
     cfg.lightIntensity = JsonField::readOr(j, "lightIntensity", cfg.lightIntensity);
     cfg.flickerSpeed = JsonField::readOr(j, "flickerSpeed", cfg.flickerSpeed);
 }
@@ -579,13 +600,19 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
 
     cfg.width = JsonField::readOr(j, "width", cfg.width);
     cfg.depth = JsonField::readOr(j, "depth", cfg.depth);
-    cfg.gridResolution = WaterSurfaceConfig::clampGridResolution(
-        JsonField::readOr(j, "gridResolution", cfg.gridResolution));
-    cfg.numWaves = std::clamp(JsonField::readOr(j, "numWaves", cfg.numWaves),
-                              0, WaterSurfaceConfig::MAX_WAVES);
+    cfg.gridResolution = JsonField::readInRange(j, "gridResolution", cfg.gridResolution,
+                                                WaterSurfaceConfig::MIN_GRID_RESOLUTION,
+                                                WaterSurfaceConfig::MAX_GRID_RESOLUTION);
+    cfg.numWaves = JsonField::readInRange(j, "numWaves", cfg.numWaves,
+                                          0, WaterSurfaceConfig::MAX_WAVES);
 
     const json& waves = JsonField::arrayAt(j, "waves");
-    const int waveCount = std::min(static_cast<int>(waves.size()), WaterSurfaceConfig::MAX_WAVES);
+    if (waves.size() > static_cast<size_t>(WaterSurfaceConfig::MAX_WAVES))
+    {
+        JsonField::warn("\"waves\" is cut short: too many entries");
+    }
+    const int waveCount = static_cast<int>(
+        std::min(waves.size(), static_cast<size_t>(WaterSurfaceConfig::MAX_WAVES)));
     for (int i = 0; i < waveCount; ++i)
     {
         const auto& w = waves[static_cast<size_t>(i)];
@@ -595,8 +622,9 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
             continue;
         }
         cfg.waves[i].amplitude = JsonField::readOr(w, "amplitude", cfg.waves[i].amplitude);
-        cfg.waves[i].wavelength = WaterSurfaceConfig::clampWavelength(
-            JsonField::readOr(w, "wavelength", cfg.waves[i].wavelength));
+        cfg.waves[i].wavelength = JsonField::readInRange(w, "wavelength", cfg.waves[i].wavelength,
+                                                         WaterSurfaceConfig::MIN_WAVELENGTH,
+                                                         std::numeric_limits<float>::max());
         cfg.waves[i].speed = JsonField::readOr(w, "speed", cfg.waves[i].speed);
         cfg.waves[i].direction = JsonField::readOr(w, "direction", cfg.waves[i].direction);
     }
@@ -610,8 +638,10 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
     cfg.flowSpeed = JsonField::readOr(j, "flowSpeed", cfg.flowSpeed);
     cfg.specularPower = JsonField::readOr(j, "specularPower", cfg.specularPower);
     // A scene saved before these two were kept has neither, and keeps the defaults.
-    cfg.reflectionMode = waterReflectionFromString(JsonField::readOr(j, "reflectionMode", std::string()),
-                                                   cfg.reflectionMode);
+    const std::string reflection = JsonField::readOr(
+        j, "reflectionMode", std::string(waterReflectionToString(cfg.reflectionMode)));
+    cfg.reflectionMode = waterReflectionFromString(reflection, cfg.reflectionMode);
+    JsonField::checkName("reflectionMode", reflection, waterReflectionToString(cfg.reflectionMode));
     cfg.reflectionResolutionScale = JsonField::readOr(j, "reflectionResolutionScale",
                                              cfg.reflectionResolutionScale);
     cfg.refractionEnabled = JsonField::readOr(j, "refractionEnabled", cfg.refractionEnabled);
@@ -636,7 +666,7 @@ static void deserializeWaterSurface(const json& j, Entity& entity, ResourceManag
 // Each enum is saved as the audio module's own label for it.
 
 /// @brief The enum value whose label is the string @p key holds; @p fallback
-///        when the field is absent or names no value.
+///        when the field is absent or, with a warning, names no value.
 /// @param labelOf The audio module's label function: "Unknown" past the last value.
 template <typename E>
 static E readAudioLabel(const json& j, const char* key, const char* (*labelOf)(E), E fallback)
@@ -649,6 +679,7 @@ static E readAudioLabel(const json& j, const char* key, const char* (*labelOf)(E
             return static_cast<E>(i);
         }
     }
+    JsonField::checkName(key, wanted, labelOf(fallback));
     return fallback;
 }
 
@@ -665,8 +696,7 @@ static AttenuationModel readAttenuationModel(const json& j, AttenuationModel fal
     AttenuationModel model = fallback;
     if (!attenuationModelFromLabel(label, model))
     {
-        Logger::warning("scene: unknown AudioSource attenuationModel '" + label
-                        + "'; using " + attenuationModelLabel(fallback));
+        JsonField::checkName("attenuationModel", label, attenuationModelLabel(fallback));
     }
     return model;
 }
@@ -729,7 +759,7 @@ static void deserializeReverbZone(const json& j, Entity& entity, ResourceManager
     auto* comp = entity.addComponent<ReverbZoneComponent>();
     comp->coreRadius  = JsonField::readOr(j, "coreRadius", 5.0f);
     comp->falloffBand = JsonField::readOr(j, "falloffBand", 2.0f);
-    comp->preset      = reverbPresetFromLabel(JsonField::readOr(j, "preset", std::string("Generic")));
+    comp->preset      = readAudioLabel(j, "preset", reverbPresetLabel, ReverbPreset::Generic);
     comp->irPath      = sanitizeAssetPath(JsonField::readOr(j, "irPath", std::string("")), "irPath");
     comp->wetGain     = JsonField::readOr(j, "wetGain", 0.30f);
 }
@@ -1154,8 +1184,7 @@ static Entity* deserializeEntityRecursive(
             }
             else
             {
-                Logger::warning("EntitySerializer: entity '" + name
-                    + "' has an unusable transform matrix (16 finite numbers needed); ignored");
+                JsonField::warn("\"matrix\" is not 16 finite numbers; it is left out");
             }
         }
     }
@@ -1187,9 +1216,8 @@ static Entity* deserializeEntityRecursive(
             }
             else
             {
-                Logger::warning(std::string(
-                    "EntitySerializer: no serialiser registered for component type '")
-                    + it.key() + "' — skipped");
+                JsonField::warn("this build has no component type '" + it.key()
+                                + "'; it is left out");
             }
         }
     }
@@ -1203,7 +1231,10 @@ static Entity* deserializeEntityRecursive(
     // Children (recursive)
     for (const auto& childJson : JsonField::arrayAt(j, "children"))
     {
-        deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1, references);
+        if (!deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1, references))
+        {
+            JsonField::warn("a \"children\" entry could not be read; it is left out");
+        }
     }
 
     return entity;

@@ -8,6 +8,7 @@
 #include "editor/panels/add_component.h"
 #include "editor/panels/water_presets.h"
 #include "editor/light_color.h"
+#include "editor/load_notice.h"
 #include "editor/command_history.h"
 #include "editor/dialog_layout.h"
 #include "editor/commands/transform_command.h"
@@ -1271,8 +1272,13 @@ void InspectorPanel::drawMaterial(Material& material)
             if (fittedButton("Load", 70.0f) && selectedPreset >= 0
                 && selectedPreset < static_cast<int>(presets.size()))
             {
-                MaterialLibrary::loadMaterial(presets[static_cast<size_t>(selectedPreset)], material,
-                                              *m_resourceManager, assetPath);
+                const std::string& preset = presets[static_cast<size_t>(selectedPreset)];
+                int replacedValues = 0;
+                m_notice = MaterialLibrary::loadMaterial(preset, material, *m_resourceManager,
+                                                         assetPath, &replacedValues)
+                               ? loadNotice("Material preset '" + preset + "'", replacedValues)
+                               : "Could not load material preset '" + preset
+                                     + "'.\nThe Console says why.";
             }
         }
         ImGui::Spacing();

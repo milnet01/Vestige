@@ -41,12 +41,15 @@ public:
     static std::string sanitizeFileName(const std::string& name);
 
     /// @brief Loads a prefab from a JSON file and instantiates it into the scene.
+    ///        A field that cannot be used takes its default, as in a scene.
     /// @param filePath Full path to the prefab .json file.
     /// @param scene Target scene to create entities in.
     /// @param resources ResourceManager for loading meshes/textures/materials.
+    /// @param replacedValues When given, receives how many values could not be
+    ///        used and were replaced or left out; the Console names each.
     /// @return Pointer to the root entity created, or nullptr on failure.
     Entity* loadPrefab(const std::string& filePath, Scene& scene,
-                       ResourceManager& resources);
+                       ResourceManager& resources, int* replacedValues = nullptr);
 
     /// @brief Lists all prefab .json files in the prefabs directory.
     /// @param assetsPath Path to the assets/ directory.

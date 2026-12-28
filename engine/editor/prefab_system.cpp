@@ -7,6 +7,7 @@
 #include "utils/atomic_write.h"
 #include "utils/entity_serializer.h"
 #include "utils/json_dump.h"
+#include "utils/json_field.h"
 #include "utils/json_size_cap.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
@@ -157,7 +158,7 @@ bool PrefabSystem::savePrefab(const Entity& entity, const std::string& name,
 }
 
 Entity* PrefabSystem::loadPrefab(const std::string& filePath, Scene& scene,
-                                 ResourceManager& resources)
+                                 ResourceManager& resources, int* replacedValues)
 {
     auto parsed = JsonSizeCap::loadJsonWithSizeCap(
         filePath, "Prefab load", JsonSizeCap::DEFAULT_MAX_BYTES, /*strict=*/true);
@@ -173,18 +174,24 @@ Entity* PrefabSystem::loadPrefab(const std::string& filePath, Scene& scene,
         return nullptr;
     }
 
-    // A field of the wrong type throws part way through; what it had built
-    // is taken out again, so the scene stays as it was (3D_E-1457).
+    // A field that cannot be used takes its default. Should a component still
+    // throw part way through, what was built is taken out again, so the scene
+    // stays as it was (3D_E-1457).
+    const JsonField::Scope scope("prefab '" + Logger::fileNameForLog(filePath) + "'");
     Entity* root = scene.getRoot();
     const size_t childrenBefore = root->getChildren().size();
     try
     {
-        std::string prefabName = prefab.value("name", std::string("Prefab"));
+        const std::string prefabName = JsonField::readOr(prefab, "name", std::string("Prefab"));
 
         Entity* entity = EntitySerializer::deserializeEntity(prefab["root"], scene, resources);
         if (entity)
         {
             Logger::info("Loaded prefab '" + prefabName + "' from " + filePath);
+        }
+        if (replacedValues)
+        {
+            *replacedValues = scope.warnings();
         }
 
         return entity;

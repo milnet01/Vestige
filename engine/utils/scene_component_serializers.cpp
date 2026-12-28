@@ -55,56 +55,53 @@ json vecJson(const Vec& v)
     return out;
 }
 
-/// @brief Reads finite numbers, each kept in [-kMaxExtent, kMaxExtent]. False,
-///        with @a out unchanged, when @a v is anything else.
+/// @brief Reads the finite numbers @a v, found at @a key, each kept from @a low to
+///        kMaxExtent. Warns when it changes one, and when @a v is anything else,
+///        which leaves @a out unchanged.
 template <typename Vec>
-bool readNumbers(const json& v, Vec& out)
+void readNumbers(const json& v, const char* key, Vec& out, float low = -kMaxExtent)
 {
     if (!v.is_array() || v.size() != static_cast<size_t>(Vec::length()))
     {
-        return false;
+        JsonField::warnUnusable(key);
+        return;
     }
     Vec numbers;
+    bool limited = false;
     for (int i = 0; i < Vec::length(); ++i)
     {
         float number = 0.0f;
         if (!JsonNumber::toFloat(v[static_cast<size_t>(i)], number))
         {
-            return false;
+            JsonField::warnUnusable(key);
+            return;
         }
-        numbers[i] = std::clamp(number, -kMaxExtent, kMaxExtent);
+        limited = limited || number < low || number > kMaxExtent;
+        numbers[i] = std::clamp(number, low, kMaxExtent);
+    }
+    if (limited)
+    {
+        JsonField::warnLimited(key);
     }
     out = numbers;
-    return true;
 }
 
 template <typename Vec>
-Vec readVec(const json& j, const char* key, const Vec& fallback)
+Vec readVec(const json& j, const char* key, const Vec& fallback, float low = -kMaxExtent)
 {
-    const auto it = j.find(key);
-    if (it == j.end())
-    {
-        return fallback;
-    }
     Vec out = fallback;
-    if (!readNumbers(*it, out))
+    if (const auto it = j.find(key); it != j.end())
     {
-        JsonField::warnUnusable(key);
+        readNumbers(*it, key, out, low);
     }
     return out;
-}
-
-float readClamped(const json& j, const char* key, float fallback, float low, float high)
-{
-    return std::clamp(JsonField::readOr(j, key, fallback), low, high);
 }
 
 /// @brief An enum stored as its number; @a fallback when it names no value.
 template <typename E>
 E readEnum(const json& j, const char* key, E fallback, E last)
 {
-    const int value = JsonField::readOr(j, key, static_cast<int>(fallback));
-    return (value >= 0 && value <= static_cast<int>(last)) ? static_cast<E>(value) : fallback;
+    return JsonField::readEnumOr(j, key, fallback, static_cast<int>(last));
 }
 
 // --- Sprite atlas ---
@@ -166,10 +163,11 @@ json writeCamera(const CameraComponent& c)
 void readCamera(const json& j, Entity& e)
 {
     auto* c = e.addComponent<CameraComponent>();
-    c->fov = readClamped(j, "fov", c->fov, 1.0f, 179.0f);
-    c->nearPlane = readClamped(j, "nearPlane", c->nearPlane, kMinSize, kMaxExtent);
-    c->farPlane = readClamped(j, "farPlane", c->farPlane, c->nearPlane + kMinSize, 2.0f * kMaxExtent);
-    c->orthoSize = readClamped(j, "orthoSize", c->orthoSize, kMinSize, kMaxExtent);
+    c->fov = JsonField::readInRange(j, "fov", c->fov, 1.0f, 179.0f);
+    c->nearPlane = JsonField::readInRange(j, "nearPlane", c->nearPlane, kMinSize, kMaxExtent);
+    c->farPlane = JsonField::readInRange(j, "farPlane", c->farPlane,
+                                         c->nearPlane + kMinSize, 2.0f * kMaxExtent);
+    c->orthoSize = JsonField::readInRange(j, "orthoSize", c->orthoSize, kMinSize, kMaxExtent);
     c->projectionType = readEnum(j, "projection", c->projectionType, ProjectionType::ORTHOGRAPHIC);
 }
 
@@ -187,9 +185,12 @@ json writePressurePlate(const PressurePlateComponent& c)
 void readPressurePlate(const json& j, Entity& e)
 {
     auto* c = e.addComponent<PressurePlateComponent>();
-    c->detectionRadius = readClamped(j, "detectionRadius", c->detectionRadius, kMinSize, kMaxExtent);
-    c->detectionHeight = readClamped(j, "detectionHeight", c->detectionHeight, -kMaxExtent, kMaxExtent);
-    c->queryInterval = readClamped(j, "queryInterval", c->queryInterval, 0.0f, kMaxSeconds);
+    c->detectionRadius = JsonField::readInRange(j, "detectionRadius", c->detectionRadius,
+                                                kMinSize, kMaxExtent);
+    c->detectionHeight = JsonField::readInRange(j, "detectionHeight", c->detectionHeight,
+                                                -kMaxExtent, kMaxExtent);
+    c->queryInterval = JsonField::readInRange(j, "queryInterval", c->queryInterval,
+                                              0.0f, kMaxSeconds);
     c->inverted = JsonField::readOr(j, "inverted", c->inverted);
 }
 
@@ -230,6 +231,7 @@ std::shared_ptr<SpriteAnimation> readSpriteAnimation(const json& j)
     {
         if (!entry.is_object())
         {
+            JsonField::warn("a \"clips\" entry is no object; it is left out");
             continue;
         }
         SpriteAnimationClip clip;
@@ -243,8 +245,12 @@ std::shared_ptr<SpriteAnimation> readSpriteAnimation(const json& j)
             if (frameJson.is_object())
             {
                 frame.name = JsonField::readOr(frameJson, "name", std::string());
-                frame.durationMs = readClamped(frameJson, "ms", frame.durationMs,
-                                               1.0f, kMaxSeconds * 1000.0f);
+                frame.durationMs = JsonField::readInRange(frameJson, "ms", frame.durationMs,
+                                                          1.0f, kMaxSeconds * 1000.0f);
+            }
+            else
+            {
+                JsonField::warn("a \"frames\" entry is no object; it is an empty frame");
             }
             clip.frames.push_back(std::move(frame));
         }
@@ -258,6 +264,10 @@ std::shared_ptr<SpriteAnimation> readSpriteAnimation(const json& j)
         {
             animation->stop();
         }
+    }
+    else if (!current.empty())
+    {
+        JsonField::warn("\"current\" names no clip there is: '" + current + "'");
     }
     return animation;
 }
@@ -293,7 +303,8 @@ void readSprite(const json& j, Entity& e, ResourceManager& resources)
     c->pivot = readVec(j, "pivot", c->pivot);
     c->flipX = JsonField::readOr(j, "flipX", c->flipX);
     c->flipY = JsonField::readOr(j, "flipY", c->flipY);
-    c->pixelsPerUnit = readClamped(j, "pixelsPerUnit", c->pixelsPerUnit, kMinSize, kMaxExtent);
+    c->pixelsPerUnit = JsonField::readInRange(j, "pixelsPerUnit", c->pixelsPerUnit,
+                                              kMinSize, kMaxExtent);
     c->sortingLayer = JsonField::readOr(j, "sortingLayer", c->sortingLayer);
     c->orderInLayer = JsonField::readOr(j, "orderInLayer", c->orderInLayer);
     c->sortByY = JsonField::readOr(j, "sortByY", c->sortByY);
@@ -355,7 +366,7 @@ json writeTilemap(const TilemapComponent& c)
     };
 }
 
-TilemapLayer readTilemapLayer(const json& j, const Entity& owner)
+TilemapLayer readTilemapLayer(const json& j)
 {
     TilemapLayer layer;
     layer.name = JsonField::readOr(j, "name", layer.name);
@@ -364,17 +375,18 @@ TilemapLayer readTilemapLayer(const json& j, const Entity& owner)
     // The grid is never larger than the cells the file really holds, so a
     // false width or height cannot ask for the memory.
     const json& cells = JsonField::arrayAt(j, "cells");
-    const int width = std::clamp(JsonField::readOr(j, "width", 0), 0, 0x7FFF);
-    const int height = std::clamp(JsonField::readOr(j, "height", 0), 0, 0x7FFF);
+    const int width = JsonField::readInRange(j, "width", 0, 0, 0x7FFF);
+    const int height = JsonField::readInRange(j, "height", 0, 0, 0x7FFF);
     const size_t rowsHeld = width > 0 ? cells.size() / static_cast<size_t>(width) : 0;
     const int rows = static_cast<int>(std::min(rowsHeld, static_cast<size_t>(height)));
     if (static_cast<size_t>(width) * static_cast<size_t>(height) != cells.size())
     {
-        Logger::warning("Entity '" + owner.getName() + "': tilemap layer '" + layer.name
+        JsonField::warn("tilemap layer '" + layer.name
                         + "' does not hold the number of cells its size needs; "
                         + std::to_string(rows) + " rows are read");
     }
     layer.resize(width, rows);
+    size_t unusable = 0;
     for (size_t i = 0; i < layer.tiles.size(); ++i)
     {
         TileId id = kEmptyTile;
@@ -382,6 +394,15 @@ TilemapLayer readTilemapLayer(const json& j, const Entity& owner)
         {
             layer.tiles[i] = id;
         }
+        else
+        {
+            ++unusable;
+        }
+    }
+    if (unusable > 0)
+    {
+        JsonField::warn("tilemap layer '" + layer.name + "' has " + std::to_string(unusable)
+                        + " cells that are no tile number; they are left empty");
     }
     return layer;
 }
@@ -401,6 +422,10 @@ void readTilemap(const json& j, Entity& e, ResourceManager& resources)
             def.isAnimated = JsonField::readOr(tile, "animated", def.isAnimated);
             def.animationIndex = JsonField::readOr(tile, "animation", def.animationIndex);
         }
+        else
+        {
+            JsonField::warn("a \"tiles\" entry is no object; it is an empty tile");
+        }
         c->tileDefs.push_back(std::move(def));
     }
     for (const json& entry : JsonField::arrayAt(j, "animations"))
@@ -411,28 +436,42 @@ void readTilemap(const json& j, Entity& e, ResourceManager& resources)
             animation.firstTileId = JsonField::readOr(entry, "firstTile", animation.firstTileId);
             for (const json& frame : JsonField::arrayAt(entry, "frames"))
             {
+                if (!frame.is_string())
+                {
+                    JsonField::warnUnusable("frames");
+                }
                 animation.frames.push_back(frame.is_string() ? frame.get<std::string>()
                                                              : std::string());
             }
-            animation.framePeriodSec = readClamped(entry, "framePeriod",
-                                                   animation.framePeriodSec, kMinSize, kMaxSeconds);
+            animation.framePeriodSec = JsonField::readInRange(entry, "framePeriod",
+                                                              animation.framePeriodSec,
+                                                              kMinSize, kMaxSeconds);
             animation.pingPong = JsonField::readOr(entry, "pingPong", animation.pingPong);
+        }
+        else
+        {
+            JsonField::warn("an \"animations\" entry is no object; it is an empty animation");
         }
         c->animations.push_back(std::move(animation));
     }
-    c->tileWorldSize = readClamped(j, "tileWorldSize", c->tileWorldSize, kMinSize, kMaxExtent);
-    c->pixelsPerUnit = readClamped(j, "pixelsPerUnit", c->pixelsPerUnit, kMinSize, kMaxExtent);
+    c->tileWorldSize = JsonField::readInRange(j, "tileWorldSize", c->tileWorldSize,
+                                              kMinSize, kMaxExtent);
+    c->pixelsPerUnit = JsonField::readInRange(j, "pixelsPerUnit", c->pixelsPerUnit,
+                                              kMinSize, kMaxExtent);
     for (const json& layer : JsonField::arrayAt(j, "layers"))
     {
         if (layer.is_object())
         {
-            c->layers.push_back(readTilemapLayer(layer, e));
+            c->layers.push_back(readTilemapLayer(layer));
+        }
+        else
+        {
+            JsonField::warn("a \"layers\" entry is no object; it is left out");
         }
     }
     c->sortingLayer = JsonField::readOr(j, "sortingLayer", c->sortingLayer);
     c->orderInLayer = JsonField::readOr(j, "orderInLayer", c->orderInLayer);
-    c->scrollSpeed = glm::clamp(readVec(j, "scrollSpeed", c->scrollSpeed),
-                                glm::vec2(-kMaxExtent), glm::vec2(kMaxExtent));
+    c->scrollSpeed = readVec(j, "scrollSpeed", c->scrollSpeed);
 }
 
 // --- RigidBody2D ---
@@ -456,12 +495,13 @@ void readRigidBody2D(const json& j, Entity& e)
 {
     auto* c = e.addComponent<RigidBody2DComponent>();
     c->type = readEnum(j, "type", c->type, BodyType2D::Dynamic);
-    c->mass = readClamped(j, "mass", c->mass, kMinSize, kMaxExtent);
-    c->friction = readClamped(j, "friction", c->friction, 0.0f, 10.0f);
-    c->restitution = readClamped(j, "restitution", c->restitution, 0.0f, 1.0f);
-    c->linearDamping = readClamped(j, "linearDamping", c->linearDamping, 0.0f, 1000.0f);
-    c->angularDamping = readClamped(j, "angularDamping", c->angularDamping, 0.0f, 1000.0f);
-    c->gravityScale = readClamped(j, "gravityScale", c->gravityScale, -1000.0f, 1000.0f);
+    c->mass = JsonField::readInRange(j, "mass", c->mass, kMinSize, kMaxExtent);
+    c->friction = JsonField::readInRange(j, "friction", c->friction, 0.0f, 10.0f);
+    c->restitution = JsonField::readInRange(j, "restitution", c->restitution, 0.0f, 1.0f);
+    c->linearDamping = JsonField::readInRange(j, "linearDamping", c->linearDamping, 0.0f, 1000.0f);
+    c->angularDamping = JsonField::readInRange(j, "angularDamping", c->angularDamping,
+                                               0.0f, 1000.0f);
+    c->gravityScale = JsonField::readInRange(j, "gravityScale", c->gravityScale, -1000.0f, 1000.0f);
     c->fixedRotation = JsonField::readOr(j, "fixedRotation", c->fixedRotation);
     c->categoryBits = JsonField::readOr(j, "categoryBits", c->categoryBits);
     c->maskBits = JsonField::readOr(j, "maskBits", c->maskBits);
@@ -491,21 +531,18 @@ void readCollider2D(const json& j, Entity& e)
 {
     auto* c = e.addComponent<Collider2DComponent>();
     c->shape = readEnum(j, "shape", c->shape, ColliderShape2D::EdgeChain);
-    c->halfExtents = glm::max(readVec(j, "halfExtents", c->halfExtents), glm::vec2(kMinSize));
-    c->radius = readClamped(j, "radius", c->radius, kMinSize, kMaxExtent);
-    c->height = readClamped(j, "height", c->height, kMinSize, kMaxExtent);
+    c->halfExtents = readVec(j, "halfExtents", c->halfExtents, kMinSize);
+    c->radius = JsonField::readInRange(j, "radius", c->radius, kMinSize, kMaxExtent);
+    c->height = JsonField::readInRange(j, "height", c->height, kMinSize, kMaxExtent);
     for (const json& vertex : JsonField::arrayAt(j, "vertices"))
     {
         glm::vec2 point(0.0f);
-        if (!readNumbers(vertex, point))
-        {
-            JsonField::warnUnusable("vertices");
-        }
+        readNumbers(vertex, "vertices", point);
         c->vertices.push_back(point);
     }
     c->isSensor = JsonField::readOr(j, "sensor", c->isSensor);
-    c->zThickness = readClamped(j, "zThickness", c->zThickness, kMinSize, kMaxExtent);
-    c->zOffset = readClamped(j, "zOffset", c->zOffset, -kMaxExtent, kMaxExtent);
+    c->zThickness = JsonField::readInRange(j, "zThickness", c->zThickness, kMinSize, kMaxExtent);
+    c->zOffset = JsonField::readInRange(j, "zOffset", c->zOffset, -kMaxExtent, kMaxExtent);
 }
 
 // --- Camera2D ---
@@ -526,19 +563,24 @@ json writeCamera2D(const Camera2DComponent& c)
 void readCamera2D(const json& j, Entity& e)
 {
     auto* c = e.addComponent<Camera2DComponent>();
-    c->orthoHalfHeight = readClamped(j, "orthoHalfHeight", c->orthoHalfHeight, kMinSize, kMaxExtent);
-    c->cameraZDistance = readClamped(j, "zDistance", c->cameraZDistance, -kMaxExtent, kMaxExtent);
+    c->orthoHalfHeight = JsonField::readInRange(j, "orthoHalfHeight", c->orthoHalfHeight,
+                                                kMinSize, kMaxExtent);
+    c->cameraZDistance = JsonField::readInRange(j, "zDistance", c->cameraZDistance,
+                                                -kMaxExtent, kMaxExtent);
     c->followOffset = readVec(j, "followOffset", c->followOffset);
-    c->deadzoneHalfSize = glm::max(readVec(j, "deadzoneHalfSize", c->deadzoneHalfSize),
-                                   glm::vec2(0.0f));
-    c->smoothTimeSec = readClamped(j, "smoothTime", c->smoothTimeSec, 0.0f, kMaxSeconds);
-    c->maxSpeed = readClamped(j, "maxSpeed", c->maxSpeed, 0.0f, kMaxExtent);
+    c->deadzoneHalfSize = readVec(j, "deadzoneHalfSize", c->deadzoneHalfSize, 0.0f);
+    c->smoothTimeSec = JsonField::readInRange(j, "smoothTime", c->smoothTimeSec, 0.0f, kMaxSeconds);
+    c->maxSpeed = JsonField::readInRange(j, "maxSpeed", c->maxSpeed, 0.0f, kMaxExtent);
     c->clampToBounds = JsonField::readOr(j, "clampToBounds", c->clampToBounds);
     const glm::vec4 bounds = readVec(j, "worldBounds", c->worldBounds);
     // Clamping to a box whose minimum is over its maximum is undefined.
     if (bounds.x <= bounds.z && bounds.y <= bounds.w)
     {
         c->worldBounds = bounds;
+    }
+    else
+    {
+        JsonField::warnUnusable("worldBounds");
     }
 }
 
@@ -563,7 +605,7 @@ void readCharacterController2D(const json& j, Entity& e)
     auto* c = e.addComponent<CharacterController2DComponent>();
     const auto read = [&j](const char* key, float& value, float high)
     {
-        value = readClamped(j, key, value, 0.0f, high);
+        value = JsonField::readInRange(j, key, value, 0.0f, high);
     };
     read("maxSpeed", c->maxSpeed, kMaxExtent);
     read("acceleration", c->acceleration, kMaxExtent);
@@ -589,9 +631,14 @@ json writeShmupController2D(const ShmupController2DComponent& c)
 void readShmupController2D(const json& j, Entity& e)
 {
     auto* c = e.addComponent<ShmupController2DComponent>();
-    c->moveSpeed = readClamped(j, "moveSpeed", c->moveSpeed, 0.0f, kMaxExtent);
+    c->moveSpeed = JsonField::readInRange(j, "moveSpeed", c->moveSpeed, 0.0f, kMaxExtent);
     c->areaMin = readVec(j, "areaMin", c->areaMin);
-    c->areaMax = glm::max(readVec(j, "areaMax", c->areaMax), c->areaMin);
+    const glm::vec2 areaMax = readVec(j, "areaMax", c->areaMax);
+    c->areaMax = glm::max(areaMax, c->areaMin);
+    if (c->areaMax != areaMax)
+    {
+        JsonField::warn("\"areaMax\" is below \"areaMin\", which is used in its place");
+    }
 }
 
 template <typename T>

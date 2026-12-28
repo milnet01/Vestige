@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <filesystem>
 #include <system_error>
 
@@ -70,7 +71,8 @@ bool saveMaterial(const std::string& name, const Material& material,
 }
 
 bool loadMaterial(const std::string& name, Material& target,
-                  ResourceManager& resources, const std::string& assetPath)
+                  ResourceManager& resources, const std::string& assetPath,
+                  int* replacedValues)
 {
     if (!isPlainPresetName(name))
     {
@@ -91,17 +93,24 @@ bool loadMaterial(const std::string& name, Material& target,
         return false;
     }
 
-    // Into a copy: a damaged preset must leave the material as it was (3D_E-1457).
+    // Into a copy: a load that fails must leave the material as it was (3D_E-1457).
     const JsonField::Scope scope("material preset '" + name + "'");
     Material staged = target;
-    MaterialJson::apply(*j, staged, resources, MaterialJson::TexturePaths::Any);
-    if (scope.warnings() > 0)
+    try
     {
-        Logger::error("MaterialLibrary: Preset '" + name
-                      + "' is damaged and was not loaded; the warnings above name the fields");
+        MaterialJson::apply(*j, staged, resources, MaterialJson::TexturePaths::Any);
+    }
+    catch (const std::exception& e)
+    {
+        // The editor calls this while it draws, where one would end the program.
+        Logger::error("MaterialLibrary: Preset '" + name + "' was not loaded: " + e.what());
         return false;
     }
     target = staged;
+    if (replacedValues)
+    {
+        *replacedValues = scope.warnings();
+    }
     Logger::info("MaterialLibrary: Loaded preset '" + name + "'");
     return true;
 }

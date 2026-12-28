@@ -7,15 +7,12 @@
 
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
-#include "core/logger.h"
 #include "scene/entity.h"
 #include "utils/component_serializer_registry.h"
 #include "utils/json_field.h"
 #include "utils/path_sandbox.h"
 
 #include <nlohmann/json.hpp>
-
-#include <algorithm>
 
 namespace Vestige
 {
@@ -25,18 +22,11 @@ namespace
 
 using json = nlohmann::json;
 
-/// @brief An enum stored as its number; @a fallback when it names no value.
+/// @brief An enum stored as its number, one of @a count.
 template <typename E>
 E readEnum(const json& j, const char* key, E fallback, int count)
 {
-    const int value = JsonField::readOr(j, key, static_cast<int>(fallback));
-    return (value >= 0 && value < count) ? static_cast<E>(value) : fallback;
-}
-
-/// @brief A finite number in [low, high]; a missing one keeps @a fallback.
-float readClamped(const json& j, const char* key, float fallback, float low, float high)
-{
-    return std::clamp(JsonField::readOr(j, key, fallback), low, high);
+    return JsonField::readEnumOr(j, key, fallback, count - 1);
 }
 
 json writeFace(const FacialAnimationComponent& c)
@@ -63,20 +53,22 @@ void readFace(const json& j, Entity& e, ResourceManager&)
 
     auto* c = e.addComponent<FacialAnimationComponent>();
     c->expression = readEnum(j, "expression", c->expression, static_cast<int>(Emotion::COUNT));
-    c->intensity = readClamped(j, "intensity", c->intensity, 0.0f, 1.0f);
-    c->transitionSeconds = readClamped(j, "transitionSeconds", c->transitionSeconds, 0.0f, kMaxSeconds);
+    c->intensity = JsonField::readInRange(j, "intensity", c->intensity, 0.0f, 1.0f);
+    c->transitionSeconds = JsonField::readInRange(j, "transitionSeconds", c->transitionSeconds,
+                                                  0.0f, kMaxSeconds);
     c->blink = JsonField::readOr(j, "blink", c->blink);
-    c->blinkMinSeconds = readClamped(j, "blinkMinSeconds", c->blinkMinSeconds,
-                                     FacialAnimationComponent::MIN_BLINK_WAIT, kMaxSeconds);
-    c->blinkMaxSeconds = readClamped(j, "blinkMaxSeconds", c->blinkMaxSeconds,
-                                     c->blinkMinSeconds, kMaxSeconds);
+    c->blinkMinSeconds = JsonField::readInRange(j, "blinkMinSeconds", c->blinkMinSeconds,
+                                                FacialAnimationComponent::MIN_BLINK_WAIT,
+                                                kMaxSeconds);
+    c->blinkMaxSeconds = JsonField::readInRange(j, "blinkMaxSeconds", c->blinkMaxSeconds,
+                                                c->blinkMinSeconds, kMaxSeconds);
     c->eyeJitter = JsonField::readOr(j, "eyeJitter", c->eyeJitter);
     c->gaze = readEnum(j, "gaze", c->gaze,
                        static_cast<int>(FacialAnimationComponent::GazeMode::ENTITY) + 1);
     c->gazeTarget = JsonField::readOr(j, "gazeTarget", c->gazeTarget);
     c->headJoint = JsonField::readOr(j, "headJoint", c->headJoint);
-    c->eyePosition = glm::clamp(JsonField::readVecOr(j, "eyePosition", c->eyePosition),
-                                glm::vec3(-kMaxDistance), glm::vec3(kMaxDistance));
+    c->eyePosition = JsonField::readVecInRange(j, "eyePosition", c->eyePosition,
+                                               -kMaxDistance, kMaxDistance);
 }
 
 json writeLips(const LipSyncComponent& c)
@@ -98,13 +90,13 @@ void readLips(const json& j, Entity& e, ResourceManager&)
     c->trackPath = JsonField::readOr(j, "trackPath", c->trackPath);
     if (!PathSandbox::isSafeRelativeAsset(c->trackPath))
     {
-        Logger::warning("scene: unsafe path rejected for trackPath: " + c->trackPath);
+        JsonField::warn("unsafe path rejected for trackPath: " + c->trackPath);
         c->trackPath.clear();
     }
     c->loop = JsonField::readOr(j, "loop", c->loop);
-    c->strength = readClamped(j, "strength", c->strength, 0.0f, 1.0f);
-    c->smoothing = readClamped(j, "smoothing", c->smoothing,
-                               LipSyncComponent::MIN_SMOOTHING, 1.0f);
+    c->strength = JsonField::readInRange(j, "strength", c->strength, 0.0f, 1.0f);
+    c->smoothing = JsonField::readInRange(j, "smoothing", c->smoothing,
+                                          LipSyncComponent::MIN_SMOOTHING, 1.0f);
 }
 
 template <typename T, typename W>

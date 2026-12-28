@@ -259,7 +259,7 @@ bool    PrefabSystem::savePrefab(const Entity&, const std::string& name,
                                  const ResourceManager&,
                                  const std::string& assetsPath);
 Entity* PrefabSystem::loadPrefab(const std::string& filePath, Scene&,
-                                 ResourceManager&);
+                                 ResourceManager&, int* replacedValues = nullptr);
 std::vector<std::string> PrefabSystem::listPrefabs(const std::string& assetsPath) const;
 ```
 
@@ -399,7 +399,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | Scene load — JSON parse error / unknown format version | `SceneSerializerResult{ success=false }` + `Logger::error` | Scene left empty; user notified; `CommandHistory::clear` still runs (post-load state is consistent). |
 | Scene load — missing asset references (mesh / texture / material) | `missingAssetCount` incremented inside `SceneSerializerResult`; entity created with placeholder material | `FileMenu::reportLoad` shows a dialog with the count; the Console names each. |
 | Scene load — a damaged part (entity, foliage entry, density value, terrain settings, side file, an environment or terrain block of the wrong type) | The part is left out, a warning names it and `warningCount` counts it; `success` stays true | The same dialog, which also says that saving over the file removes those parts for good. |
-| Scene or prefab load — one field with a value of the wrong type, or a number out of range | That field keeps its default and the rest loads; a warning names the entity, the component and the field. A scene counts it in `warningCount` | As for a damaged part; a prefab only logs. |
+| Scene, prefab or material preset load — one value that cannot be used: the wrong type, a number outside its limits, an unknown name, a list entry of the wrong kind | The field takes its default (a number, the nearest limit; a list entry is left out or empty) and the rest loads; a warning names the entity, the component, the field and what was used. A scene counts it in `warningCount`, the other two through `replacedValues` | A scene as for a damaged part. A prefab or preset shows a notification with the count (`load_notice.h`). |
 | Prefab save failed | `PrefabSystem::savePrefab` returns `false` + `Logger::error` | Notification; user retries. |
 | Prefab load failed | `PrefabSystem::loadPrefab` returns `nullptr` + `Logger::error` | Caller (Asset Browser drag-drop) restores no entity. |
 | Auto-save write failed | Logger warning; the user-visible scene state is unaffected | Next 120 s tick retries. The crash-recovery modal will not offer a stale autosave because the previous successful write is what survives on disk. |

@@ -169,8 +169,6 @@ TEST(JsonNumberHardening, CaptionDurationIsBounded)
     EXPECT_LE(map.lookup("b.wav")->durationSeconds, 60.0f);
 }
 
-// Already behaves (the finite check after the cast catches it); the fix only
-// removes the out-of-range cast itself. This keeps the behaviour pinned.
 TEST(JsonNumberHardening, MaterialHugeNumbersFallBackToDefaults)
 {
     const json j = {{"metallic", 1e300}, {"albedo", {1e300, 0.5, 0.5}}};
@@ -181,6 +179,8 @@ TEST(JsonNumberHardening, MaterialHugeNumbersFallBackToDefaults)
     EXPECT_EQ(material.getAlbedo(), glm::vec3(0.8f));
 }
 
+// Already behaves (the finite check after the cast catches it); the fix only
+// removes the out-of-range cast itself. This keeps the behaviour pinned.
 TEST(JsonNumberHardening, MeshRecipeStillRejectsHugeNumbers)
 {
     const json wall = json::parse(R"({"generator":"wall","width":1e300,"height":2.0,"thickness":0.2})");

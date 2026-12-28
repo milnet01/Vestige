@@ -653,6 +653,11 @@ TEST_F(SceneSerializerTest, EveryComponentFieldOfTheWrongTypeIsNamed_1089)
         {
             continue;  // MeshRenderer: none is made without a mesh
         }
+        Logger::clearEntries();
+        Scene unchanged;
+        EntitySerializer::deserializeEntity(
+            {{"name", "Untouched"}, {"components", {{entry.typeName, saved}}}}, unchanged, resources);
+        EXPECT_FALSE(warningNames({"Load:"})) << entry.typeName << " warns about its own defaults";
         for (const auto& field : saved.items())
         {
             nlohmann::json entity = {{"name", "Edited"}};
@@ -670,6 +675,85 @@ TEST_F(SceneSerializerTest, EveryComponentFieldOfTheWrongTypeIsNamed_1089)
         }
     }
     EXPECT_GT(fieldsTried, 100);
+}
+
+// A value of the right type that the engine still cannot take is named too:
+// one out of range, a name of nothing, a list entry of the wrong kind.
+TEST_F(SceneSerializerTest, EveryReplacedValueIsNamedAndCounted_1089)
+{
+    struct Case
+    {
+        const char* component;
+        const char* saved;
+        const char* named;  // in the one warning it gives
+    };
+    const Case cases[] = {
+        {"RigidBody", R"({"mass": 2e6})", "\"mass\""},
+        {"RigidBody", R"({"motionType": 9})", "\"motionType\""},
+        {"RigidBody", R"({"surfaceMaterial": -1})", "\"surfaceMaterial\""},
+        {"RigidBody", R"({"shapeSize": [-1, 1, 1]})", "\"shapeSize\""},
+        {"Joint", R"({"axis": [0, 0, 0]})", "\"axis\""},
+        {"Joint", R"({"limitMin": 30, "limitMax": 10})", "\"limitMin\""},
+        {"AnimationStateMachine", R"({"transitions": [{"from": 0, "to": 4}]})", "\"transitions\""},
+        {"SkeletonAnimator", R"({"model": "../x.glb"})", "../x.glb"},
+        {"Tween", R"({"ease": "Bouncy"})", "Bouncy"},
+        {"FacialAnimation", R"({"intensity": 7})", "\"intensity\""},
+        {"LipSync", R"({"trackPath": "../x.json"})", "../x.json"},
+        {"MeshRenderer", R"({"mesh": "gone.obj", "surfaceMaterial": 99})", "\"surfaceMaterial\""},
+        {"MeshRenderer", R"({"mesh": "../x.obj"})", "../x.obj"},
+        {"MeshRenderer", R"({"procedural": {"generator": "castle"}})", "\"procedural\""},
+        {"MeshRenderer", R"({"material": {"metallic": 3}})", "\"metallic\""},
+        {"MeshRenderer", R"({"material": {"type": "GLASS"}})", "GLASS"},
+        {"MeshRenderer", R"({"material": {"alphaMode": "GLOW"}})", "GLOW"},
+        {"MeshRenderer", R"({"material": {"textureFilters": "sharp"}})", "\"textureFilters\""},
+        {"ParticleEmitter", R"({"maxParticles": 0})", "\"maxParticles\""},
+        {"ParticleEmitter", R"({"shape": "star"})", "star"},
+        {"ParticleEmitter", R"({"blendMode": "multiply"})", "multiply"},
+        {"ParticleEmitter", R"({"shapeRadius": -2})", "\"shapeRadius\""},
+        {"ParticleEmitter", R"({"startSizeMin": 90, "startSizeMax": 1})", "\"startSizeMin\""},
+        {"WaterSurface", R"({"gridResolution": 100000})", "\"gridResolution\""},
+        {"WaterSurface", R"({"reflectionMode": "mirror"})", "mirror"},
+        {"WaterSurface", R"({"waves": [{}, {}, {}, {}, {}]})", "\"waves\""},
+        {"AudioSource", R"({"bus": "Kazoo"})", "Kazoo"},
+        {"AudioSource", R"({"priority": "Urgent"})", "Urgent"},
+        {"AudioSource", R"({"occlusionMaterial": "Cheese"})", "Cheese"},
+        {"AudioSource", R"({"attenuationModel": "Magic"})", "Magic"},
+        {"AudioSource", R"({"clipPath": "../x.wav"})", "../x.wav"},
+        {"ReverbZone", R"({"preset": "Moon"})", "Moon"},
+        {"Camera", R"({"fov": 500})", "\"fov\""},
+        {"Camera", R"({"projection": 5})", "\"projection\""},
+        {"Sprite", R"({"animation": {"clips": [5]}})", "\"clips\""},
+        {"Sprite", R"({"animation": {"current": "run"}})", "\"current\""},
+        {"Sprite", R"({"pivot": [0, 1e9]})", "\"pivot\""},
+        {"Tilemap", R"({"layers": [5]})", "\"layers\""},
+        {"Tilemap", R"({"tiles": ["grass"]})", "\"tiles\""},
+        {"Tilemap", R"({"layers": [{"name": "Floor", "width": 2, "height": 1, "cells": [1, "x"]}]})",
+         "Floor"},
+        {"Tilemap", R"({"layers": [{"name": "Floor", "width": 2, "height": 2, "cells": [1, 1]}]})",
+         "Floor"},
+        {"Collider2D", R"({"halfExtents": [-1, 1]})", "\"halfExtents\""},
+        {"Camera2D", R"({"worldBounds": [5, 5, 1, 1]})", "\"worldBounds\""},
+        {"ShmupController2D", R"({"areaMin": [0, 0], "areaMax": [-5, 5]})", "\"areaMax\""},
+        {"Hovercraft", "{}", "Hovercraft"},
+    };
+    for (const Case& c : cases)
+    {
+        nlohmann::json j;
+        j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+        nlohmann::json entity = {{"name", "Edited"}};
+        entity["components"][c.component] = nlohmann::json::parse(c.saved);
+        j["entities"] = nlohmann::json::array({entity});
+        const fs::path path = writeJson(m_testDir / "values.scene", j);
+        Logger::clearEntries();
+        Scene scene;
+        ResourceManager resources;
+
+        const SceneSerializerResult result = SceneSerializer::loadScene(scene, path, resources);
+
+        EXPECT_TRUE(result.success) << c.component << c.saved << ": " << result.errorMessage;
+        EXPECT_EQ(result.warningCount, 1) << c.component << c.saved;
+        EXPECT_TRUE(warningNames({"Edited", c.component, c.named})) << c.component << c.saved;
+    }
 }
 
 TEST_F(SceneSerializerTest, ReadMetadataWithWrongTypesFallsBack_1096)

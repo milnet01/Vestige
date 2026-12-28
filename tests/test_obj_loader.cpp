@@ -572,11 +572,12 @@ static size_t warningsWith(const std::string& text)
     return count;
 }
 
-TEST(ObjLoaderTest, FacesNamingAMissingVertexAreLeftOutWithOneWarning)
+TEST(ObjLoaderTest, FacesNamingAVertexNotYetDefinedAreLeftOutWithOneWarning)
 {
-    // Vertex 9, vertex -9 and a word: each used to become a corner at the origin.
+    // Vertex 4, which comes only after the faces, vertex -9 and a word: each
+    // used to become a corner at the origin.
     TempObjFile file("v 5 0 0\nv 6 0 0\nv 5 1 0\n"
-                     "f 1 2 3\nf 1 2 9\nf 1 2 -9\nf 1 2 x\nf 1 2 3 9\n");
+                     "f 1 2 3\nf 1 2 4\nf 1 2 -9\nf 1 2 x\nf 1 2 3 9\nv 6 1 0\n");
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     Logger::clearEntries();
@@ -585,7 +586,7 @@ TEST(ObjLoaderTest, FacesNamingAMissingVertexAreLeftOutWithOneWarning)
 
     EXPECT_EQ(vertices.size(), 3u);
     EXPECT_EQ(indices.size(), 3u);
-    EXPECT_EQ(warningsWith("4 faces that name a vertex"), 1u);
+    EXPECT_EQ(warningsWith("4 faces that use a vertex not defined before the face"), 1u);
 }
 
 TEST(ObjLoaderTest, MissingTextureAndNormalIndicesKeepTheFace)
