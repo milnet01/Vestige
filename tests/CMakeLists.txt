@@ -663,6 +663,25 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_tool_lints.py
     )
 
+    # What a review settled about the workflow files stays true (3D_E-0635).
+    add_test(
+        NAME WorkflowHardening
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_SOURCE_DIR}/scripts/test_workflow_hardening.py
+    )
+
+    # The asset scripts' offline checks. The scripts link into the tree with
+    # symlinks and run on the Linux asset machine only.
+    if(NOT WIN32)
+        foreach(_asset_test test_fetch_hardening test_split_tree_packs)
+            add_test(
+                NAME AssetPrep.${_asset_test}
+                COMMAND Python3::Interpreter -I
+                        ${CMAKE_SOURCE_DIR}/tools/asset_prep/tests/${_asset_test}.py
+            )
+        endforeach()
+    endif()
+
     # Which release may be marked Latest (3D_E-1099).
     add_test(
         NAME ReleaseLatestFlag

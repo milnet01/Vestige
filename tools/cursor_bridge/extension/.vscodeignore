@@ -1,0 +1,6 @@
+# What `vsce package` leaves out: sources, tests and the fake editor they use.
+src/**
+tsconfig.json
+dist/*.test.js
+dist/fake_vscode.js
+dist/**/*.map
