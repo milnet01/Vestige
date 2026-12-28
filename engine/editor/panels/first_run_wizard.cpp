@@ -5,6 +5,7 @@
 /// @brief Phase 10.5 slice 14.2 — first-run onboarding wizard.
 #include "editor/panels/first_run_wizard.h"
 
+#include "editor/dialog_layout.h"
 #include "editor/entity_factory.h"
 #include "scene/camera_component.h"
 #include "scene/entity.h"
@@ -356,7 +357,7 @@ FirstRunWizardSceneOp FirstRunWizard::draw()
 
     FirstRunWizardSceneOp op = FirstRunWizardSceneOp::None;
 
-    ImGui::SetNextWindowSize(ImVec2(620.0f, 500.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(620.0f, 500.0f), ImGuiCond_FirstUseEver);
     bool stayOpen = true;
     if (ImGui::Begin(kWindowTitle, &stayOpen,
                      ImGuiWindowFlags_NoCollapse))
@@ -398,15 +399,16 @@ FirstRunWizardSceneOp FirstRunWizard::draw()
 
             ImGui::Separator();
 
-            if (ImGui::Button("Skip for now", ImVec2(200.0f, 0.0f)))
+            if (fittedButton("Skip for now", 200.0f))
             {
                 fire(FirstRunIntent::SkipForNow);
             }
             if (firstRunNextSkipStopsAutoOpen(*m_onboarding))
             {
-                ImGui::SameLine();
-                ImGui::TextDisabled(
-                    "(This wizard will stop auto-opening after the next skip.)");
+                const char* note =
+                    "(This wizard will stop auto-opening after the next skip.)";
+                sameLineIfFits(ImGui::CalcTextSize(note).x);
+                ImGui::TextDisabled("%s", note);
             }
 
             ImGui::Spacing();
@@ -443,8 +445,11 @@ FirstRunWizardSceneOp FirstRunWizard::draw()
                 }
             };
 
+            // Kept free below the list: a separator and the row of buttons.
+            const float footerHeight = ImGui::GetFrameHeight()
+                + ImGui::GetStyle().ItemSpacing.y * 2.0f + 1.0f;
             ImGui::BeginChild("##wizard_featured",
-                              ImVec2(0.0f, -70.0f), true);
+                              ImVec2(0.0f, -footerHeight), true);
             ImGui::TextDisabled("Featured");
             int idx = 0;
             for (const auto& cfg : featured)
@@ -470,12 +475,12 @@ FirstRunWizardSceneOp FirstRunWizard::draw()
 
             ImGui::Separator();
 
-            if (ImGui::Button("Create", ImVec2(120.0f, 0.0f)))
+            if (fittedButton("Create", 120.0f))
             {
                 op = fire(FirstRunIntent::FinishWithTemplate);
             }
             ImGui::SameLine();
-            if (ImGui::Button("Back", ImVec2(120.0f, 0.0f)))
+            if (fittedButton("Back", 120.0f))
             {
                 fire(FirstRunIntent::Back);
             }

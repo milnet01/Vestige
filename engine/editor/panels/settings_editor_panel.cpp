@@ -10,6 +10,7 @@
 
 #include "core/logger.h"
 #include "core/settings_apply.h"   // extractInputBindings
+#include "editor/dialog_layout.h"
 #include "core/settings_editor.h"
 #include "input/input_bindings.h"
 #include "input/input_bindings_wire.h"  // ActionBindingWire (complete type)
@@ -191,7 +192,7 @@ void SettingsEditorPanel::draw()
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(720.0f, 560.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(720.0f, 560.0f), ImGuiCond_FirstUseEver);
     bool stayOpen = true;
     if (!ImGui::Begin("Settings", &stayOpen))
     {
@@ -201,7 +202,8 @@ void SettingsEditorPanel::draw()
     }
 
     // Left sidebar — category list.
-    ImGui::BeginChild("##settings_sidebar", ImVec2(160.0f, -80.0f), true);
+    const float footer = footerHeight();
+    ImGui::BeginChild("##settings_sidebar", ImVec2(160.0f * dialogScale(), -footer), true);
     for (std::size_t i = 0; i < kNumTabs; ++i)
     {
         const bool selected = (m_activeTab == static_cast<int>(i));
@@ -215,7 +217,7 @@ void SettingsEditorPanel::draw()
     ImGui::SameLine();
 
     // Right content area.
-    ImGui::BeginChild("##settings_content", ImVec2(0.0f, -80.0f), true);
+    ImGui::BeginChild("##settings_content", ImVec2(0.0f, -footer), true);
     switch (m_activeTab)
     {
         case 0: drawDisplayTab();       break;
@@ -1050,6 +1052,47 @@ void SettingsEditorPanel::drawRebindModal()
     ImGui::EndPopup();
 }
 
+namespace
+{
+struct FooterButton
+{
+    const char* label;
+    float minWidth;
+    float width() const { return fittedButtonWidth(label, minWidth); }
+};
+constexpr FooterButton RESTORE_BUTTON = {"Restore All Defaults", 150.0f};
+constexpr FooterButton REVERT_BUTTON = {"Revert", 90.0f};
+constexpr FooterButton APPLY_BUTTON = {"Apply", 90.0f};
+}
+
+float SettingsEditorPanel::footerHeight() const
+{
+    const float room = ImGui::GetContentRegionAvail().x;
+    const ImVec2 gap = ImGui::GetStyle().ItemSpacing;
+
+    // The rows the buttons take, as sameLineIfFits() breaks them.
+    float rows = 1.0f;
+    float used = RESTORE_BUTTON.width();
+    for (const FooterButton& button : {REVERT_BUTTON, APPLY_BUTTON})
+    {
+        used += gap.x + button.width();
+        if (used > room)
+        {
+            rows += 1.0f;
+            used = button.width();
+        }
+    }
+
+    float height = gap.y * 2.0f + 1.0f                       // the separator
+        + ImGui::GetTextLineHeight() + gap.y                 // the status line
+        + rows * ImGui::GetFrameHeightWithSpacing();
+    if (!m_saveError.empty())
+    {
+        height += ImGui::CalcTextSize(m_saveError.c_str(), nullptr, false, room).y + gap.y;
+    }
+    return height;
+}
+
 void SettingsEditorPanel::drawFooter()
 {
     ImGui::Separator();
@@ -1067,23 +1110,29 @@ void SettingsEditorPanel::drawFooter()
 
     if (!m_saveError.empty())
     {
-        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s", m_saveError.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.35f, 1.0f));
+        ImGui::TextWrapped("%s", m_saveError.c_str());
+        ImGui::PopStyleColor();
     }
 
-    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 360.0f);
-    if (ImGui::Button("Restore All Defaults", ImVec2(150.0f, 0.0f)))
+    // A row of their own, against the right edge while there is room.
+    const float rowWidth = RESTORE_BUTTON.width() + REVERT_BUTTON.width() + APPLY_BUTTON.width()
+        + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX()
+                         + std::max(0.0f, ImGui::GetContentRegionAvail().x - rowWidth));
+    if (fittedButton(RESTORE_BUTTON.label, RESTORE_BUTTON.minWidth))
     {
         m_editor->restoreAllDefaults();
     }
-    ImGui::SameLine();
+    sameLineIfFits(REVERT_BUTTON.width());
     ImGui::BeginDisabled(!dirty);
-    if (ImGui::Button("Revert", ImVec2(90.0f, 0.0f)))
+    if (fittedButton(REVERT_BUTTON.label, REVERT_BUTTON.minWidth))
     {
         m_saveError.clear();
         m_editor->revert();
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Apply", ImVec2(90.0f, 0.0f)))
+    sameLineIfFits(APPLY_BUTTON.width());
+    if (fittedButton(APPLY_BUTTON.label, APPLY_BUTTON.minWidth))
     {
         const SaveStatus s = m_editor->apply(m_settingsPath);
         m_saveError = saveStatusMessage(s);

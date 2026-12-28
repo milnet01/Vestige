@@ -9,6 +9,7 @@
 #include "editor/commands/density_paint_command.h"
 #include "editor/commands/paint_foliage_command.h"
 #include "editor/commands/paint_scatter_command.h"
+#include "editor/dialog_layout.h"
 #include "editor/commands/place_tree_command.h"
 #include "editor/command_history.h"
 #include "environment/foliage_manager.h"
@@ -221,7 +222,7 @@ void PathTool::drawConfigPanel()
         // Finish Path button (enabled when >= 2 points)
         if (m_spline.getPointCount() >= 2)
         {
-            if (ImGui::Button("Finish Path", ImVec2(120, 0)))
+            if (fittedButton("Finish Path", 120.0f))
             {
                 m_state = State::FINISHED;
             }
@@ -231,7 +232,7 @@ void PathTool::drawConfigPanel()
         // Undo last point button
         if (m_spline.getPointCount() > 0)
         {
-            if (ImGui::Button("Undo Last Point", ImVec2(140, 0)))
+            if (fittedButton("Undo Last Point", 140.0f))
             {
                 // Rebuild spline without the last point
                 std::vector<glm::vec3> points;
@@ -249,7 +250,7 @@ void PathTool::drawConfigPanel()
             ImGui::SameLine();
         }
 
-        if (ImGui::Button("Cancel", ImVec2(80, 0)))
+        if (fittedButton("Cancel", 80.0f))
         {
             cancel();
         }

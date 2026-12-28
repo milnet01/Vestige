@@ -31,6 +31,10 @@ public:
     /// @brief Opens the file browser dialog.
     void open();
 
+    /// @brief Shows the Import Settings box for @a filePath on the next frame,
+    ///        as picking it in the file browser does.
+    void chooseFile(const std::filesystem::path& filePath);
+
     /// @brief Draws the dialog each frame. Call inside the ImGui frame.
     /// @param scene Scene to import into.
     /// @param resources ResourceManager for loading models/meshes.

@@ -1,0 +1,71 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file dialog_layout.h
+/// @brief Sizes and places dialog buttons by their text, so that none is cut
+///        off, drawn over another or outside its window at any text size.
+#pragma once
+
+#include <imgui.h>
+
+#include <algorithm>
+
+namespace Vestige
+{
+
+/// @brief How much larger the text is than the editor's normal 18 px; never
+///        below 1. Multiply a size chosen for normal text by it.
+inline float dialogScale()
+{
+    constexpr float NORMAL_FONT_SIZE = 18.0f;
+    return std::max(1.0f, ImGui::GetFontSize() / NORMAL_FONT_SIZE);
+}
+
+/// @brief A window size chosen for normal text, grown with the text and kept
+///        within the screen.
+inline ImVec2 dialogSize(float width, float height)
+{
+    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
+    return ImVec2(std::min(width * dialogScale(), screen.x * 0.95f),
+                  std::min(height * dialogScale(), screen.y * 0.95f));
+}
+
+/// @brief The width of a button that shows all of @a label.
+inline float fittedButtonWidth(const char* label, float minWidth = 0.0f)
+{
+    const float text = ImGui::CalcTextSize(label, nullptr, true).x;
+    return std::max(minWidth, text + ImGui::GetStyle().FramePadding.x * 2.0f);
+}
+
+/// @brief A button at least @a minWidth wide that shows all of @a label.
+inline bool fittedButton(const char* label, float minWidth = 0.0f)
+{
+    return ImGui::Button(label, ImVec2(fittedButtonWidth(label, minWidth), 0.0f));
+}
+
+/// @brief Puts the next item, @a width wide, beside the last one when the
+///        window has room for it, else on the next line. Not for a window that
+///        sizes itself to its contents: that one has to grow, so use SameLine.
+/// @return True when it goes beside the last item.
+inline bool sameLineIfFits(float width)
+{
+    const float edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float end = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width;
+    if (end > edge)
+    {
+        return false;
+    }
+    ImGui::SameLine();
+    return true;
+}
+
+/// @brief As sameLineIfFits(), against the window's right edge.
+inline void sameLineRightAligned(float width)
+{
+    if (sameLineIfFits(width))
+    {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width);
+    }
+}
+
+} // namespace Vestige

@@ -6,6 +6,7 @@
 #include "editor/tools/stair_tool.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/command_history.h"
+#include "editor/dialog_layout.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -167,12 +168,12 @@ void StairTool::drawConfigPanel()
         ImGui::Text("Calculated steps: %d", getStepCount());
 
         ImGui::Separator();
-        if (ImGui::Button("Place", ImVec2(120, 0)))
+        if (fittedButton("Place", 120.0f))
         {
             beginPlacing();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(80, 0)))
+        if (fittedButton("Cancel", 80.0f))
         {
             cancel();
         }

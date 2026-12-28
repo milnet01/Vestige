@@ -4,6 +4,7 @@
 /// @file import_dialog.cpp
 /// @brief ImportDialog implementation — file browser + import settings modal.
 #include "editor/panels/import_dialog.h"
+#include "editor/dialog_layout.h"
 #include "editor/editor_camera.h"
 #include "editor/selection.h"
 #include "core/logger.h"
@@ -17,6 +18,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cctype>
 #include <memory>
 
@@ -35,6 +37,15 @@ void ImportDialog::open()
     m_fileBrowser.Open();
 }
 
+void ImportDialog::chooseFile(const std::filesystem::path& filePath)
+{
+    m_selectedPath = filePath;
+    m_detectedFormat = detectFormat(m_selectedPath);
+    m_importScale = 1.0f;
+    m_showImportSettings = true;
+    analyzeFile();
+}
+
 void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& selection,
                         EditorCamera* editorCamera)
 {
@@ -43,12 +54,8 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
 
     if (m_fileBrowser.HasSelected())
     {
-        m_selectedPath = m_fileBrowser.GetSelected();
+        chooseFile(m_fileBrowser.GetSelected());
         m_fileBrowser.ClearSelected();
-        m_detectedFormat = detectFormat(m_selectedPath);
-        m_importScale = 1.0f;
-        m_showImportSettings = true;
-        analyzeFile();
     }
 
     // Open the import settings popup (must call OpenPopup before BeginPopupModal)
@@ -134,19 +141,18 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
         ImGui::Separator();
 
         // Centered Import / Cancel buttons
-        float buttonWidth = 120.0f;
-        float spacing = ImGui::GetStyle().ItemSpacing.x;
-        float totalWidth = buttonWidth * 2.0f + spacing;
-        float cursorX = ImGui::GetCursorPosX();
-        float availWidth = ImGui::GetContentRegionAvail().x;
-        ImGui::SetCursorPosX(cursorX + (availWidth - totalWidth) * 0.5f);
+        const float buttonWidth = 120.0f;
+        const float totalWidth = fittedButtonWidth("Import", buttonWidth)
+            + fittedButtonWidth("Cancel", buttonWidth) + ImGui::GetStyle().ItemSpacing.x;
+        const float freeWidth = ImGui::GetContentRegionAvail().x - totalWidth;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, freeWidth * 0.5f));
 
         bool canImport = scene && resources;
         if (!canImport)
         {
             ImGui::BeginDisabled();
         }
-        if (ImGui::Button("Import", ImVec2(buttonWidth, 0)))
+        if (fittedButton("Import", buttonWidth))
         {
             glm::vec3 spawnPos = editorCamera
                 ? editorCamera->getFocusPoint() : glm::vec3(0.0f);
@@ -159,7 +165,7 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(buttonWidth, 0)))
+        if (fittedButton("Cancel", buttonWidth))
         {
             ImGui::CloseCurrentPopup();
         }

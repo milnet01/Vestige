@@ -115,6 +115,8 @@ private:
     void drawLocalizationTab();
     void drawUpdatesTab();
     void drawFooter();
+    /// @brief The height drawFooter() takes, kept free below the content.
+    float footerHeight() const;
 
     /// @brief Capture-mode rebind modal (Phase 10 slice 13.5c).
     ///

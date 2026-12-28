@@ -5,6 +5,7 @@
 #include "editor/panels/update_dialog.h"
 
 #include "core/logger.h"
+#include "editor/dialog_layout.h"
 #include "editor/root_popup.h"
 #include "update/update_key.h"
 
@@ -27,7 +28,7 @@ void centreNextWindow(float width)
 {
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
                             ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(width, 0.0f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(dialogSize(width, 0.0f), ImGuiCond_Appearing);
 }
 }  // namespace
 
@@ -390,14 +391,14 @@ void UpdateDialog::drawOffer()
         m_stage = Stage::Idle;
         ImGui::CloseCurrentPopup();
     }
-    ImGui::SameLine();
+    sameLineIfFits(fittedButtonWidth("Skip this version"));
     if (ImGui::Button("Skip this version"))
     {
         changePreferences([offered](UpdateSettings& p) { p.skippedVersion = offered; });
         m_stage = Stage::Idle;
         ImGui::CloseCurrentPopup();
     }
-    ImGui::SameLine();
+    sameLineIfFits(fittedButtonWidth(inPlace ? "Update now" : "Open download page"));
     if (inPlace)
     {
         if (ImGui::Button("Update now"))

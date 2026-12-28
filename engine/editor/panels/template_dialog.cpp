@@ -5,6 +5,7 @@
 /// @brief Game type template dialog implementation.
 #include "editor/panels/template_dialog.h"
 #include "core/logger.h"
+#include "editor/dialog_layout.h"
 #include "editor/entity_factory.h"
 #include "editor/file_menu.h"
 #include "editor/selection.h"
@@ -221,7 +222,8 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
         ImGui::OpenPopup("New from Template");
     }
 
-    ImGui::SetNextWindowSize(ImVec2(600.0f, 450.0f), ImGuiCond_FirstUseEver);
+    // The user cannot resize it, so it takes its size anew each time it opens.
+    ImGui::SetNextWindowSize(dialogSize(600.0f, 450.0f), ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal("New from Template", &m_open,
                                 ImGuiWindowFlags_NoResize))
     {
@@ -230,8 +232,19 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
         ImGui::Text("Select a game type template:");
         ImGui::Separator();
 
+        // Kept free below the lists: a separator, the warning when it shows, and
+        // the row of buttons.
+        const char* unsavedWarning = "Unsaved changes will be lost! Click Create again to confirm.";
+        const float lineGap = ImGui::GetStyle().ItemSpacing.y;
+        float footerHeight = ImGui::GetFrameHeight() + lineGap * 2.0f + 1.0f;
+        if (m_showUnsavedWarning)
+        {
+            footerHeight += lineGap + ImGui::CalcTextSize(unsavedWarning, nullptr, false,
+                                                          ImGui::GetContentRegionAvail().x).y;
+        }
+
         // Template list (left side)
-        ImGui::BeginChild("##template_list", ImVec2(200.0f, -40.0f), true);
+        ImGui::BeginChild("##template_list", ImVec2(200.0f * dialogScale(), -footerHeight), true);
         for (int i = 0; i < static_cast<int>(templates.size()); ++i)
         {
             bool selected = (i == m_selectedTemplate);
@@ -246,7 +259,7 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
         ImGui::SameLine();
 
         // Template details (right side)
-        ImGui::BeginChild("##template_details", ImVec2(0.0f, -40.0f), true);
+        ImGui::BeginChild("##template_details", ImVec2(0.0f, -footerHeight), true);
         if (m_selectedTemplate >= 0 &&
             m_selectedTemplate < static_cast<int>(templates.size()))
         {
@@ -281,7 +294,14 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
 
         // Buttons
         ImGui::Separator();
-        if (ImGui::Button("Create", ImVec2(120.0f, 0.0f)))
+        if (m_showUnsavedWarning)
+        {
+            // Its own line: beside Create it pushed Cancel out of the window.
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.0f, 1.0f));
+            ImGui::TextWrapped("%s", unsavedWarning);
+            ImGui::PopStyleColor();
+        }
+        if (fittedButton("Create", 120.0f))
         {
             if (scene && resources)
             {
@@ -308,15 +328,8 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
             }
         }
 
-        if (m_showUnsavedWarning)
-        {
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f),
-                                "Unsaved changes will be lost! Click Create again to confirm.");
-        }
-
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)))
+        if (fittedButton("Cancel", 120.0f))
         {
             m_open = false;
             m_showUnsavedWarning = false;

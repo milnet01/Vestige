@@ -6,6 +6,7 @@
 #include "editor/tools/roof_tool.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/command_history.h"
+#include "editor/dialog_layout.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -121,12 +122,12 @@ void RoofTool::drawConfigPanel()
         ImGui::DragFloat("Overhang (m)", &overhang, 0.05f, 0.0f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
         ImGui::Separator();
-        if (ImGui::Button("Place", ImVec2(120, 0)))
+        if (fittedButton("Place", 120.0f))
         {
             beginPlacing();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(80, 0)))
+        if (fittedButton("Cancel", 80.0f))
         {
             cancel();
         }

@@ -7,6 +7,7 @@
 #include "editor/panels/terrain_panel.h"
 #include "editor/command_history.h"
 #include "editor/commands/terrain_sculpt_command.h"
+#include "editor/dialog_layout.h"
 #include "environment/terrain.h"
 #include "core/logger.h"
 
@@ -144,7 +145,7 @@ void TerrainPanel::drawPaintSection(TerrainBrush& brush, Terrain& terrain, Comma
     ImGui::Text("Paint Layer:");
     for (int i = 0; i < 4; ++i)
     {
-        if (i > 0) ImGui::SameLine();
+        if (i > 0) sameLineIfFits(fittedButtonWidth(LAYER_NAMES[i], 60.0f));
 
         // Color preview square
         ImVec4 colors[4] = {
@@ -161,7 +162,7 @@ void TerrainPanel::drawPaintSection(TerrainBrush& brush, Terrain& terrain, Comma
             ImGui::PushStyleColor(ImGuiCol_Button, colors[i]);
         }
 
-        if (ImGui::Button(LAYER_NAMES[i], ImVec2(60, 0)))
+        if (fittedButton(LAYER_NAMES[i], 60.0f))
         {
             brush.paintChannel = i;
         }

@@ -3,13 +3,15 @@
 
 /// @file test_unsaved_work.cpp
 /// @brief Review 2026-12-23: ways the editor could lose a user's work
-///        (3D_E-1456, 1457, 1459, 1460, 1461, 1462, 1472, 1475).
+///        (3D_E-1456, 1457, 1459, 1460, 1461, 1462, 1472, 1475), and the
+///        layout of the dialogs that decide about it (3D_E-1795).
 #include "editor/command_history.h"
 #include "core/i_system.h"
 #include "core/system_registry.h"
 #include "core/world_clock.h"
 #include "editor/file_menu.h"
 #include "editor/imgui_key_filter.h"
+#include "editor/panels/template_dialog.h"
 #include "editor/panels/update_dialog.h"
 #include "editor/prefab_system.h"
 #include "editor/recent_files.h"
@@ -32,6 +34,7 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
+#include "dialog_driver.h"
 #include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
 #include "test_helpers.h"
 
@@ -48,6 +51,7 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 
 using namespace Vestige;
 using Vestige::Test::GLTestFixture;
@@ -971,4 +975,161 @@ TEST(ViewKeys, ATextFieldOrPopupKeepsThem_1477)
     frame(false, true);
     frame(false, false);
     EXPECT_TRUE(imguiTakesViewKey(GLFW_KEY_ESCAPE)) << "Escape closes the popup first";
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1795: no button of a file dialog lies over another, at normal text or
+// at twice that size
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+class FileDialogs : public ::testing::TestWithParam<float>
+{
+protected:
+    ScopedConfig config;
+};
+
+}  // namespace
+
+INSTANTIATE_TEST_SUITE_P(TextSizes, FileDialogs, ::testing::Values(1.0f, 2.0f),
+                         [](const auto& info) { return info.param > 1.5f ? "Large" : "Normal"; });
+
+TEST_P(FileDialogs, CancelKeepsTheProgramTheSceneAndTheAutosave_1795)
+{
+    Editing editing;
+    editing.menu.setCurrentScenePath(config.root / "garden.scene");
+    editing.scene.createEntity("Unsaved");
+    editing.menu.markDirty();
+    writeText(config.autoSave(), OFFERED);
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+
+    editing.menu.requestQuit();
+    driver.expectButtonsShown("Unsaved Changes", {"Don't Save", "Cancel", "Save", "Save As..."});
+    driver.click("Unsaved Changes", "Cancel");
+    EXPECT_FALSE(editing.menu.shouldQuit()) << "Cancel quit the editor";
+    EXPECT_TRUE(editing.menu.isDirty());
+    EXPECT_NE(editing.scene.findEntity("Unsaved"), nullptr);
+    EXPECT_EQ(readText(config.autoSave()), OFFERED) << "Cancel removed the autosave";
+
+    // The box really closed, and Don't Save still does what it says.
+    editing.menu.requestQuit();
+    driver.click("Unsaved Changes", "Don't Save");
+    EXPECT_TRUE(editing.menu.shouldQuit());
+}
+
+TEST_P(FileDialogs, ButtonsOfAnUntitledScene_1795)
+{
+    Editing editing;
+    editing.menu.markDirty();
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    editing.menu.requestQuit();
+    driver.expectButtonsShown("Unsaved Changes", {"Don't Save", "Cancel", "Save As..."});
+}
+
+TEST_P(FileDialogs, ButtonsOfReplaceRecoverAndSceneProblem_1795)
+{
+    writeScene(config.root / "other.scene", "Other");
+    {
+        Editing editing;
+        Vestige::Test::DialogDriver driver(GetParam(), [&]()
+        { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+        editing.menu.chooseSavePath(&editing.scene, editing.selection, config.root / "other.scene");
+        driver.expectButtonsShown("Replace Scene", {"Replace", "Cancel"});
+        driver.click("Replace Scene", "Cancel");
+        SceneSerializerResult failed;
+        failed.errorMessage = "broken";
+        editing.menu.reportLoad("broken.scene", failed);
+        driver.expectButtonsShown("Scene Problem", {"OK"});
+    }
+    writeText(config.autoSave(), OFFERED);
+    Editing editing;
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    driver.expectButtonsShown("Recover Auto-Save", {"Recover", "Discard"});
+}
+
+// Each button, clicked in the middle of where it is drawn, does what it says.
+TEST_P(FileDialogs, EachButtonDoesWhatItsLabelSays_1795)
+{
+    const fs::path garden = config.root / "garden.scene";
+    writeScene(garden, "Old");
+    {
+        Editing editing;
+        Vestige::Test::DialogDriver driver(GetParam(), [&]()
+        { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+        editing.menu.setCurrentScenePath(garden);
+        editing.scene.createEntity("New");
+
+        editing.menu.markDirty();
+        editing.menu.requestQuit();
+        driver.click("Unsaved Changes", "Save");
+        EXPECT_TRUE(editing.menu.shouldQuit()) << "Save goes on to quit";
+        EXPECT_FALSE(editing.menu.isDirty());
+        EXPECT_NE(readText(garden).find("\"New\""), std::string::npos) << "Save did not save";
+    }
+    {
+        Editing editing;
+        Vestige::Test::DialogDriver driver(GetParam(), [&]()
+        { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+        editing.menu.setCurrentScenePath(garden);
+        editing.menu.markDirty();
+        editing.menu.requestQuit();
+        driver.click("Unsaved Changes", "Save As...");
+        driver.frames(2);
+        const ImGuiWindow* open = ImGui::GetTopMostPopupModal();
+        ASSERT_NE(open, nullptr) << "Save As opened nothing";
+        EXPECT_NE(std::string(open->Name).find("Save Scene As"), std::string::npos) << open->Name;
+        EXPECT_FALSE(editing.menu.shouldQuit());
+        EXPECT_TRUE(editing.menu.isDirty());
+    }
+    {
+        Editing editing;
+        Vestige::Test::DialogDriver driver(GetParam(), [&]()
+        { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+        editing.scene.createEntity("Replacement");
+        editing.menu.chooseSavePath(&editing.scene, editing.selection, garden);
+        driver.click("Replace Scene", "Cancel");
+        EXPECT_EQ(readText(garden).find("Replacement"), std::string::npos) << "Cancel replaced it";
+        editing.menu.chooseSavePath(&editing.scene, editing.selection, garden);
+        driver.click("Replace Scene", "Replace");
+        EXPECT_NE(readText(garden).find("Replacement"), std::string::npos);
+    }
+    for (const bool recover : {true, false})
+    {
+        writeScene(config.autoSave(), "Recovered");
+        Editing editing;
+        ASSERT_TRUE(editing.menu.hasRecoveryOffer());
+        Vestige::Test::DialogDriver driver(GetParam(), [&]()
+        { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+        driver.click("Recover Auto-Save", recover ? "Recover" : "Discard");
+        EXPECT_FALSE(editing.menu.hasRecoveryOffer());
+        EXPECT_EQ(editing.scene.findEntity("Recovered") != nullptr, recover);
+        EXPECT_EQ(fs::exists(config.autoSave()), recover);
+    }
+}
+
+TEST_P(FileDialogs, TemplateWarningLeavesCancelOnTheWindow_1795)
+{
+    Editing editing;
+    editing.menu.markDirty();
+    TemplateDialog dialog;
+    bool isAsked = true;
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    {
+        if (std::exchange(isAsked, false))
+        {
+            dialog.open();  // needs a frame, as the menu item has
+        }
+        dialog.draw(&editing.scene, &editing.resources, nullptr, editing.selection, editing.menu);
+    });
+    driver.expectButtonsShown("New from Template", {"Create", "Cancel"});
+    driver.click("New from Template", "Create");  // asks for a second click
+    ASSERT_TRUE(dialog.isOpen());
+    driver.expectButtonsShown("New from Template", {"Create", "Cancel"});
+    driver.click("New from Template", "Cancel");
+    EXPECT_FALSE(dialog.isOpen());
 }

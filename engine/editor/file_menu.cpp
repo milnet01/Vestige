@@ -5,6 +5,7 @@
 /// @brief File menu implementation — save/load, unsaved changes dialog, auto-save, recent files.
 #include "editor/file_menu.h"
 #include "editor/command_history.h"
+#include "editor/dialog_layout.h"
 #include "editor/root_popup.h"
 #include "editor/scene_serializer.h"
 #include "environment/foliage_manager.h"
@@ -206,7 +207,6 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
-    // Ensure the modal is wide enough for three buttons with spacing
     ImGui::SetNextWindowSizeConstraints(ImVec2(420, 0), ImVec2(FLT_MAX, FLT_MAX));
 
     if (ImGui::BeginPopupModal("Unsaved Changes", nullptr,
@@ -223,27 +223,22 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
         ImGui::Separator();
         ImGui::Spacing();
 
-        // Buttons: Don't Save | Cancel | [Save] | Save As
-        // "Don't Save" left-aligned, rest right-aligned
-        float buttonW = 120.0f;
-        float spacing = ImGui::GetStyle().ItemSpacing.x;
-        bool hasExistingPath = !m_currentScenePath.empty();
+        // Buttons: Don't Save | Cancel | [Save] | Save As. Each follows the
+        // last, so the box grows to hold them: a place worked out from the
+        // box's own width put Cancel over Don't Save (3D_E-1795).
+        const float buttonW = 120.0f;
+        const bool hasExistingPath = !m_currentScenePath.empty();
 
-        if (ImGui::Button("Don't Save", ImVec2(buttonW, 0)))
+        if (fittedButton("Don't Save", buttonW))
         {
             ImGui::CloseCurrentPopup();
             discardUnsavedChanges(scene, selection);
         }
 
-        ImGui::SameLine();
+        // A wide gap keeps the one button that loses work apart from the rest.
+        ImGui::SameLine(0.0f, ImGui::GetFontSize() * 2.0f);
 
-        // Right-align the remaining buttons
-        float rightEdge = ImGui::GetWindowContentRegionMax().x;
-        int rightButtonCount = hasExistingPath ? 3 : 2;  // Cancel + [Save] + Save As
-        ImGui::SetCursorPosX(rightEdge - static_cast<float>(rightButtonCount) * buttonW
-                             - static_cast<float>(rightButtonCount - 1) * spacing);
-
-        if (ImGui::Button("Cancel", ImVec2(buttonW, 0)))
+        if (fittedButton("Cancel", buttonW))
         {
             ImGui::CloseCurrentPopup();
             m_pendingAction = PendingAction::NONE;
@@ -254,7 +249,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
         // "Save" only shown when a file path exists (overwrites without prompting)
         if (hasExistingPath)
         {
-            if (ImGui::Button("Save", ImVec2(buttonW, 0)))
+            if (fittedButton("Save", buttonW))
             {
                 ImGui::CloseCurrentPopup();
                 saveScene(scene);
@@ -272,7 +267,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
             ImGui::SameLine();
         }
 
-        if (ImGui::Button("Save As...", ImVec2(buttonW, 0)))
+        if (fittedButton("Save As...", buttonW))
         {
             ImGui::CloseCurrentPopup();
             saveSceneAs(scene);
@@ -731,13 +726,13 @@ void FileMenu::drawReplaceModal(Scene* scene, Selection& selection)
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
-        if (ImGui::Button("Replace", ImVec2(120, 0)))
+        if (fittedButton("Replace", 120.0f))
         {
             ImGui::CloseCurrentPopup();
             confirmReplace(scene, selection);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120, 0)))
+        if (fittedButton("Cancel", 120.0f))
         {
             ImGui::CloseCurrentPopup();
             cancelReplace();
@@ -1257,7 +1252,7 @@ void FileMenu::drawLoadProblemModal()
         ImGui::TextUnformatted(m_loadProblem.c_str());
         ImGui::PopTextWrapPos();
         ImGui::Spacing();
-        if (ImGui::Button("OK", ImVec2(120, 0)))
+        if (fittedButton("OK", 120.0f))
         {
             ImGui::CloseCurrentPopup();
         }
@@ -1295,7 +1290,7 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
         ImGui::Separator();
         ImGui::Spacing();
 
-        if (ImGui::Button("Recover", ImVec2(120, 0)))
+        if (fittedButton("Recover", 120.0f))
         {
             ImGui::CloseCurrentPopup();
             recoverAutoSave(scene, selection);
@@ -1303,7 +1298,7 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
 
         ImGui::SameLine();
 
-        if (ImGui::Button("Discard", ImVec2(120, 0)))
+        if (fittedButton("Discard", 120.0f))
         {
             ImGui::CloseCurrentPopup();
             discardAutoSave();

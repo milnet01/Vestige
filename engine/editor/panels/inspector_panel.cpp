@@ -9,6 +9,7 @@
 #include "editor/panels/water_presets.h"
 #include "editor/light_color.h"
 #include "editor/command_history.h"
+#include "editor/dialog_layout.h"
 #include "editor/commands/transform_command.h"
 #include "editor/commands/clear_matrix_override_command.h"
 #include "editor/commands/entity_property_command.h"
@@ -1224,10 +1225,10 @@ void InspectorPanel::drawMaterial(Material& material)
 
         // Save button with name input
         static char saveNameBuf[128] = "";
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 80.0f);
+        ImGui::SetNextItemWidth(-(fittedButtonWidth("Save", 70.0f) + ImGui::GetStyle().ItemSpacing.x));
         ImGui::InputTextWithHint("##MatSaveName", "preset name", saveNameBuf, sizeof(saveNameBuf));
         ImGui::SameLine();
-        if (ImGui::Button("Save", ImVec2(70, 0)))
+        if (fittedButton("Save", 70.0f))
         {
             std::string saveName(saveNameBuf);
             if (!saveName.empty())
@@ -1258,7 +1259,7 @@ void InspectorPanel::drawMaterial(Material& material)
             {
                 items.push_back(p.c_str());
             }
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 80.0f);
+            ImGui::SetNextItemWidth(-(fittedButtonWidth("Load", 70.0f) + ImGui::GetStyle().ItemSpacing.x));
             ImGui::Combo("##MatLoadPreset", &selectedPreset, items.data(),
                          static_cast<int>(items.size()));
             if (ImGui::IsItemActivated())
@@ -1266,7 +1267,7 @@ void InspectorPanel::drawMaterial(Material& material)
                 m_presetsStale = true;  // re-read for the open list
             }
             ImGui::SameLine();
-            if (ImGui::Button("Load", ImVec2(70, 0)) && selectedPreset >= 0
+            if (fittedButton("Load", 70.0f) && selectedPreset >= 0
                 && selectedPreset < static_cast<int>(presets.size()))
             {
                 MaterialLibrary::loadMaterial(presets[static_cast<size_t>(selectedPreset)], material,

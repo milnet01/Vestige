@@ -6,6 +6,7 @@
 #include "editor/panels/welcome_panel.h"
 
 #include "core/logger.h"
+#include "editor/dialog_layout.h"
 #include "utils/atomic_write.h"
 
 #include <imgui.h>
@@ -41,7 +42,7 @@ void WelcomePanel::draw()
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(600, 500), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(600.0f, 500.0f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Welcome to Vestige", &m_open))
     {
         ImGui::End();
@@ -76,8 +77,8 @@ void WelcomePanel::draw()
         }
     }
 
-    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 80.0f);
-    if (ImGui::Button("Close", ImVec2(80, 0)))
+    sameLineRightAligned(fittedButtonWidth("Close", 80.0f));
+    if (fittedButton("Close", 80.0f))
     {
         m_open = false;
         if (!m_shownBefore)

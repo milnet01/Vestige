@@ -82,6 +82,7 @@ add_executable(vestige_tests
     test_scene_serializer.cpp
     test_file_menu.cpp
     test_unsaved_work.cpp
+    test_dialog_layout.cpp
     test_config_sandbox.cpp
     test_review_b5_l1.cpp
     test_review_b5_l2.cpp

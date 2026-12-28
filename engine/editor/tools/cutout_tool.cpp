@@ -6,6 +6,7 @@
 #include "editor/tools/cutout_tool.h"
 #include "editor/command_history.h"
 #include "editor/commands/cutout_opening_command.h"
+#include "editor/dialog_layout.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -240,12 +241,12 @@ void CutoutTool::drawConfigDialog(Scene& scene, ResourceManager& /*resources*/,
         clampParameters();
 
         ImGui::Separator();
-        if (ImGui::Button("Apply", ImVec2(120, 0)))
+        if (fittedButton("Apply", 120.0f))
         {
             applyOpening(scene, history);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(80, 0)))
+        if (fittedButton("Cancel", 80.0f))
         {
             cancel();
         }

@@ -6,6 +6,7 @@
 #include "editor/tools/room_tool.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/command_history.h"
+#include "editor/dialog_layout.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -106,18 +107,18 @@ void RoomTool::drawDimensionDialog(Scene& scene, ResourceManager& resources,
         ImGui::DragFloat3("##pos", &m_clickPosition.x, 0.1f);
 
         ImGui::Separator();
-        if (ImGui::Button("Create", ImVec2(120, 0)))
+        if (fittedButton("Create", 120.0f))
         {
             createRoom(m_clickPosition, scene, resources, history);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Place by Click", ImVec2(120, 0)))
+        if (fittedButton("Place by Click", 120.0f))
         {
             m_state = State::WAITING_CORNER;
             Logger::info("RoomTool: switched to click-to-place mode");
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(80, 0)))
+        if (fittedButton("Cancel", 80.0f))
         {
             cancel();
         }

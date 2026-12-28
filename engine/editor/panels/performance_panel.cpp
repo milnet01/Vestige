@@ -6,6 +6,7 @@
 #include "editor/panels/performance_panel.h"
 #include "core/timer.h"
 #include "core/window.h"
+#include "editor/dialog_layout.h"
 #include "profiler/performance_profiler.h"
 #include "renderer/renderer.h"
 
@@ -90,9 +91,9 @@ void PerformancePanel::drawOverviewTab(PerformanceProfiler& profiler,
                                      : ImVec4(1.0f, 0.3f, 0.2f, 1.0f);
 
     ImGui::TextColored(fpsColor, "%.0f FPS", static_cast<double>(fps));
-    ImGui::SameLine(120);
+    ImGui::SameLine(120.0f * dialogScale());
     ImGui::Text("%.2f ms", static_cast<double>(frameMs));
-    ImGui::SameLine(240);
+    ImGui::SameLine(240.0f * dialogScale());
     ImGui::Text("Avg: %.2f ms", static_cast<double>(profiler.getAvgFrameTimeMs()));
 
     ImGui::Text("Min: %.2f ms  Max: %.2f ms",
@@ -115,7 +116,7 @@ void PerformancePanel::drawOverviewTab(PerformanceProfiler& profiler,
             mode = 2;
         }
 
-        ImGui::SameLine(240);
+        ImGui::SameLine(240.0f * dialogScale());
         ImGui::TextDisabled("%s", frameCapLabel(cap, vsync).c_str());
 
         if (ImGui::RadioButton("Uncapped", mode == 0))
