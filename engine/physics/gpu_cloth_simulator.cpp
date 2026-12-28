@@ -1157,7 +1157,9 @@ void GpuClothSimulator::dispatchNormalsShader(GLuint particleGroups)
     m_normalsShader.setUInt("u_gridW",         m_gridW);
     m_normalsShader.setUInt("u_gridH",         m_gridH);
     glDispatchCompute(particleGroups, 1, 1);
-    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+    // BUFFER_UPDATE too: this is the last pass to run before the CPU reads the
+    // results back or uploads pins, and it covers the passes before it as well.
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 }
 
 void GpuClothSimulator::syncBuffersOnly()

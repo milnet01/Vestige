@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include "gl_barrier_watch.h"
 #include "gl_test_fixture.h"
 #include "physics/cloth_solver_backend.h"
 #include "physics/cloth_wind_model.h"
@@ -1599,6 +1600,38 @@ TEST_F(GpuClothLraRebuild, RebuildUsesTheCurrentPositions)
     }
     ASSERT_GT(moved, 0.05f) << "the cloth did not fold";
     EXPECT_LT(worst, 1e-3f) << "a tether was built from stale positions";
+}
+
+class GpuClothBufferUpdates : public ::Vestige::Test::GLTestFixture {};
+
+// 3D_E-1505: a strict driver may give an upload or read-back stale data unless
+// a barrier after the dispatch names buffer updates. Sleeping is off because
+// the sleep check brings a barrier of its own.
+TEST_F(GpuClothBufferUpdates, EveryReadBackAndUploadFollowsItsBarrier)
+{
+    ClothConfig cfg = smallGpuConfig();
+    cfg.sleepThreshold = 0.0f;
+    GpuClothSimulator sim;
+    sim.setShaderPath(VESTIGE_SHADER_DIR);
+    sim.initialize(cfg, 0);
+    if (!sim.isInitialized() || !sim.hasShaders())
+    {
+        GTEST_SKIP() << "GPU compute pipeline unavailable";
+    }
+
+    const Vestige::Test::ScopedBufferUpdateBarrierWatch watch;
+    sim.simulate(1.0f / 60.0f);
+    sim.getPositions();
+    EXPECT_EQ(watch.unguarded(), 0) << "reading the positions after simulate";
+    sim.syncBuffersOnly();
+    sim.getNormals();
+    EXPECT_EQ(watch.unguarded(), 0) << "reading the normals after syncBuffersOnly";
+    sim.simulate(1.0f / 60.0f);
+    sim.pinParticle(0, glm::vec3(0.0f, 1.0f, 0.0f));
+    sim.simulate(1.0f / 60.0f);
+    EXPECT_EQ(watch.unguarded(), 0) << "uploading a new pin after simulate";
+    sim.reset();
+    EXPECT_EQ(watch.unguarded(), 0) << "uploading the start pose after simulate";
 }
 
 class GpuClothDebugGroups : public ::Vestige::Test::GLTestFixture {};
