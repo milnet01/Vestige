@@ -98,6 +98,7 @@
   "ui.settings.accessibility.freeze_gi": "Freeze lighting updates (reduced motion)",
   "ui.settings.accessibility.safe_preset": "Safe visual preset",
   "ui.settings.accessibility.safe_preset_apply": "Apply",
+  "ui.settings.accessibility.ui_scale.auto": "Automatic",
   "ui.settings.accessibility.ui_scale.1_0x": "1.0×",
   "ui.settings.accessibility.ui_scale.1_25x": "1.25×",
   "ui.settings.accessibility.ui_scale.1_5x": "1.5×",

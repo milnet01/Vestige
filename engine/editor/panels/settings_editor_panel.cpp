@@ -655,18 +655,17 @@ void SettingsEditorPanel::drawAccessibilityTab()
     ImGui::TextDisabled("Accessibility");
     ImGui::Separator();
 
-    // UI scale: "no choice made", then the wire strings
-    // (core/accessibility_wire_strings.h, as are the three combos below).
+    // The entries are the stored strings (core/accessibility_wire_strings.h, as
+    // are the three combos below), but "auto" says what it stands for here.
     char automatic[48];
     std::snprintf(automatic, sizeof(automatic), "Automatic (%.4gx)",
                   static_cast<double>(m_screenUiScale));
-    std::array<const char*, kUiScaleWireStrings.size() + 1> scales{automatic};
-    std::copy(kUiScaleWireStrings.begin(), kUiScaleWireStrings.end(), scales.begin() + 1);
-    int scaleIdx = wireStringIndex(kUiScaleWireStrings, p.accessibility.uiScalePreset) + 1;
+    auto scales = kUiScaleSettingWireStrings;
+    scales[0] = automatic;
+    int scaleIdx = std::max(0, wireStringIndex(kUiScaleSettingWireStrings, p.accessibility.uiScalePreset));
     if (ImGui::Combo("UI scale", &scaleIdx, scales.data(), static_cast<int>(scales.size())))
     {
-        const std::string s = scaleIdx == 0
-            ? UI_SCALE_AUTO : kUiScaleWireStrings[static_cast<std::size_t>(scaleIdx - 1)];
+        const std::string s = kUiScaleSettingWireStrings[static_cast<std::size_t>(scaleIdx)];
         m_editor->mutate([s](Settings& set) { set.accessibility.uiScalePreset = s; });
     }
     ImGui::SetItemTooltip("The size of the editor's text and buttons, and of the game's menus.\n"

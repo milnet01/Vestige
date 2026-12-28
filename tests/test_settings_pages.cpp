@@ -227,7 +227,7 @@ TEST(ControlsSettingsPage, FrameHookShowsPending)
 TEST(AccessibilitySettingsPage, DropdownsWriteTheStoredStrings)
 {
     AccessibilityFixture f;
-    f.page.interfaceScale->choose(2);
+    f.page.interfaceScale->choose(3);
     f.page.subtitleSize->choose(3);
     f.page.narratorStyle->choose(0);
     f.page.colourVisionFilter->choose(1);
@@ -236,6 +236,20 @@ TEST(AccessibilitySettingsPage, DropdownsWriteTheStoredStrings)
     EXPECT_EQ(a.subtitleSize, "xl");
     EXPECT_EQ(a.subtitleNarratorStyle, "italic");
     EXPECT_EQ(a.colorVisionFilter, "protanopia");
+}
+
+// A size chosen here must not be the end of following the screen.
+TEST(AccessibilitySettingsPage, TheInterfaceScaleShowsAndOffersAutomatic_1814)
+{
+    AccessibilityFixture f;
+    runFrameHooks(f.page.root);
+    EXPECT_EQ(f.page.interfaceScale->selectedIndex, 0);
+    f.page.interfaceScale->choose(1);
+    EXPECT_EQ(f.pending().accessibility.uiScalePreset, "1.0x");
+    runFrameHooks(f.page.root);
+    EXPECT_EQ(f.page.interfaceScale->selectedIndex, 1);
+    f.page.interfaceScale->choose(0);
+    EXPECT_EQ(f.pending().accessibility.uiScalePreset, "auto");
 }
 
 TEST(AccessibilitySettingsPage, CheckboxesWriteTheirFields)
@@ -286,7 +300,7 @@ TEST(AccessibilitySettingsPage, FrameHookShowsPending)
         s.accessibility.postProcess.reduceMotionGi = true;
     });
     runFrameHooks(f.page.root);
-    EXPECT_EQ(f.page.interfaceScale->selectedIndex, 3);
+    EXPECT_EQ(f.page.interfaceScale->selectedIndex, 4);
     EXPECT_EQ(f.page.subtitleSize->selectedIndex, 0);
     EXPECT_EQ(f.page.narratorStyle->selectedIndex, 0);
     EXPECT_EQ(f.page.colourVisionFilter->selectedIndex, 3);

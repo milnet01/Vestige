@@ -41,6 +41,12 @@ public:
     ///        frames, before ImGui::NewFrame().
     void apply(float scale);
 
+    /// @brief Keeps the scale in ImGui's layout file, beside the window sizes it
+    ///        is part of, so that a window saved at one scale opens rightly at
+    ///        another. Call it once, before the first frame; this object must
+    ///        then outlive the ImGui context.
+    void saveWithLayout();
+
     /// @brief The scale in use.
     float current() const { return m_scale; }
 
@@ -54,10 +60,20 @@ private:
         ImVec2 posSet;
     };
 
-    /// @brief Resizes floating windows with their text, within the screen.
-    void scaleFloatingWindows(float oldScale, float newScale);
+    /// @brief Resizes floating windows with their text, within the screen: those
+    ///        on show and those the layout file has.
+    void scaleWindows(float oldScale, float newScale);
+
+    /// @brief Works out and remembers where one window goes; sizeSet and posSet
+    ///        of the result are its new size and position.
+    const WindowPlace& scaledPlace(ImGuiID id, ImVec2 size, ImVec2 pos,
+                                   float oldScale, float newScale);
+
+    std::string layoutText() const;
+    void readLayoutLine(const std::string& line);
 
     float m_scale = 1.0f;
+    float m_savedScale = 1.0f;  ///< What the layout file was saved at.
     ImGuiStyle m_style;
     ImGuizmo::Style m_gizmoStyle;
     ImPlotStyle m_plotStyle;

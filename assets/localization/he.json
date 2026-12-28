@@ -98,6 +98,7 @@
   "ui.settings.accessibility.freeze_gi": "הקפאת עדכוני תאורה (תנועה מופחתת)",
   "ui.settings.accessibility.safe_preset": "הגדרה חזותית בטוחה",
   "ui.settings.accessibility.safe_preset_apply": "החלה",
+  "ui.settings.accessibility.ui_scale.auto": "אוטומטי",
   "ui.settings.accessibility.ui_scale.1_0x": "1.0×",
   "ui.settings.accessibility.ui_scale.1_25x": "1.25×",
   "ui.settings.accessibility.ui_scale.1_5x": "1.5×",

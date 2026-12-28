@@ -490,7 +490,7 @@ void AssetBrowserPanel::drawGrid()
     // Back button if not at root
     if (m_currentPath != m_rootPath)
     {
-        if (ImGui::Button("<- Back", ImVec2(fittedButtonWidth("<- Back", cellSize), 0.0f)))
+        if (ImGui::Button("<- Back", ImVec2(fittedButtonWidth("<- Back", cellSize), scaledPx(24.0f))))
         {
             namespace fs = std::filesystem;
             m_currentPath = fs::path(m_currentPath).parent_path().string();

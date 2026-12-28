@@ -17,7 +17,9 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace ax::NodeEditor
 {
@@ -29,10 +31,6 @@ enum class SaveReasonFlags : uint32_t;  // forward-declared to avoid pulling
 
 namespace Vestige
 {
-
-/// @brief A saved layout with its node places and view multiplied by
-///        @a factor. Text that is not a layout comes back as it is.
-std::string scaleNodeLayout(const std::string& layoutJson, float factor);
 
 /// @brief Owns and renders one node-editor canvas.
 ///
@@ -70,8 +68,8 @@ public:
     /// @brief Open the canvas for rendering. Always pair with endCanvas().
     /// @param idName ImGui ID for this canvas — must be stable across frames.
     /// @return True if rendering should proceed (always true after init).
-    /// At a new editor text scale the canvas is made anew first: its nodes keep
-    /// their places relative to each other as their text grows.
+    /// At a new editor text scale the canvas is made anew first: nodes, gaps and
+    /// text grow alike around the middle of the view, at the same zoom.
     bool beginCanvas(const char* idName);
 
     /// @brief Close the canvas. Must be called if beginCanvas() returned true.
@@ -134,8 +132,14 @@ private:
 
     ax::NodeEditor::EditorContext* m_context = nullptr;
     std::string m_settingsFile;
-    std::string m_layout;     ///< The saved layout, at text scale 1.
+    /// The layout as saved: node lengths at text scale 1, for every graph ever
+    /// drawn; the view as it was at its "text_scale".
+    std::string m_layout;
     std::string m_loadCache;  ///< The layout at m_scale, as the size call left it.
+    /// Where setNodePosition() put nodes since the last save, at text scale 1.
+    std::unordered_map<uintptr_t, std::pair<float, float>> m_placedNodes;
+    float m_canvasWidth = 0.0f;   ///< The room for the canvas this frame.
+    float m_canvasHeight = 0.0f;
     float m_scale = 1.0f;     ///< The text scale the canvas was made for.
     bool m_isShuttingDown = false;  ///< Set for the duration of shutdown().
 

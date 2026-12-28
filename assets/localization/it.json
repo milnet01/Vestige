@@ -98,6 +98,7 @@
   "ui.settings.accessibility.freeze_gi": "Congela l’illuminazione (movimento ridotto)",
   "ui.settings.accessibility.safe_preset": "Preimpostazione visiva sicura",
   "ui.settings.accessibility.safe_preset_apply": "Applica",
+  "ui.settings.accessibility.ui_scale.auto": "Automatica",
   "ui.settings.accessibility.ui_scale.1_0x": "1,0×",
   "ui.settings.accessibility.ui_scale.1_25x": "1,25×",
   "ui.settings.accessibility.ui_scale.1_5x": "1,5×",

@@ -10,8 +10,11 @@
 #include <imgui_node_editor.h>
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 namespace Vestige
@@ -98,52 +101,147 @@ ed::Style scaledCanvasStyle(float scale)
     return style;
 }
 
-} // namespace
-
-std::string scaleNodeLayout(const std::string& layoutJson, float factor)
+/// @brief Where the canvas draws a stored length: a whole pixel, as the library
+///        keeps only those.
+double canvasPx(double stored, float scale)
 {
-    if (factor == 1.0f)
+    return std::round(stored * static_cast<double>(scale));
+}
+
+nlohmann::json parseLayout(const std::string& layoutJson)
+{
+    return nlohmann::json::parse(layoutJson, nullptr, /*allow_exceptions=*/false);
+}
+
+/// @brief The number at @a path in @a root, if there is one.
+std::optional<double> numberAt(const nlohmann::json& root, const char* path)
+{
+    const nlohmann::json::json_pointer pointer(path);
+    if (!root.contains(pointer) || !root[pointer].is_number())
     {
-        return layoutJson;
+        return std::nullopt;
     }
-    nlohmann::json layout = nlohmann::json::parse(layoutJson, nullptr, /*allow_exceptions=*/false);
+    return root[pointer].get<double>();
+}
+
+/// The parts of a saved node that are lengths on the canvas.
+constexpr std::array<const char*, 4> NODE_LENGTHS = {
+    "/location/x", "/location/y", "/group_size/x", "/group_size/y"};
+
+/// @brief Turns the view saved at another text scale into one for @a scale: the
+///        same middle at the same zoom. The library would fit the area that was
+///        seen into the canvas, and so shrink the enlarged text again.
+void moveViewToScale(nlohmann::json& view, float scale, ImVec2 canvasSize)
+{
+    const double factor =
+        static_cast<double>(scale) / numberAt(view, "/text_scale").value_or(1.0);
+    const auto left = numberAt(view, "/visible_rect/min/x");
+    const auto top = numberAt(view, "/visible_rect/min/y");
+    const auto right = numberAt(view, "/visible_rect/max/x");
+    const auto bottom = numberAt(view, "/visible_rect/max/y");
+    const double zoom = numberAt(view, "/zoom").value_or(0.0);
+    if (factor == 1.0 || !left || !top || !right || !bottom || *left >= *right
+        || *top >= *bottom || zoom <= 0.0)
+    {
+        return;
+    }
+    view["scroll"]["x"] = (*left + *right) * 0.5 * factor * zoom - static_cast<double>(canvasSize.x) * 0.5;
+    view["scroll"]["y"] = (*top + *bottom) * 0.5 * factor * zoom - static_cast<double>(canvasSize.y) * 0.5;
+    // Empty, so that the library takes the scroll and the zoom.
+    view["visible_rect"]["max"] = view["visible_rect"]["min"];
+}
+
+/// @brief The stored layout as the library reads it on a canvas of @a scale.
+std::string layoutForCanvas(const std::string& stored, float scale, ImVec2 canvasSize)
+{
+    nlohmann::json layout = parseLayout(stored);
     if (!layout.is_object())
     {
-        return layoutJson;  // the library reports it
+        return stored;  // the library reports it
     }
-    const auto scalePoint = [factor](nlohmann::json& holder, const char* key)
-    {
-        if (!holder.is_object() || !holder.contains(key) || !holder[key].is_object())
-        {
-            return;
-        }
-        for (const char* axis : {"x", "y"})
-        {
-            if (holder[key].contains(axis) && holder[key][axis].is_number())
-            {
-                holder[key][axis] = holder[key][axis].get<float>() * factor;
-            }
-        }
-    };
     if (layout.contains("nodes") && layout["nodes"].is_object())
     {
         for (auto& node : layout["nodes"])
         {
-            scalePoint(node, "location");
-            scalePoint(node, "group_size");
+            for (const char* length : NODE_LENGTHS)
+            {
+                if (const auto value = numberAt(node, length))
+                {
+                    node[nlohmann::json::json_pointer(length)] = canvasPx(*value, scale);
+                }
+            }
         }
     }
     if (layout.contains("view") && layout["view"].is_object())
     {
-        scalePoint(layout["view"], "scroll");
-        if (layout["view"].contains("visible_rect"))
-        {
-            scalePoint(layout["view"]["visible_rect"], "min");
-            scalePoint(layout["view"]["visible_rect"], "max");
-        }
+        moveViewToScale(layout["view"], scale, canvasSize);
     }
     return layout.dump();
 }
+
+/// @brief What the library saves from a canvas of @a scale, brought into the
+///        stored layout.
+///
+/// The library saves only the nodes drawn since the canvas was made, so those
+/// of other graphs are kept from @a stored. A node that is still where
+/// @a stored puts it keeps its stored numbers, so that rounding to whole pixels
+/// does not move it a little with every change of scale.
+/// @param placed Nodes the caller has put somewhere since the last save.
+std::string layoutWithSaved(const std::string& stored, const std::string& saved, float scale,
+                            const std::unordered_map<uintptr_t, std::pair<float, float>>& placed)
+{
+    nlohmann::json layout = parseLayout(saved);
+    if (!layout.is_object())
+    {
+        return saved;
+    }
+    const nlohmann::json before = parseLayout(stored);
+    nlohmann::json nodes = nlohmann::json::object();
+    if (before.is_object() && before.contains("nodes") && before["nodes"].is_object())
+    {
+        nodes = before["nodes"];
+    }
+    for (const auto& [id, place] : placed)
+    {
+        nodes["node:" + std::to_string(id)]["location"] = {{"x", place.first}, {"y", place.second}};
+    }
+    if (layout.contains("nodes") && layout["nodes"].is_object())
+    {
+        for (auto& [key, node] : layout["nodes"].items())
+        {
+            const nlohmann::json old = nodes.contains(key) ? nodes[key] : nlohmann::json();
+            for (const char* length : NODE_LENGTHS)
+            {
+                const auto drawn = numberAt(node, length);
+                if (!drawn)
+                {
+                    continue;
+                }
+                const auto known = numberAt(old, length);
+                node[nlohmann::json::json_pointer(length)] =
+                    known && canvasPx(*known, scale) == *drawn
+                        ? *known : *drawn / static_cast<double>(scale);
+            }
+            nodes[key] = node;
+        }
+    }
+    layout["nodes"] = nodes;
+    if (layout.contains("view") && layout["view"].is_object())
+    {
+        layout["view"]["text_scale"] = scale;
+    }
+    return layout.dump();
+}
+
+std::string readWholeFile(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();  // empty when there is no file
+}
+
+} // namespace
 
 NodeEditorWidget::~NodeEditorWidget()
 {
@@ -180,8 +278,9 @@ bool nodeEditorWidget_saveSettings(const char* data, size_t size,
         // with ImGui context teardown.
         return true;
     }
-    // Kept at scale 1, so that the file means the same at every scale.
-    self->m_layout = scaleNodeLayout(std::string(data, size), 1.0f / self->m_scale);
+    self->m_layout = layoutWithSaved(self->m_layout, std::string(data, size), self->m_scale,
+                                     self->m_placedNodes);
+    self->m_placedNodes.clear();
     if (self->m_settingsFile.empty())
     {
         return true;  // caller disabled persistence
@@ -221,24 +320,14 @@ size_t nodeEditorWidget_loadSettings(char* data, void* userPointer)
     if (!self) return 0;
 
     // The library calls twice: first with data==nullptr for the size, then
-    // with a buffer of that size. The file is read on the first call only and
-    // the second copies from that read, so a file that changes in between
-    // cannot overrun the buffer.
+    // with a buffer of that size. The second call copies what the first made.
     if (data)
     {
         std::memcpy(data, self->m_loadCache.data(), self->m_loadCache.size());
         return self->m_loadCache.size();
     }
-
-    // A canvas made anew for another scale goes on from the layout it had.
-    if (self->m_layout.empty() && !self->m_settingsFile.empty())
-    {
-        std::ifstream f(self->m_settingsFile, std::ios::binary);
-        std::ostringstream buf;
-        buf << f.rdbuf();
-        self->m_layout = buf.str();  // empty when nothing is saved yet
-    }
-    self->m_loadCache = scaleNodeLayout(self->m_layout, self->m_scale);
+    self->m_loadCache = layoutForCanvas(self->m_layout, self->m_scale,
+                                        ImVec2(self->m_canvasWidth, self->m_canvasHeight));
     return self->m_loadCache.size();
 }
 
@@ -249,7 +338,7 @@ void NodeEditorWidget::initialize(const std::string& settingsFile)
         return;
     }
     m_settingsFile = settingsFile;
-    m_layout.clear();
+    m_layout = m_settingsFile.empty() ? std::string() : readWholeFile(m_settingsFile);
 
     // Pre-populate the persisted-ids set from the settings file if it
     // exists. Used by hasPersistedPosition() so callers that seed fresh
@@ -257,17 +346,7 @@ void NodeEditorWidget::initialize(const std::string& settingsFile)
     // whose positions were already restored by the library's LoadSettings
     // path — without this, force-applying template defaults would stomp
     // every user-dragged position on the next launch.
-    m_persistedNodeIds.clear();
-    if (!m_settingsFile.empty())
-    {
-        std::ifstream f(m_settingsFile, std::ios::binary);
-        if (f)
-        {
-            std::ostringstream buf;
-            buf << f.rdbuf();
-            m_persistedNodeIds = parsePersistedNodeIds(buf.str());
-        }
-    }
+    m_persistedNodeIds = parsePersistedNodeIds(m_layout);
 
     createCanvas();
 }
@@ -313,6 +392,10 @@ bool NodeEditorWidget::beginCanvas(const char* idName)
         shutdown();
         createCanvas();
     }
+    // ed::Begin() loads the layout, and takes all the room there is.
+    const ImVec2 room = ImGui::GetContentRegionAvail();
+    m_canvasWidth = room.x;
+    m_canvasHeight = room.y;
     ed::SetCurrentEditor(m_context);
     ed::Begin(idName);
     return true;
@@ -362,7 +445,13 @@ void NodeEditorWidget::link(uintptr_t linkId, uintptr_t fromPin, uintptr_t toPin
 
 void NodeEditorWidget::setNodePosition(uintptr_t nodeId, float x, float y)
 {
-    ed::SetNodePosition(static_cast<ed::NodeId>(nodeId), ImVec2(x * m_scale, y * m_scale));
+    // Down to a whole pixel at scale 1, where the library puts it at that scale.
+    x = std::floor(x);
+    y = std::floor(y);
+    m_placedNodes[nodeId] = {x, y};
+    ed::SetNodePosition(static_cast<ed::NodeId>(nodeId),
+                        ImVec2(static_cast<float>(canvasPx(static_cast<double>(x), m_scale)),
+                               static_cast<float>(canvasPx(static_cast<double>(y), m_scale))));
 }
 
 void NodeEditorWidget::navigateToContent(float duration)

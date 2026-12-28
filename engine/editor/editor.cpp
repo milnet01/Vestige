@@ -95,6 +95,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     // Apply dark theme with accessibility adjustments
     setupTheme();
     m_uiScale.captureStyle();
+    m_uiScale.saveWithLayout();
 
     // Initialize GLFW backend (true = install callbacks, chains with existing ones)
     ImGui_ImplGlfw_InitForOpenGL(window, true);
@@ -240,9 +241,10 @@ void Editor::prepareFrame()
 
 void Editor::updateUiScale()
 {
-    // Read every frame, so that a changed setting shows at once and the text
-    // follows the window to a screen with another scale. ImGui's helper gives 1
-    // on Wayland and macOS, where the system itself enlarges the picture.
+    // Read every frame, so that a changed setting shows at once. Windows gives the
+    // scale of the screen the window is on now; X11 gives one scale for all
+    // screens, as it was when the program started. ImGui's helper gives 1 on
+    // Wayland and macOS, where the system itself enlarges the picture.
     const float screenScale = ImGui_ImplGlfw_GetContentScaleForWindow(m_window);
     m_settingsEditorPanel.setScreenUiScale(editorUiScale(UI_SCALE_AUTO, screenScale));
     m_uiScale.apply(editorUiScale(

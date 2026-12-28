@@ -13,11 +13,13 @@
 namespace Vestige
 {
 
-/// @brief How much larger the text is than the editor's normal 18 px; never
-///        below 1. Multiply a size chosen for normal text by it.
+/// @brief The editor's text size at scale 1, in pixels.
+inline constexpr float NORMAL_FONT_SIZE = 18.0f;
+
+/// @brief How much larger the text is than normal; never below 1. Multiply a
+///        size chosen for normal text by it.
 inline float dialogScale()
 {
-    constexpr float NORMAL_FONT_SIZE = 18.0f;
     return std::max(1.0f, ImGui::GetFontSize() / NORMAL_FONT_SIZE);
 }
 
@@ -66,13 +68,15 @@ inline bool fittedButton(const char* label, float minWidth = 0.0f)
 ///        used with enlarged text. A SetNextWindowSize() before the call goes first.
 bool beginPanel(const char* title, bool* isOpen = nullptr, ImVec2 firstSize = ImVec2(440.0f, 360.0f));
 
-/// @brief Gives a file browser its usual size, grown with the text. The browser
-///        keeps a size in pixels, so call this before each Display().
+/// @brief Gives a file browser its usual size, grown with the text, for the first
+///        time it opens. The browser keeps a size in pixels, so call this before
+///        each Display(). Once open, it is resized as every floating window is.
 template <typename FileBrowser>
 void fitFileBrowser(FileBrowser& browser)
 {
     const ImVec2 size = dialogSize(700.0f, 450.0f);
-    browser.SetWindowSize(static_cast<int>(size.x), static_cast<int>(size.y));
+    // A minimised window has no size, and the browser accepts nothing below 1.
+    browser.SetWindowSize(std::max(1, static_cast<int>(size.x)), std::max(1, static_cast<int>(size.y)));
 }
 
 /// @brief Selects the last button drawn when its box opens, and marks it, so

@@ -6,11 +6,15 @@
 #include "editor/ui_scale.h"
 
 #include "core/accessibility_wire_strings.h"
+#include "editor/dialog_layout.h"
 #include "ui/ui_theme.h"
 
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <locale>
+#include <sstream>
 
 namespace Vestige
 {
@@ -39,7 +43,9 @@ void EditorUiScale::captureStyle()
 
 void EditorUiScale::apply(float scale)
 {
-    if (scale == m_scale)
+    const ImVec2 screen = ImGui::GetMainViewport()->Size;
+    const bool isMinimised = ImGui::GetFrameCount() > 0 && (screen.x <= 0.0f || screen.y <= 0.0f);
+    if (scale == m_scale || isMinimised)  // no room to fit windows into: wait for it
     {
         return;
     }
@@ -76,56 +82,197 @@ void EditorUiScale::apply(float scale)
         ImPlot::GetStyle() = plot;
     }
 
-    scaleFloatingWindows(m_scale, scale);
+    scaleWindows(m_scale, scale);
     m_scale = scale;
+    ImGui::MarkIniSettingsDirty();  // the layout file states the scale
 }
 
-void EditorUiScale::scaleFloatingWindows(float oldScale, float newScale)
+void EditorUiScale::saveWithLayout()
+{
+    ImGuiSettingsHandler handler;
+    handler.TypeName = "EditorUiScale";
+    handler.TypeHash = ImHashStr(handler.TypeName);
+    handler.UserData = this;
+    handler.ReadInitFn = [](ImGuiContext*, ImGuiSettingsHandler* self)
+    {
+        auto* uiScale = static_cast<EditorUiScale*>(self->UserData);
+        uiScale->m_savedScale = 1.0f;  // a file that states none
+        uiScale->m_windowPlaces.clear();
+    };
+    handler.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* self, const char*)
+    {
+        return self->UserData;
+    };
+    handler.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line)
+    {
+        static_cast<EditorUiScale*>(entry)->readLayoutLine(line);
+    };
+    // Registered after ImGui's own window handler, so the windows are read.
+    handler.ApplyAllFn = [](ImGuiContext*, ImGuiSettingsHandler* self)
+    {
+        auto* uiScale = static_cast<EditorUiScale*>(self->UserData);
+        uiScale->scaleWindows(uiScale->m_savedScale, uiScale->m_scale);
+    };
+    handler.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* self, ImGuiTextBuffer* out)
+    {
+        const std::string text = static_cast<EditorUiScale*>(self->UserData)->layoutText();
+        if (!text.empty())
+        {
+            out->appendf("[%s][Data]\n%s\n", self->TypeName, text.c_str());
+        }
+    };
+    ImGui::AddSettingsHandler(&handler);
+}
+
+std::string EditorUiScale::layoutText() const
+{
+    if (m_scale == 1.0f)
+    {
+        return {};  // every window has its own size and place
+    }
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.precision(9);  // a float reads back the same
+    out << "Scale=" << m_scale << '\n';
+    for (const auto& [id, place] : m_windowPlaces)
+    {
+        out << "Window=" << id;
+        for (const ImVec2& pair : {place.unscaledSize, place.originalPos, place.sizeSet, place.posSet})
+        {
+            out << ' ' << pair.x << ' ' << pair.y;
+        }
+        out << '\n';
+    }
+    return out.str();
+}
+
+void EditorUiScale::readLayoutLine(const std::string& line)
+{
+    const std::size_t equals = line.find('=');
+    if (equals == std::string::npos)
+    {
+        return;
+    }
+    const std::string key = line.substr(0, equals);
+    std::istringstream in(line.substr(equals + 1));
+    in.imbue(std::locale::classic());
+    if (key == "Scale")
+    {
+        float scale = 0.0f;
+        if (in >> scale && scale >= 1.0f && scale <= MAX_SCREEN_UI_SCALE)
+        {
+            m_savedScale = scale;
+        }
+    }
+    else if (key == "Window")
+    {
+        ImGuiID id = 0;
+        WindowPlace place;
+        in >> id;
+        for (ImVec2* pair : {&place.unscaledSize, &place.originalPos, &place.sizeSet, &place.posSet})
+        {
+            in >> pair->x >> pair->y;
+        }
+        if (in)
+        {
+            m_windowPlaces[id] = place;
+        }
+    }
+}
+
+namespace
+{
+
+/// @brief The part of the screen below the menu bar.
+ImRect areaForWindows()
 {
     const ImGuiViewport* screen = ImGui::GetMainViewport();
-    const ImVec2 most(screen->WorkSize.x * 0.95f, screen->WorkSize.y * 0.95f);
+    if (screen->Size.x > 0.0f)
+    {
+        return ImRect(screen->WorkPos, ImVec2(screen->WorkPos.x + screen->WorkSize.x,
+                                              screen->WorkPos.y + screen->WorkSize.y));
+    }
+    // The layout file is read before the first frame has set the screen up.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float menuBar = NORMAL_FONT_SIZE * style.FontScaleMain + style.FramePadding.y * 2.0f;
+    return ImRect(ImVec2(0.0f, menuBar), ImGui::GetIO().DisplaySize);
+}
+
+} // namespace
+
+const EditorUiScale::WindowPlace& EditorUiScale::scaledPlace(ImGuiID id, ImVec2 size, ImVec2 pos,
+                                                             float oldScale, float newScale)
+{
+    WindowPlace& place = m_windowPlaces[id];
+    const bool isSizeOurs = size.x == place.sizeSet.x && size.y == place.sizeSet.y;
+    if (!isSizeOurs)
+    {
+        place.unscaledSize = ImVec2(size.x / oldScale, size.y / oldScale);
+    }
+    const bool isPosOurs = isSizeOurs && pos.x == place.posSet.x && pos.y == place.posSet.y;
+    if (!isPosOurs)
+    {
+        place.originalPos = pos;
+    }
+
+    size = place.unscaledSize;
+    pos = place.originalPos;
+    if (newScale != 1.0f)
+    {
+        const ImRect area = areaForWindows();
+        size = ImVec2(std::max(1.0f, std::min(size.x * newScale, area.GetWidth() * 0.95f)),
+                      std::max(1.0f, std::min(size.y * newScale, area.GetHeight() * 0.95f)));
+        // Far enough left and up to show all of it.
+        pos.x = std::max(area.Min.x, std::min(pos.x, area.Max.x - size.x));
+        pos.y = std::max(area.Min.y, std::min(pos.y, area.Max.y - size.y));
+    }
+    // ImGui keeps whole pixels.
+    place.sizeSet = ImTrunc(size);
+    place.posSet = ImTrunc(pos);
+    return place;
+}
+
+void EditorUiScale::scaleWindows(float oldScale, float newScale)
+{
+    if (oldScale == newScale)
+    {
+        return;
+    }
     constexpr ImGuiWindowFlags SIZED_BY_OTHERS =
-        ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip
+        ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip
         | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
 
-    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    for (ImGuiWindow* window : context.Windows)
     {
         const bool isDocked = window->DockId != 0 || window->DockNodeAsHost != nullptr;
-        if ((window->Flags & SIZED_BY_OTHERS) != 0 || isDocked || window->IsFallbackWindow)
+        // A modal box, such as a file browser, keeps its size; a menu does not.
+        const bool isMenu = (window->Flags & ImGuiWindowFlags_Popup) != 0
+                            && (window->Flags & ImGuiWindowFlags_Modal) == 0;
+        if ((window->Flags & SIZED_BY_OTHERS) != 0 || isMenu || isDocked || window->IsFallbackWindow)
         {
             continue;
         }
+        const WindowPlace& place =
+            scaledPlace(window->ID, window->SizeFull, window->Pos, oldScale, newScale);
+        ImGui::SetWindowSize(window, place.sizeSet, ImGuiCond_Always);
+        ImGui::SetWindowPos(window, place.posSet, ImGuiCond_Always);
+    }
 
-        WindowPlace& place = m_windowPlaces[window->ID];
-        const bool isSizeOurs = window->SizeFull.x == place.sizeSet.x
-                                && window->SizeFull.y == place.sizeSet.y;
-        if (!isSizeOurs)
+    // Windows the layout file has and this session has not opened yet.
+    for (ImGuiWindowSettings* saved = context.SettingsWindows.begin(); saved != nullptr;
+         saved = context.SettingsWindows.next_chunk(saved))
+    {
+        if (saved->IsChild || saved->DockId != 0 || saved->Size.x <= 0 || saved->Size.y <= 0
+            || ImGui::FindWindowByID(saved->ID) != nullptr)
         {
-            place.unscaledSize = ImVec2(window->SizeFull.x / oldScale,
-                                        window->SizeFull.y / oldScale);
+            continue;
         }
-        const bool isPosOurs = isSizeOurs && window->Pos.x == place.posSet.x
-                               && window->Pos.y == place.posSet.y;
-        if (!isPosOurs)
-        {
-            place.originalPos = window->Pos;
-        }
-
-        ImVec2 size = place.unscaledSize;
-        ImVec2 pos = place.originalPos;
-        if (newScale != 1.0f)
-        {
-            size = ImVec2(std::min(size.x * newScale, most.x), std::min(size.y * newScale, most.y));
-            // Far enough left and up to show all of it.
-            const ImVec2 end(screen->WorkPos.x + screen->WorkSize.x,
-                             screen->WorkPos.y + screen->WorkSize.y);
-            pos.x = std::max(screen->WorkPos.x, std::min(pos.x, end.x - size.x));
-            pos.y = std::max(screen->WorkPos.y, std::min(pos.y, end.y - size.y));
-        }
-        ImGui::SetWindowSize(window, size, ImGuiCond_Always);
-        ImGui::SetWindowPos(window, pos, ImGuiCond_Always);
-        place.sizeSet = window->SizeFull;
-        place.posSet = window->Pos;
+        const WindowPlace& place =
+            scaledPlace(saved->ID, ImVec2(saved->Size.x, saved->Size.y),
+                        ImVec2(saved->Pos.x, saved->Pos.y), oldScale, newScale);
+        saved->Size = ImVec2ih(place.sizeSet);
+        saved->Pos = ImVec2ih(place.posSet);
     }
 }
 

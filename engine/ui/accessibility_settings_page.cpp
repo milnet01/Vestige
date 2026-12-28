@@ -35,12 +35,13 @@ using namespace SettingsPageLayout;
 // (core/accessibility_wire_strings.h, which the editor's Accessibility tab
 // also reads).
 constexpr const char* kScaleOptions[] = {
+    "ui.settings.accessibility.ui_scale.auto",
     "ui.settings.accessibility.ui_scale.1_0x",
     "ui.settings.accessibility.ui_scale.1_25x",
     "ui.settings.accessibility.ui_scale.1_5x",
     "ui.settings.accessibility.ui_scale.2_0x",
 };
-static_assert(std::size(kScaleOptions) == kUiScaleWireStrings.size());
+static_assert(std::size(kScaleOptions) == kUiScaleSettingWireStrings.size());
 
 constexpr const char* kSubtitleSizeOptions[] = {
     "ui.settings.accessibility.subtitle_size.small",
@@ -167,7 +168,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     page.safePreset->onClick.connect([ed] { ed->applySafeVisualPreset(); });
     page.interfaceScale->onSelectionChanged.connect([ed](int i)
     {
-        ed->mutate([v = valueAt(kUiScaleWireStrings, i)](Settings& s) { s.accessibility.uiScalePreset = v; });
+        ed->mutate([v = valueAt(kUiScaleSettingWireStrings, i)](Settings& s) { s.accessibility.uiScalePreset = v; });
     });
     page.subtitleSize->onSelectionChanged.connect([ed](int i)
     {
@@ -210,7 +211,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     root->addChild(std::make_unique<UIFrameHook>([ed, page]()
     {
         const AccessibilitySettings& a = ed->pending().accessibility;
-        page.interfaceScale->selectedIndex     = wireIndexOrFirst(kUiScaleWireStrings, a.uiScalePreset);
+        page.interfaceScale->selectedIndex     = wireIndexOrFirst(kUiScaleSettingWireStrings, a.uiScalePreset);
         page.highContrast->checked             = a.highContrast;
         page.reducedMotion->checked            = a.reducedMotion;
         page.subtitles->checked                = a.subtitlesEnabled;

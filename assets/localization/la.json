@@ -98,6 +98,7 @@
   "ui.settings.accessibility.freeze_gi": "Lucem siste (motus imminutus)",
   "ui.settings.accessibility.safe_preset": "Species tuta",
   "ui.settings.accessibility.safe_preset_apply": "Adhibe",
+  "ui.settings.accessibility.ui_scale.auto": "Automatica",
   "ui.settings.accessibility.ui_scale.1_0x": "1.0×",
   "ui.settings.accessibility.ui_scale.1_25x": "1.25×",
   "ui.settings.accessibility.ui_scale.1_5x": "1.5×",

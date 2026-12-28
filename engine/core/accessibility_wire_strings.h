@@ -31,6 +31,13 @@ inline constexpr std::array<const char*, 4> kUiScaleWireStrings = {
     "1.0x", "1.25x", "1.5x", "2.0x",
 };
 
+/// @brief Every value of the UI scale setting, in the order both settings
+///        screens offer them.
+inline constexpr std::array<const char*, 5> kUiScaleSettingWireStrings = {
+    UI_SCALE_AUTO, "1.0x", "1.25x", "1.5x", "2.0x",
+};
+static_assert(kUiScaleSettingWireStrings.size() == kUiScaleWireStrings.size() + 1);
+
 /// @brief Subtitle sizes, in `SubtitleSizePreset` order. Default "medium".
 inline constexpr std::array<const char*, 4> kSubtitleSizeWireStrings = {
     "small", "medium", "large", "xl",
