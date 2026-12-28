@@ -5,8 +5,9 @@
 # wintest.sh — run the Windows test binaries on the real `wintest` box.
 #
 # Why this exists (3D_E-0046). `scripts/local-ci.sh --windows` cross-builds with
-# msvc-wine and runs ctest under Wine, where every GL test SELF-SKIPS: Wine
-# exposes no GL 4.5 context, exactly like the GitHub windows-2022 runner. So
+# msvc-wine and runs ctest under Wine, where every GL test SELF-SKIPS: local-ci
+# sets VESTIGE_TEST_NO_GL=1, as the GitHub windows-2022 runner has no GL 4.5
+# context. So
 # until this script, no GL test had ever executed on Windows anywhere. The
 # `wintest` box is a real Windows 10 machine with a GTX 1050, reachable over ssh
 # and already in ~/.ssh/config. It is a RUN box — no cmake, ninja, git or cl —
