@@ -13,6 +13,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace Vestige::Test
@@ -629,6 +631,31 @@ TEST_F(RagdollSystemTest, APushThatIsNotFiniteIsRefused)
                        glm::vec3(std::numeric_limits<float>::infinity(), 0.0f, 0.0f));
     frames(2);
     EXPECT_FALSE(ragdoll->isLimp());
+}
+
+// 3D_E-1491: the square of the impulse overflowed, and every limb's velocity
+// became NaN.
+TEST_F(RagdollSystemTest, AHugePushKeepsEveryVelocityFinite_1491)
+{
+    RagdollComponent* ragdoll = addFigure();
+    ASSERT_NE(ragdoll, nullptr);
+    PhysicsWorld& physics = m_engine.getPhysicsWorld();
+    m_ragdolls->goLimp(ragdoll->getOwner()->getId(), drawnJoint(*ragdoll->getOwner(), "chest"),
+                       glm::vec3(0.0f, 1.0e20f, 0.0f));
+    frames(2);
+    ASSERT_TRUE(ragdoll->isLimp());
+
+    JPH::BodyIDVector bodies;
+    physics.getSystem()->GetBodies(bodies);
+    float fastest = 0.0f;
+    for (const JPH::BodyID body : bodies)
+    {
+        const JPH::Vec3 velocity = physics.getBodyInterface().GetLinearVelocity(body);
+        ASSERT_FALSE(velocity.IsNaN());
+        ASSERT_TRUE(std::isfinite(velocity.Length()));
+        fastest = std::max(fastest, velocity.GetY());
+    }
+    EXPECT_GT(fastest, 50.0f) << "it was not pushed";
 }
 
 TEST_F(RagdollSystemTest, SettingsAreSavedAndCopied)

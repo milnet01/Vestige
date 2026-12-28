@@ -540,21 +540,23 @@ int Ragdoll::getJointOfBody(int bodyIndex) const
 
 void Ragdoll::applyBlow(const glm::vec3& worldPoint, const glm::vec3& impulse, float strikerSpeed)
 {
-    const float strength = glm::length(impulse);
-    if (!m_joltRagdoll || !(strength > 0.0f))
+    // In double: the square of a huge but finite impulse overflows a float.
+    const glm::dvec3 push(impulse);
+    const double strength = glm::length(push);
+    if (!m_joltRagdoll || !(strength > 0.0) || !std::isfinite(strength))
         return;
 
     JPH::BodyInterface& bodies = m_world->getBodyInterface();
     const int bodyCount = getBodyCount();
     JPH::BodyID struck;
-    float struckMass = 0.0f;
-    float totalMass = 0.0f;
+    double struckMass = 0.0;
+    double totalMass = 0.0;
     float nearest = std::numeric_limits<float>::max();
     for (int i = 0; i < bodyCount; ++i)
     {
         const JPH::BodyID id = m_joltRagdoll->GetBodyID(i);
-        const float mass =
-            m_settings->mParts[static_cast<size_t>(i)].mMassPropertiesOverride.mMass;
+        const double mass = static_cast<double>(
+            m_settings->mParts[static_cast<size_t>(i)].mMassPropertiesOverride.mMass);
         const float distance =
             glm::distance(toGlm(JPH::Vec3(bodies.GetCenterOfMassPosition(id))), worldPoint);
         totalMass += mass;
@@ -566,14 +568,18 @@ void Ragdoll::applyBlow(const glm::vec3& worldPoint, const glm::vec3& impulse, f
         }
     }
 
-    const glm::vec3 direction = impulse / strength;
-    const float struckSpeed = std::min(strength / struckMass, std::max(strikerSpeed, 0.0f));
-    const float sharedSpeed = (strength - struckSpeed * struckMass) / totalMass;
+    const glm::vec3 direction(push / strength);
+    const double struckSpeed =
+        std::min(strength / struckMass, static_cast<double>(std::max(strikerSpeed, 0.0f)));
+    const double sharedSpeed = (strength - struckSpeed * struckMass) / totalMass;
     for (int i = 0; i < bodyCount; ++i)
     {
         const JPH::BodyID id = m_joltRagdoll->GetBodyID(i);
-        bodies.AddLinearVelocity(
-            id, toJolt(direction * (sharedSpeed + (id == struck ? struckSpeed : 0.0f))));
+        // Jolt holds a body to this speed itself, but it squares the speed to
+        // compare them, and that overflows too.
+        const double speed = std::min(sharedSpeed + (id == struck ? struckSpeed : 0.0),
+                                      static_cast<double>(bodies.GetMaxLinearVelocity(id)));
+        bodies.AddLinearVelocity(id, toJolt(direction * static_cast<float>(speed)));
     }
 }
 
