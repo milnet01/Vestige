@@ -1085,6 +1085,12 @@ TEST(Physics2DContacts, TurningRoundOrGrowingEndsNoContact)
     rig.system.setLinearVelocity(*player, {0.0f, 0.0f});
     rig.system.applyImpulse(*player, {2.0f, 0.0f});
     EXPECT_NEAR(rig.system.getLinearVelocity(*player).x, 1.0f, 1e-3f) << "its mass changed";
+    // A square of 2 kg that reaches 0.65 from its middle.
+    constexpr float INERTIA = 2.0f / 3.0f * 2.0f * 0.65f * 0.65f;
+    auto& bodies = rig.engine.getPhysicsWorld().getBodyInterface();
+    bodies.SetAngularVelocity(id, JPH::Vec3::sZero());
+    bodies.AddAngularImpulse(id, JPH::Vec3(0.0f, 0.0f, INERTIA));
+    EXPECT_NEAR(bodies.GetAngularVelocity(id).GetZ(), 1.0f, 0.02f) << "it turns like the small one";
 }
 
 // Jolt's triangles stop a body on one side only, so a chain drawn from left to
