@@ -21,6 +21,7 @@
 #include <glad/gl.h>
 
 #include <string>
+#include <utility>
 
 namespace Vestige::Test
 {
@@ -84,8 +85,7 @@ TEST_F(EnvironmentMapBrdfLutTest, RegeneratingTheMapsKeepsTheBrdfTable)
 
 // A regeneration whose capture pass fails (here an incomplete framebuffer)
 // keeps the maps from the last one that worked: the scene keeps its sky
-// lighting, and the renderer, which only regenerates while the maps are
-// ready, can try again on the next HDRI.
+// lighting.
 TEST_F(EnvironmentMapBrdfLutTest, FailedRegenerationKeepsTheWorkingMaps)
 {
     EnvironmentMap envMap;
@@ -115,6 +115,29 @@ TEST_F(EnvironmentMapBrdfLutTest, FailedRegenerationKeepsTheWorkingMaps)
     glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT1, 0, 0);
     glDeleteTextures(1, &layered);
     while (glGetError() != GL_NO_ERROR) {}
+}
+
+// 3D_E-1375: without its table the maps are not ready, or the scene reads
+// texture 0 for it and loses its sky reflections. The next generate retries.
+TEST_F(EnvironmentMapBrdfLutTest, MapsWithoutTheBrdfTableAreNotReady)
+{
+    EnvironmentMap envMap;
+    ASSERT_TRUE(envMap.initialize(std::string(VESTIGE_SHADER_DIR) + "/.."));
+    while (glGetError() != GL_NO_ERROR) {}
+
+    // Only the table's pass draws the quad. A quad that gave its vertex array
+    // away draws from none, which is a GL error.
+    FullscreenQuad emptyQuad;
+    const FullscreenQuad quad(std::move(emptyQuad));
+    Shader unusedSkyboxShader;
+    envMap.generate(0, false, emptyQuad, unusedSkyboxShader);
+    ASSERT_NE(boundIrradiance(envMap), 0u) << "the other maps should have been built";
+    ASSERT_EQ(boundBrdfLut(envMap), 0u);
+    EXPECT_FALSE(envMap.isReady());
+
+    envMap.generate(0, false, quad, unusedSkyboxShader);
+    EXPECT_NE(boundBrdfLut(envMap), 0u);
+    EXPECT_TRUE(envMap.isReady());
 }
 
 }  // namespace Vestige::Test

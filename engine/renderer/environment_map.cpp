@@ -106,6 +106,7 @@ bool EnvironmentMap::initialize(const std::string& assetPath)
     }
 
     Logger::info("IBL shaders loaded successfully");
+    m_initialized = true;
     return true;
 }
 
@@ -114,9 +115,8 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
 {
     // Build into new textures and keep the current ones until the new set is
     // complete: a failed regeneration then leaves the working maps in place,
-    // rather than turning IBL off (and, since the renderer regenerates only
-    // while the maps are ready, off for the rest of the session). The BRDF
-    // LUT depends on no sky, so it is built once and kept.
+    // rather than turning IBL off. The BRDF LUT depends on no sky, so it is
+    // built once and kept.
     const GLuint previousMaps[3] = {m_envCubemap, m_irradianceMap, m_prefilterMap};
     m_envCubemap = 0;
     m_irradianceMap = 0;
@@ -158,7 +158,8 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
             generateBrdfLut(quad);
             if (logGlErrorAfter("generateBrdfLut"))
             {
-                // Drop a failed table, so the next generate builds it again.
+                // Drop a failed table: isReady() is false without one, and the
+                // next generate builds it again.
                 glDeleteTextures(1, &m_brdfLut);
                 m_brdfLut = 0;
             }
@@ -187,6 +188,11 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
         return;
     }
     m_ready = true;
+    if (m_brdfLut == 0)
+    {
+        Logger::error("IBL is off: its BRDF table was not built; the next sky load tries again");
+        return;
+    }
     Logger::info("IBL environment maps generated (irradiance "
         + std::to_string(IRRADIANCE_RESOLUTION) + "x"
         + std::to_string(IRRADIANCE_RESOLUTION) + ", prefilter "
@@ -370,7 +376,7 @@ void EnvironmentMap::bindBrdfLut(int unit) const
 
 bool EnvironmentMap::isReady() const
 {
-    return m_ready;
+    return m_ready && m_brdfLut != 0;
 }
 
 GLuint EnvironmentMap::getEnvironmentCubemap() const

@@ -54,7 +54,10 @@ public:
     /// @brief Binds the BRDF LUT to a texture unit.
     void bindBrdfLut(int unit) const;
 
-    /// @brief Checks if all IBL maps are generated and ready.
+    /// @brief Whether initialize() succeeded, so generate() can run.
+    bool isInitialized() const { return m_initialized; }
+
+    /// @brief Checks if all IBL maps, the BRDF LUT included, are generated and ready.
     bool isReady() const;
 
     /// @brief Gets the captured environment cubemap texture ID.
@@ -94,7 +97,8 @@ private:
     GLuint m_prefilterMap = 0;
     GLuint m_brdfLut = 0;
 
-    bool m_ready = false;
+    bool m_initialized = false;
+    bool m_ready = false;  ///< The three sky maps are complete; says nothing of the BRDF LUT.
 
     static constexpr int ENV_RESOLUTION = 512;
     static constexpr int IRRADIANCE_RESOLUTION = 32;

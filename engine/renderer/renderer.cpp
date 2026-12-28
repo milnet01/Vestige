@@ -2555,7 +2555,7 @@ bool Renderer::loadSkyboxHDRI(const std::string& path)
     }
 
     // Regenerate IBL environment maps from the new cubemap
-    if (m_environmentMap && m_environmentMap->isReady())
+    if (m_environmentMap && m_environmentMap->isInitialized())
     {
         Logger::info("Regenerating IBL environment maps from HDRI...");
 
