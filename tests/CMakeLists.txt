@@ -286,6 +286,7 @@ add_executable(vestige_tests
     test_grass_shadow_parity.cpp
     test_grass_renderer_gl_state.cpp
     test_tree_shadow_parity.cpp
+    test_tree_instance_streams.cpp
     test_texture_exr.cpp
     test_cloth_cpu_gpu_parity.cpp
     test_ui_widgets.cpp

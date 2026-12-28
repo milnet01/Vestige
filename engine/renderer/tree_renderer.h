@@ -211,6 +211,12 @@ private:
     ///        mesh VAO (binding 1 = model mat4 @6–9, binding 3 = alpha @12).
     void bindInstanceBuffers();
 
+    /// @brief Points a tree mesh's model-matrix and fade inputs back at this
+    ///        renderer's buffers. Call before every draw: a model is cached, so
+    ///        the same VAO serves copies placed as ordinary objects, and the
+    ///        scene's batched draw re-points binding 1 and attribute 12.
+    void reclaimInstanceStreams(GLuint vao) const;
+
     /// @brief Grows the shared instance/alpha VBOs to hold @a count instances,
     ///        rebinding all VAOs if a reallocation happened.
     void ensureInstanceCapacity(int count);

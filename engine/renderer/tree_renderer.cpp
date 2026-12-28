@@ -312,8 +312,7 @@ void TreeRenderer::bindInstanceBuffers()
             glVertexArrayVertexBuffer(vao, 3, m_meshAlphaVbo, 0, sizeof(float));
             glVertexArrayBindingDivisor(vao, 3, 1);
             glEnableVertexArrayAttrib(vao, 12);
-            glVertexArrayAttribFormat(vao, 12, 1, GL_FLOAT, GL_FALSE, 0);
-            glVertexArrayAttribBinding(vao, 12, 3);
+            reclaimInstanceStreams(vao);
         }
     };
     for (const TreeSpecies& sp : m_species)
@@ -322,6 +321,13 @@ void TreeRenderer::bindInstanceBuffers()
         setup(sp.midPrims);
         setup(sp.billboardPrims);
     }
+}
+
+void TreeRenderer::reclaimInstanceStreams(GLuint vao) const
+{
+    glVertexArrayVertexBuffer(vao, 1, m_meshInstanceVbo, 0, sizeof(glm::mat4));
+    glVertexArrayAttribFormat(vao, 12, 1, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(vao, 12, 3);
 }
 
 void TreeRenderer::ensureInstanceCapacity(int count)
@@ -481,6 +487,7 @@ void TreeRenderer::drawMeshTier(const std::vector<PrimDraw>& prims,
             glEnable(GL_CULL_FACE);
         }
 
+        reclaimInstanceStreams(prim.mesh->getVao());
         glBindVertexArray(prim.mesh->getVao());
         glDrawElementsInstancedBaseInstance(GL_TRIANGLES,
                                             static_cast<GLsizei>(prim.mesh->getIndexCount()),
@@ -672,6 +679,7 @@ void TreeRenderer::drawShadowTier(const std::vector<PrimDraw>& prims,
             glEnable(GL_CULL_FACE);
         }
 
+        reclaimInstanceStreams(prim.mesh->getVao());
         glBindVertexArray(prim.mesh->getVao());
         glDrawElementsInstancedBaseInstance(GL_TRIANGLES,
                                             static_cast<GLsizei>(prim.mesh->getIndexCount()),
