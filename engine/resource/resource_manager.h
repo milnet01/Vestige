@@ -207,7 +207,7 @@ public:
     size_t getModelCacheLimit() const { return m_modelLimit; }
 
     /// @brief Default texture entry cap. Sized for a detailed level
-    ///        (~256 unique textures across albedo/normal/roughness/etc).
+    ///        (about 256 materials of four maps each: albedo, normal, ...).
     static constexpr size_t kDefaultTextureLimit = 1024;
     /// @brief Default mesh entry cap. Disk-loaded plus a few dozen builtins.
     static constexpr size_t kDefaultMeshLimit    = 512;

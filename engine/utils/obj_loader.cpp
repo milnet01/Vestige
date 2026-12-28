@@ -20,7 +20,7 @@
 namespace Vestige
 {
 
-/// @brief Hash function for vertex deduplication.
+/// @brief The three indices of a face corner. Corners with equal keys share one vertex.
 struct VertexKey
 {
     int posIndex;

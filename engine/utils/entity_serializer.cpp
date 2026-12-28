@@ -15,6 +15,8 @@
 #include "utils/facial_animation_serializers.h"
 #include "utils/physics_animation_serializers.h"
 #include "audio/acoustic_probe_component.h"
+#include "audio/audio_mixer.h"
+#include "audio/audio_occlusion.h"
 #include "audio/audio_source_component.h"
 #include "audio/reverb_zone_component.h"
 #include "audio/ambient_zone_component.h"
@@ -42,6 +44,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <mutex>
+#include <string_view>
 
 using json = nlohmann::json;
 
@@ -630,33 +633,23 @@ static void deserializeWaterSurface(const json& j, Entity& entity, ResourceManag
 // AudioSource (de)serialisation
 // ---------------------------------------------------------------------------
 //
-// The bus-name mapping matches `enum class AudioBus` order at
-// audio_mixer.h:65-73 and the Phase 10.7 slice A1 design. An absent
-// `bus` field hydrates to `Sfx` — the implicit pre-A1 routing
-// documented at audio_source_component.h:44-48.
+// Each enum is saved as the audio module's own label for it.
 
-static std::string audioBusToString(AudioBus bus)
+/// @brief The enum value whose label is the string @p key holds; @p fallback
+///        when the field is absent or names no value.
+/// @param labelOf The audio module's label function: "Unknown" past the last value.
+template <typename E>
+static E readAudioLabel(const json& j, const char* key, const char* (*labelOf)(E), E fallback)
 {
-    switch (bus)
+    const std::string wanted = JsonField::readOr(j, key, std::string(labelOf(fallback)));
+    for (int i = 0; std::string_view(labelOf(static_cast<E>(i))) != "Unknown"; ++i)
     {
-        case AudioBus::Master:  return "Master";
-        case AudioBus::Music:   return "Music";
-        case AudioBus::Voice:   return "Voice";
-        case AudioBus::Sfx:     return "Sfx";
-        case AudioBus::Ambient: return "Ambient";
-        case AudioBus::Ui:      return "Ui";
+        if (wanted == labelOf(static_cast<E>(i)))
+        {
+            return static_cast<E>(i);
+        }
     }
-    return "Sfx";
-}
-
-static AudioBus audioBusFromString(const std::string& s)
-{
-    if (s == "Master")  return AudioBus::Master;
-    if (s == "Music")   return AudioBus::Music;
-    if (s == "Voice")   return AudioBus::Voice;
-    if (s == "Ambient") return AudioBus::Ambient;
-    if (s == "Ui")      return AudioBus::Ui;
-    return AudioBus::Sfx;
+    return fallback;
 }
 
 // A missing or unknown label keeps @p fallback, the component default
@@ -678,72 +671,24 @@ static AttenuationModel readAttenuationModel(const json& j, AttenuationModel fal
     return model;
 }
 
-static std::string occlusionMaterialToString(AudioOcclusionMaterialPreset m)
-{
-    switch (m)
-    {
-        case AudioOcclusionMaterialPreset::Air:      return "Air";
-        case AudioOcclusionMaterialPreset::Cloth:    return "Cloth";
-        case AudioOcclusionMaterialPreset::Wood:     return "Wood";
-        case AudioOcclusionMaterialPreset::Glass:    return "Glass";
-        case AudioOcclusionMaterialPreset::Stone:    return "Stone";
-        case AudioOcclusionMaterialPreset::Concrete: return "Concrete";
-        case AudioOcclusionMaterialPreset::Metal:    return "Metal";
-        case AudioOcclusionMaterialPreset::Water:    return "Water";
-    }
-    return "Air";
-}
-
-static AudioOcclusionMaterialPreset occlusionMaterialFromString(const std::string& s)
-{
-    if (s == "Cloth")    return AudioOcclusionMaterialPreset::Cloth;
-    if (s == "Wood")     return AudioOcclusionMaterialPreset::Wood;
-    if (s == "Glass")    return AudioOcclusionMaterialPreset::Glass;
-    if (s == "Stone")    return AudioOcclusionMaterialPreset::Stone;
-    if (s == "Concrete") return AudioOcclusionMaterialPreset::Concrete;
-    if (s == "Metal")    return AudioOcclusionMaterialPreset::Metal;
-    if (s == "Water")    return AudioOcclusionMaterialPreset::Water;
-    return AudioOcclusionMaterialPreset::Air;
-}
-
-static std::string soundPriorityToString(SoundPriority p)
-{
-    switch (p)
-    {
-        case SoundPriority::Low:      return "Low";
-        case SoundPriority::Normal:   return "Normal";
-        case SoundPriority::High:     return "High";
-        case SoundPriority::Critical: return "Critical";
-    }
-    return "Normal";
-}
-
-static SoundPriority soundPriorityFromString(const std::string& s)
-{
-    if (s == "Low")      return SoundPriority::Low;
-    if (s == "High")     return SoundPriority::High;
-    if (s == "Critical") return SoundPriority::Critical;
-    return SoundPriority::Normal;
-}
-
 static json serializeAudioSource(const AudioSourceComponent& comp)
 {
     json j;
     j["clipPath"]          = comp.clipPath;
     j["volume"]            = comp.volume;
-    j["bus"]               = audioBusToString(comp.bus);
+    j["bus"]               = audioBusLabel(comp.bus);
     j["pitch"]             = comp.pitch;
     j["minDistance"]       = comp.minDistance;
     j["maxDistance"]       = comp.maxDistance;
     j["rolloffFactor"]     = comp.rolloffFactor;
     j["attenuationModel"]  = attenuationModelLabel(comp.attenuationModel);
     j["velocity"]          = vec3ToJson(comp.velocity);
-    j["occlusionMaterial"] = occlusionMaterialToString(comp.occlusionMaterial);
+    j["occlusionMaterial"] = occlusionMaterialLabel(comp.occlusionMaterial);
     j["occlusionFraction"] = comp.occlusionFraction;
     j["loop"]              = comp.loop;
     j["autoPlay"]          = comp.autoPlay;
     j["spatial"]           = comp.spatial;
-    j["priority"]          = soundPriorityToString(comp.priority);
+    j["priority"]          = soundPriorityLabel(comp.priority);
     return j;
 }
 
@@ -752,21 +697,20 @@ static void deserializeAudioSource(const json& j, Entity& entity, ResourceManage
     auto* comp = entity.addComponent<AudioSourceComponent>();
     comp->clipPath      = sanitizeAssetPath(JsonField::readOr(j, "clipPath", std::string("")), "clipPath");
     comp->volume        = JsonField::readOr(j, "volume", 1.0f);
-    comp->bus           = audioBusFromString(JsonField::readOr(j, "bus", std::string("Sfx")));
+    comp->bus           = readAudioLabel(j, "bus", audioBusLabel, AudioBus::Sfx);
     comp->pitch         = JsonField::readOr(j, "pitch", 1.0f);
     comp->minDistance   = JsonField::readOr(j, "minDistance", 1.0f);
     comp->maxDistance   = JsonField::readOr(j, "maxDistance", 50.0f);
     comp->rolloffFactor = JsonField::readOr(j, "rolloffFactor", 1.0f);
     comp->attenuationModel = readAttenuationModel(j, comp->attenuationModel);
     comp->velocity          = JsonField::readVecOr(j, "velocity", glm::vec3(0.0f));
-    comp->occlusionMaterial = occlusionMaterialFromString(
-        JsonField::readOr(j, "occlusionMaterial", std::string("Air")));
+    comp->occlusionMaterial = readAudioLabel(j, "occlusionMaterial", occlusionMaterialLabel,
+                                             AudioOcclusionMaterialPreset::Air);
     comp->occlusionFraction = JsonField::readOr(j, "occlusionFraction", 0.0f);
     comp->loop     = JsonField::readOr(j, "loop", false);
     comp->autoPlay = JsonField::readOr(j, "autoPlay", false);
     comp->spatial  = JsonField::readOr(j, "spatial", true);
-    comp->priority = soundPriorityFromString(
-        JsonField::readOr(j, "priority", std::string("Normal")));
+    comp->priority = readAudioLabel(j, "priority", soundPriorityLabel, SoundPriority::Normal);
 }
 
 static json serializeReverbZone(const ReverbZoneComponent& comp)

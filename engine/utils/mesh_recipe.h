@@ -41,7 +41,10 @@ struct MeshRecipe
     enum class Generator { WALL, FLOOR, ROOF, STAIRS_STRAIGHT, STAIRS_SPIRAL, PATH };
 
     Generator generator = Generator::WALL;
-    float width = 0, height = 0, thickness = 0, depth = 0;       // wall, floor, roof
+    float width = 0;                                              // all but the spiral stairs
+    float height = 0;                                             // wall
+    float thickness = 0;                                          // wall, floor
+    float depth = 0;                                              // floor, roof
     std::vector<WallOpening> openings;                            // wall
     RoofType roofType = RoofType::FLAT;                           // roof
     float peakHeight = 0, overhang = 0;                           // roof

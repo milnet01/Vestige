@@ -19,7 +19,7 @@
 ///   5. `<cwd>/assets` (back-compat with the old behaviour).
 ///
 /// The search-order + selection logic is split into pure functions so it is
-/// unit-testable without a real filesystem (project Rule 7 / six-month test).
+/// unit-testable without a real filesystem.
 #pragma once
 
 #include <filesystem>

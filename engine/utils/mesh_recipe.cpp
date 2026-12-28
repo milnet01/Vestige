@@ -90,13 +90,13 @@ bool readFloat(const json& j, const char* key, float& out)
     return JsonNumber::toFloat(*it, out);
 }
 
-// A length, radius or height: greater than 0, at most 1000 m.
+// A length, radius or height: greater than 0, at most kMaxLength.
 bool readLength(const json& j, const char* key, float& out)
 {
     return readFloat(j, key, out) && out > 0.0f && out <= kMaxLength;
 }
 
-// An offset (overhang, peak height, an opening's position): 0 to 1000 m.
+// An offset (overhang, peak height, an opening's position): 0 to kMaxLength.
 bool readOffset(const json& j, const char* key, float& out)
 {
     return readFloat(j, key, out) && out >= 0.0f && out <= kMaxLength;

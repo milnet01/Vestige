@@ -7,9 +7,10 @@
 /// Returns the per-user directory where Vestige persistent state
 /// (settings, recent-files, autosaves) lives. Platform policy:
 ///
+///  - Every platform: `$VESTIGE_CONFIG_DIR`, used as it is, wins when set.
 ///  - Linux / *BSD: `$XDG_CONFIG_HOME/vestige/`, fallback to
-///    `$HOME/.config/vestige/`, final fallback `/tmp/vestige/`.
-///    Matches the XDG Base Directory Specification.
+///    `$HOME/.config/vestige/`, then `$XDG_RUNTIME_DIR/vestige/`, final
+///    fallback `/tmp/vestige-<user id>/`. Matches the XDG Base Directory Specification.
 ///  - Windows: `%LOCALAPPDATA%\Vestige\`. Matches Unreal / Unity
 ///    convention; resolved via `SHGetKnownFolderPath(FOLDERID_LocalAppData)`.
 ///  - macOS (future): `~/Library/Application Support/Vestige/`.

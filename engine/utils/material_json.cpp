@@ -197,7 +197,7 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
 
     const json filters = j.value("textureFilters", json::object());
 
-    // Loads read every slot, PBR-only ones included, as both old copies did.
+    // Loads read every slot, PBR-only ones included.
     for (const auto& slot : TEXTURE_SLOTS)
     {
         // A slot the file does not name is empty, not what was there before.
