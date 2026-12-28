@@ -259,21 +259,23 @@ void UINotificationToast::rebuildLabels(const UITheme& theme, TextRenderer* text
                               std::size_t maxLines)
     {
         const float scale = typePx / fontPx;
-        const auto fits = [&](const std::string& line)
+        const auto widthOf = [&](const std::string& line)
         {
-            return !canMeasure || textRenderer->measureTextWidth(line) * scale <= textRoom;
+            return canMeasure ? textRenderer->measureTextWidth(line) * scale : 0.0f;
         };
+        const auto fits = [&](const std::string& line) { return widthOf(line) <= textRoom; };
         std::vector<std::string> lines = wrapText(text, fits, maxLines);
         keepParagraphDirection(lines, text);
         for (std::string& line : lines)
         {
+            const float x = canMeasure ? lineStartX(text, padX, textRoom, widthOf(line)) : padX;
             auto label = std::make_unique<UILabel>();
             label->text = std::move(line);
             label->color = color;
             label->scale = scale;
             label->textRenderer = textRenderer;
             label->anchor = Anchor::TOP_LEFT;
-            label->position = {padX, y};
+            label->position = {x, y};
             addChild(std::move(label));
             y += typePx * kLinePitch;
         }

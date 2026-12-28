@@ -622,6 +622,40 @@ TEST(SubtitleRendererLayout, ThePlateCoversTheTailsOfItsLastRow_1615)
     }
 }
 
+// Hebrew is read from the right edge, so that is where its rows stand; a row's
+// own first letter changes nothing.
+TEST(SubtitleRendererLayout, RowsStandAtTheEdgeTheirCaptionIsReadFrom)
+{
+    const auto measure = [](const std::string& s)
+    {
+        return static_cast<float>(utf8::letterCount(s)) * 10.0f;
+    };
+    const auto layoutOf = [&](const std::string& text)
+    {
+        SubtitleQueue queue;
+        queue.enqueue(makeLine(text, 3.0f, SubtitleCategory::Narrator));
+        return computeSubtitleLayout(queue, SubtitleLayoutParams{}, measure).at(0);
+    };
+
+    const SubtitleLineLayout hebrew =
+        layoutOf("שלום עולם שלום עולם שלום עולם שלום עולם FXAA שלום");
+    ASSERT_EQ(hebrew.wrappedLines.size(), 2u);
+    ASSERT_EQ(hebrew.rowStartX.size(), 2u);
+    const float right = hebrew.platePos.x + hebrew.plateSize.x - SubtitleLayoutParams{}.platePaddingX;
+    for (std::size_t r = 0; r < 2; ++r)
+    {
+        EXPECT_NEAR(hebrew.rowStartX[r] + measure(hebrew.wrappedLines[r]) * hebrew.textScale,
+                    right, 0.01f) << "row " << r;
+    }
+    EXPECT_GT(hebrew.rowStartX[1], hebrew.rowStartX[0]);
+
+    const SubtitleLineLayout english =
+        layoutOf("Moses climbed Sinai under thunder clouds שלום");
+    ASSERT_EQ(english.rowStartX.size(), 2u);
+    EXPECT_FLOAT_EQ(english.rowStartX[0], english.textBaseline.x);
+    EXPECT_FLOAT_EQ(english.rowStartX[1], english.textBaseline.x);
+}
+
 // The second row starts with a Latin word, but its caption is Hebrew.
 TEST(SubtitleRendererLayout, WrappedHebrewCaptionReadsRightToLeftOnEveryRow)
 {

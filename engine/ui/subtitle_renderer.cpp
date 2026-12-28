@@ -194,11 +194,13 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
         // Plate width uses the LONGEST wrapped row, not the
         // pre-wrap total — Phase 10.9 P1 / design doc §4.2.
         float maxRawWidthPx = 0.0f;
+        std::vector<float> rowWidthsPx;
         for (const std::string& row : line.wrappedLines)
         {
             const float rowWidthPx = measureTextWidthPx
                 ? measureTextWidthPx(row)
                 : 0.0f;
+            rowWidthsPx.push_back(rowWidthPx * textScale);
             if (rowWidthPx > maxRawWidthPx)
             {
                 maxRawWidthPx = rowWidthPx;
@@ -223,6 +225,11 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
 
         // Text baseline: inside the plate, offset by padding.
         line.textBaseline.x = line.platePos.x + params.platePaddingX;
+        for (const float rowWidth : rowWidthsPx)
+        {
+            line.rowStartX.push_back(
+                lineStartX(line.fullText, line.textBaseline.x, textWidthPx, rowWidth));
+        }
 
         out.push_back(line);
     }
@@ -316,7 +323,7 @@ void renderSubtitles(const std::vector<SubtitleLineLayout>& lines,
         for (std::size_t r = 0; r < line.wrappedLines.size(); ++r)
         {
             drawRow(line.wrappedLines[r],
-                    line.textBaseline.x,
+                    line.rowStartX[r],
                     line.textBaseline.y + static_cast<float>(r) * line.lineStepPx,
                     line.textScale, line.textColor, line.italic);
         }

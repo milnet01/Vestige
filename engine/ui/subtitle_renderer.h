@@ -94,6 +94,9 @@ struct SubtitleLineLayout
     /// (and tests) that check composition can keep doing so without
     /// touching wrap-specific concerns.
     std::vector<std::string> wrappedLines;
+    /// Where each of them starts (px): `textBaseline.x`, or further right in a
+    /// right-to-left caption, whose rows all end at the right edge.
+    std::vector<float> rowStartX;
     glm::vec2   platePos{0.0f};    ///< Top-left of the background plate (px).
     glm::vec2   plateSize{0.0f};   ///< Width × height of the background plate (px).
     glm::vec4   plateColor{0.0f};  ///< RGBA of the plate.

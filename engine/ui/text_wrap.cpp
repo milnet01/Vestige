@@ -162,4 +162,9 @@ void keepParagraphDirection(std::vector<std::string>& lines, const std::string& 
     }
 }
 
+float lineStartX(const std::string& paragraph, float left, float boxWidth, float lineWidth)
+{
+    return rtl::isRightToLeft(paragraph) ? left + boxWidth - lineWidth : left;
+}
+
 } // namespace Vestige

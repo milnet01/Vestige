@@ -158,6 +158,9 @@ TEST_F(UINotificationToastFitTest, EveryLineOfAHebrewToastReadsRightToLeft)
         const auto* label = dynamic_cast<const UILabel*>(toasts[0]->getChildAt(i));
         ASSERT_NE(label, nullptr);
         EXPECT_TRUE(rtl::isRightToLeft(label->text)) << label->text;
+        EXPECT_NEAR(label->position.x + m_text.measureTextWidth(label->text) * label->scale,
+                    toasts[0]->size.x - ui.getTheme().buttonPadX * 0.5f, 0.01f)
+            << "not at the right edge: " << label->text;
     }
     expectLinesInsideTheBox(*toasts[0]);
 }

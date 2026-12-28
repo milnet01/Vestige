@@ -44,4 +44,11 @@ std::vector<std::string> wrapText(const std::string& text,
 /// Lines of a paragraph without Hebrew are left as they are.
 void keepParagraphDirection(std::vector<std::string>& lines, const std::string& paragraph);
 
+/// @brief The x at which to draw one line of a wrapped paragraph in a box from
+///        @a left, @a boxWidth wide: at the left edge, or for a paragraph read
+///        right to left, so that the line ends at the right edge. The
+///        paragraph decides, not the line, so its lines stand together.
+///        Everything that draws wrapped text places its lines with this.
+float lineStartX(const std::string& paragraph, float left, float boxWidth, float lineWidth);
+
 } // namespace Vestige
