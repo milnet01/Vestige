@@ -655,8 +655,8 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_release_manifest.py
     )
 
-    # What the string and shader lints and the version hook must catch, and the
-    # asset scripts' offline checks (3D_E-1296).
+    # What the string and shader lints and the version hook must catch
+    # (3D_E-1296).
     add_test(
         NAME ToolLints
         COMMAND Python3::Interpreter -I

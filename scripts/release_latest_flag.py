@@ -13,7 +13,8 @@ Prints --latest or --latest=false, for `gh release edit`.
 import re
 import sys
 
-_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
+# Two parts or three: v1.0 is v1.0.0. The release workflow runs on any v* tag.
+_TAG = re.compile(r"^v(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$")
 
 
 def version_key(tag: str):
@@ -21,7 +22,7 @@ def version_key(tag: str):
     m = _TAG.match(tag)
     if not m:
         return None
-    core = tuple(int(n) for n in m.group(1, 2, 3))
+    core = tuple(int(n or 0) for n in m.group(1, 2, 3))
     suffix = m.group(4)
     if suffix is None:
         return core, (1,)  # a release sorts after its own pre-releases

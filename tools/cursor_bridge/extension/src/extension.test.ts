@@ -9,10 +9,13 @@ import { editor, openPaths, reset, tab } from './fake_vscode';
 
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import * as fs from 'fs';
 import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
 
-import { commands, dispatch } from './extension';
-import { listenWithRetry } from './listen';
+import { activate, commands, deactivate, dispatch } from './extension';
+import { tokenFilePath } from './protocol';
 
 /** Runs `body` as if on Windows. */
 async function onWindows(body: () => Promise<void>): Promise<void> {
@@ -68,26 +71,86 @@ test('a result names the workspace of the window that answered', async () => {
   assert.deepEqual(body.result, { paths: [], workspace: ['/w/project'] });
 });
 
-test('a window that finds the port taken gets it once it is free', async () => {
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function until(condition: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 200 && !condition(); i++) {
+    await sleep(10);
+  }
+  assert.ok(condition(), what);
+}
+
+/** A server holding a free loopback port. */
+async function holdPort(): Promise<{ holder: net.Server; port: number }> {
   const holder = net.createServer();
   await new Promise<void>((r) => holder.listen(0, '127.0.0.1', () => r()));
-  const port = (holder.address() as net.AddressInfo).port;
-  const waiter = net.createServer();
-  let busy = 0;
-  let stop = () => {};
+  return { holder, port: (holder.address() as net.AddressInfo).port };
+}
+
+const close = (server: net.Server) => new Promise<void>((r) => server.close(() => r()));
+
+/** Runs `body` with a home folder of its own, so activate() writes its token
+ *  there and not over a real bridge's. */
+async function inOwnHome(body: (token: () => boolean) => Promise<void>): Promise<void> {
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-'));
+  process.env.HOME = process.env.USERPROFILE = home;
   try {
-    await new Promise<void>((resolve, reject) => {
-      const deadline = setTimeout(() => reject(new Error('never took the port')), 2000);
-      stop = listenWithRetry(waiter, port, 20, {
-        listening: () => { clearTimeout(deadline); resolve(); },
-        busy: () => { busy++; setTimeout(() => holder.close(), 60); },
-        error: reject,
-      });
-    });
-    assert.equal(busy, 1);
+    assert.ok(tokenFilePath().startsWith(home));
+    await body(() => fs.existsSync(tokenFilePath()));
   } finally {
-    stop();
-    waiter.close();
+    deactivate();
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+const context = () => ({ subscriptions: [] }) as unknown as Parameters<typeof activate>[0];
+
+test('a window that finds the port taken gets it once it is free', () => inOwnHome(async (hasToken) => {
+  reset();
+  const { holder, port } = await holdPort();
+  try {
+    activate(context(), port, 20);
+    await until(() => editor.warnings.length === 1, 'no warning that the port is taken');
+    await sleep(80);
+    assert.equal(hasToken(), false);
+    await close(holder);
+    await until(hasToken, 'never took the port');
+    assert.equal(editor.warnings.length, 1);
+  } finally {
     holder.close();
   }
-});
+}));
+
+test('a window deactivated while its first attempt is in flight never takes the port', () => inOwnHome(async (hasToken) => {
+  reset();
+  const { holder, port } = await holdPort();
+  try {
+    activate(context(), port, 20);
+    deactivate();
+    await sleep(50);
+    await close(holder);
+    await sleep(100);
+    assert.equal(hasToken(), false);
+    // And on a port that is free from the start.
+    activate(context(), port, 20);
+    deactivate();
+    await sleep(100);
+    assert.equal(hasToken(), false);
+    const next = net.createServer();
+    await new Promise<void>((resolve, reject) => {
+      next.on('error', reject);
+      next.listen(port, '127.0.0.1', () => resolve());
+    });
+    await close(next);
+  } finally {
+    holder.close();
+  }
+}));

@@ -9,13 +9,16 @@
     "compile": "tsc -p ./",
     "watch": "tsc -p ./ --watch",
     "start": "node dist/index.js",
-    "test": "tsc -p ./ && node --test dist/*.test.js"
+    "test": "tsc -p ./ && node --test dist/bridge_client.test.js dist/index.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3"
   },
+  "//": {
+    "@types/node": "Held at 18.19: the README promises Node 18, and newer types would let code call what it lacks. Row in DEPENDENCY_STANDARDS.md."
+  },
   "devDependencies": {
-    "@types/node": "^26.6.12",
+    "@types/node": "~18.19.130",
     "typescript": "^7.1.2"
   }
 }

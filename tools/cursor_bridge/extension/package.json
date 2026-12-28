@@ -22,7 +22,7 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -p ./ --watch",
-    "test": "tsc -p ./ && node --test dist/*.test.js"
+    "test": "tsc -p ./ && node --test dist/protocol.test.js dist/extension.test.js"
   },
   "//": {
     "@types/node": "Held at 18.19: VS Code 1.85, the oldest editor engines.vscode admits, runs the extension on Node 18, and newer types would let code call what it lacks. Row in DEPENDENCY_STANDARDS.md.",

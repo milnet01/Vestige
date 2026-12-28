@@ -197,7 +197,8 @@ let server: net.Server | undefined;
 let listening = false;
 let stopRetrying: (() => void) | undefined;
 
-export function activate(context: vscode.ExtensionContext): void {
+/** The editor passes only `context`; a test passes its own port and pace. */
+export function activate(context: vscode.ExtensionContext, port = PORT, retryMs = RETRY_MS): void {
   const token = randomBytes(32).toString('hex');
   server = net.createServer((socket) => {
     const conn = new LineConnection(token, socket, (req, reply) => dispatch(req, reply));
@@ -211,15 +212,15 @@ export function activate(context: vscode.ExtensionContext): void {
     listening = false;
   });
 
-  stopRetrying = listenWithRetry(server, PORT, RETRY_MS, {
+  stopRetrying = listenWithRetry(server, port, retryMs, {
     listening: () => {
       writeToken(token);
       listening = true;
-      console.log(`[vestige-cursor-bridge] listening on 127.0.0.1:${PORT}`);
+      console.log(`[vestige-cursor-bridge] listening on 127.0.0.1:${port}`);
     },
     busy: () => {
       vscode.window.showWarningMessage(
-        `Vestige Cursor Bridge: port ${PORT} in use — another Cursor window is probably answering commands. This window takes over when the port is free.`
+        `Vestige Cursor Bridge: port ${port} in use — another Cursor window is probably answering commands. This window takes over when the port is free.`
       );
     },
     error: (err) => console.error('[vestige-cursor-bridge] server error', err),
@@ -228,8 +229,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const statusCmd = vscode.commands.registerCommand('vestigeCursorBridge.status', () => {
     vscode.window.showInformationMessage(
       listening
-        ? `Vestige Cursor Bridge listening on 127.0.0.1:${PORT}. Use the MCP server to drive it.`
-        : `Vestige Cursor Bridge is not listening in this window: port ${PORT} is unavailable, most likely held by another Cursor window's bridge.`
+        ? `Vestige Cursor Bridge listening on 127.0.0.1:${port}. Use the MCP server to drive it.`
+        : `Vestige Cursor Bridge is not listening in this window: port ${port} is unavailable, most likely held by another Cursor window's bridge.`
     );
   });
   context.subscriptions.push(statusCmd);

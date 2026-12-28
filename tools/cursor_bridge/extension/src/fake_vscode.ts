@@ -20,6 +20,7 @@ export const editor = {
   shown: [] as (number | undefined)[],
   revealed: [] as unknown[],
   folders: undefined as { uri: { fsPath: string } }[] | undefined,
+  warnings: [] as string[],
 };
 
 export function reset(...tabs: FakeTab[][]): void {
@@ -29,6 +30,7 @@ export function reset(...tabs: FakeTab[][]): void {
   editor.shown = [];
   editor.revealed = [];
   editor.folders = undefined;
+  editor.warnings = [];
 }
 
 export const openPaths = (): string[] =>
@@ -36,6 +38,8 @@ export const openPaths = (): string[] =>
 
 const fake = {
   window: {
+    showWarningMessage(message: string) { editor.warnings.push(message); },
+    showInformationMessage() {},
     tabGroups: {
       get all() { return editor.groups; },
       get activeTabGroup() { return editor.groups[0]; },
@@ -55,6 +59,7 @@ const fake = {
     async openTextDocument(p: string) { return { path: p }; },
   },
   commands: {
+    registerCommand: () => ({ dispose() {} }),
     async executeCommand(...args: unknown[]) { editor.revealed.push(args); },
   },
   Uri: { file: (p: string) => ({ scheme: 'file', fsPath: p }) },

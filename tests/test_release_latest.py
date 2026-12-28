@@ -41,11 +41,28 @@ class LatestFlag(unittest.TestCase):
         self.assertEqual(flag("v0.1.9-preview", ["v0.1.9"]), "--latest=false")
         self.assertEqual(flag("v0.1.9", ["v0.1.9-preview"]), "--latest")
 
+    def test_a_two_part_tag_is_that_version_with_patch_zero(self):
+        self.assertEqual(flag("v1.0", self.PUBLISHED), "--latest")
+        self.assertEqual(flag("v0.1", self.PUBLISHED), "--latest=false")
+        self.assertEqual(flag("v0.1.77", ["v1.0"]), "--latest=false")
+        self.assertEqual(flag("v1.0.0", ["v1.0"]), "--latest")
+
+    def test_rc_tags_of_every_shape_are_accepted(self):
+        for tag in ("v1.0-rc1", "v1.0-rc.1", "v1.0.0-rc1", "v1.0.0-rc.1"):
+            self.assertEqual(flag(tag, self.PUBLISHED), "--latest=false", tag)
+
+    def test_what_is_no_version_is_refused(self):
+        for tag in ("v1", "v1.", "v1.0.0.0", "1.0", "vnext", "v1.0-", "review-code-last"):
+            with self.assertRaises(subprocess.CalledProcessError, msg=tag):
+                flag(tag, self.PUBLISHED)
+
 
 class PublishJob(unittest.TestCase):
     def test_publish_takes_latest_from_the_script(self):
         publish = RELEASE[RELEASE.index("\n  publish:"):]
         self.assertIn("scripts/release_latest_flag.py", publish)
+        # The line for every tag that is not an -rc one passes the answer on.
+        self.assertRegex(publish, r'\*\)\s+gh release edit "\$TAG" --draft=false "\$latest" ')
         self.assertNotRegex(publish, r"--draft=false --latest ")
 
 
