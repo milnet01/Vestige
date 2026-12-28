@@ -3570,12 +3570,10 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     m_lastProjection = projection;
     m_lastViewProjection = projection * m_lastView;
 
-    // Cache camera world position for the fog composite pass in endFrame().
-    // When an override view is in use (e.g. cubemap-face capture) we
-    // still want the pre-override camera, because fog is never run
-    // during those offline captures — the state only matters for the
-    // main composite and gets refreshed on the next real renderScene().
-    if (!hasOverrides)
+    // Cache the camera's world position for the fog endFrame() applies to the
+    // main picture. Water's reflection pass draws from a mirrored camera and a
+    // capture from a cube face; the fog is measured from neither.
+    if (!hasOverrides && !geometryOnly)
     {
         m_cameraWorldPosition = camera.getPosition();
     }
@@ -3618,10 +3616,12 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     // initialised. The cache texture is ALWAYS bound (unit 24 — free in the scene
     // pass) so the declared sampler stays complete for Mesa even when GI is off;
     // u_dynamicGiEnabled gates the actual read so "off" is byte-identical to pre-R4.
+    // The cache is laid out in the main camera's view, so a reflection, refraction
+    // or capture pass would read the light of other places from it.
     const bool giSceneAa =
         (m_antiAliasMode == AntiAliasMode::TAA && m_taa && m_taaSceneFbo)
         || (m_antiAliasMode == AntiAliasMode::SMAA && m_smaa && m_taaSceneFbo);
-    const bool giSceneActive = dynamicGiActive(m_postProcessAccessibility.dynamicGiEnabled,
+    const bool giSceneActive = !geometryOnly && dynamicGiActive(m_postProcessAccessibility.dynamicGiEnabled,
         m_qualityHeavyPostEnabled, m_volumetricFogPass.isInitialized(),
         giSceneAa, static_cast<bool>(m_resolveDepthFbo));
     const FroxelGridConfig& giCfg = m_volumetricFogPass.config();
@@ -3882,6 +3882,10 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     {
         glDepthMask(GL_FALSE);   // Don't write to depth buffer
         glDisable(GL_CULL_FACE); // We're inside the cube — must see inner faces
+        // The water passes draw with a clip plane on. The sky's vertex shader
+        // writes no clip distance, and an enabled one left unwritten is undefined.
+        const bool wasClipping = glIsEnabled(GL_CLIP_DISTANCE0) == GL_TRUE;
+        if (wasClipping) glDisable(GL_CLIP_DISTANCE0);
 
         m_skyboxShader.use();
         m_skyboxShader.setMat4("u_view", m_lastView);
@@ -3910,6 +3914,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
 
         m_skybox->draw();
 
+        if (wasClipping) glEnable(GL_CLIP_DISTANCE0);
         glEnable(GL_CULL_FACE);  // Restore face culling
         glDepthMask(GL_TRUE);    // Restore depth writes
     }
