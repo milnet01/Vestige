@@ -544,6 +544,39 @@ struct LipSyncFields
     }
 };
 
+struct JointFields
+{
+    ConstraintType type = ConstraintType::HINGE;
+    uint32_t connectedEntityId = 0;
+    glm::vec3 pivotOffset{0.0f};
+    glm::vec3 axis{0.0f};
+    float limitMin = 0.0f;
+    float limitMax = 0.0f;
+    float breakForce = 0.0f;
+
+    static JointFields capture(const JointComponent& c)
+    {
+        return {c.type, c.connectedEntityId, c.pivotOffset, c.axis,
+                c.limitMin, c.limitMax, c.breakForce};
+    }
+    void apply(JointComponent& c) const
+    {
+        c.type = type;
+        c.connectedEntityId = connectedEntityId;
+        c.pivotOffset = pivotOffset;
+        c.axis = axis;
+        c.limitMin = limitMin;
+        c.limitMax = limitMax;
+        c.breakForce = breakForce;
+    }
+    bool operator==(const JointFields& o) const
+    {
+        return type == o.type && connectedEntityId == o.connectedEntityId
+            && pivotOffset == o.pivotOffset && axis == o.axis && limitMin == o.limitMin
+            && limitMax == o.limitMax && breakForce == o.breakForce;
+    }
+};
+
 struct IKFields
 {
     IKComponent::Mode mode = IKComponent::Mode::TWO_BONE;
@@ -776,16 +809,18 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
 {
     m_currentScene = scene;
 
-    if (!scene || !selection.hasSelection())
+    const uint32_t drawnId =
+        scene ? m_heldField.entityToDraw(*scene, selection.getPrimaryId()) : 0;
+    if (drawnId == 0)
     {
         ImGui::TextWrapped("Select an entity to inspect its properties.");
         return;
     }
 
-    Entity* entity = selection.getPrimaryEntity(*scene);
+    Entity* entity = scene->findEntityById(drawnId);
     if (!entity)
     {
-        ImGui::Text("Selected entity not found (ID %u)", selection.getPrimaryId());
+        ImGui::Text("Selected entity not found (ID %u)", drawnId);
         return;
     }
 
@@ -813,8 +848,8 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
         std::strncpy(nameBuf, entity->getName().c_str(), sizeof(nameBuf) - 1);
         nameBuf[sizeof(nameBuf) - 1] = '\0';
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputText("##EntityName", nameBuf, sizeof(nameBuf),
-                             ImGuiInputTextFlags_EnterReturnsTrue))
+        ImGui::InputText("##EntityName", nameBuf, sizeof(nameBuf));
+        if (ImGui::IsItemDeactivatedAfterEdit())  // Enter, or a click elsewhere
         {
             std::string oldName = entity->getName();
             std::string newName(nameBuf);
@@ -1002,6 +1037,7 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
         ImGui::TextDisabled("(%zu entities selected — showing primary)",
                             ids.size());
     }
+    m_heldField.endEntity(drawnId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1328,6 +1364,10 @@ void InspectorPanel::drawMaterial(Material& material)
 
         // Save button with name input
         static char saveNameBuf[128] = "";
+        if (m_presetsFor != m_materialEditingEntity)
+        {
+            saveNameBuf[0] = '\0';  // typed for the material of the entity shown before
+        }
         ImGui::SetNextItemWidth(-(fittedButtonWidth("Save", 70.0f) + ImGui::GetStyle().ItemSpacing.x));
         ImGui::InputTextWithHint("##MatSaveName", "preset name", saveNameBuf, sizeof(saveNameBuf));
         ImGui::SameLine();
@@ -3623,7 +3663,7 @@ namespace Vestige
 {
 
 // ---------------------------------------------------------------------------
-// Joint, IK and animation state machine (3D_E-1054). The joint's edits are direct, without undo.
+// Joint, IK and animation state machine (3D_E-1054)
 // ---------------------------------------------------------------------------
 
 void InspectorPanel::drawJoint(Entity& entity)
@@ -3633,26 +3673,35 @@ void InspectorPanel::drawJoint(Entity& entity)
     {
         return;
     }
+    static SectionUndo<JointComponent, JointFields> s_undo;
+    s_undo.begin(*joint);
+    EditTracker tr;
     static const char* kTypes[] = {"Hinge", "Fixed", "Distance", "Point", "Slider"};
     int type = static_cast<int>(joint->type);
-    if (ImGui::Combo("Type", &type, kTypes, IM_ARRAYSIZE(kTypes)))
-    {
-        joint->type = static_cast<ConstraintType>(type);
-    }
+    tr.track(ImGui::Combo("Type", &type, kTypes, IM_ARRAYSIZE(kTypes)));
+    joint->type = static_cast<ConstraintType>(type);
     int other = static_cast<int>(joint->connectedEntityId);
-    if (ImGui::InputInt("Connected entity ID (0 = world, -1 = missing)", &other))
+    const bool otherChanged =
+        ImGui::InputInt("Connected entity ID (0 = world, -1 = missing)", &other);
+    tr.track(otherChanged);
+    if (otherChanged)
     {
         joint->connectedEntityId = static_cast<uint32_t>(std::max(other, 0));
     }
-    ImGui::DragFloat3("Pivot offset", &joint->pivotOffset.x, 0.05f);
-    ImGui::DragFloat3("Axis", &joint->axis.x, 0.01f);
+    tr.track(ImGui::DragFloat3("Pivot offset", &joint->pivotOffset.x, 0.05f));
+    tr.track(ImGui::DragFloat3("Axis", &joint->axis.x, 0.01f));
     constexpr float NO_LIMIT = std::numeric_limits<float>::max();
-    limited(ImGui::DragFloat("Limit min (0 or less)", &joint->limitMin, 1.0f, -10000.0f, 0.0f),
-            joint->limitMin, -NO_LIMIT, 0.0f);
-    limited(ImGui::DragFloat("Limit max (0 or more)", &joint->limitMax, 1.0f, 0.0f, 10000.0f),
-            joint->limitMax, 0.0f, NO_LIMIT);
-    limited(ImGui::DragFloat("Break force (N, 0 = never)", &joint->breakForce, 10.0f, 0.0f, 1.0e7f),
-            joint->breakForce, 0.0f, NO_LIMIT);
+    tr.track(limited(
+        ImGui::DragFloat("Limit min (0 or less)", &joint->limitMin, 1.0f, -10000.0f, 0.0f),
+        joint->limitMin, -NO_LIMIT, 0.0f));
+    tr.track(limited(
+        ImGui::DragFloat("Limit max (0 or more)", &joint->limitMax, 1.0f, 0.0f, 10000.0f),
+        joint->limitMax, 0.0f, NO_LIMIT));
+    tr.track(limited(
+        ImGui::DragFloat("Break force (N, 0 = never)", &joint->breakForce, 10.0f, 0.0f, 1.0e7f),
+        joint->breakForce, 0.0f, NO_LIMIT));
+    s_undo.end(tr, *joint, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Joint property");
     ImGui::TextDisabled(joint->isBroken()    ? "Broken. Edit the joint to mend it."
                         : joint->isCreated() ? "Joint active"
                                              : "Needs a RigidBody here (and on the other entity)");

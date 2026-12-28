@@ -589,7 +589,7 @@ TEST_F(InspectorSectionUndoTest, SkeletonAnimatorEditsAreUndoable_1425)
 }
 
 // A click in the Hierarchy changes the selection while a path is still being
-// typed. The text was the first entity's: it is dropped, never handed on.
+// typed. The text was the first entity's, and it stays with it as one step.
 TEST_F(InspectorSectionUndoTest, ATypedModelPathNeverReachesAnotherEntity_1425)
 {
     m_windowHeight = 470.0f;
@@ -610,7 +610,11 @@ TEST_F(InspectorSectionUndoTest, ATypedModelPathNeverReachesAnotherEntity_1425)
     idle(3);
     pressEnter();
     EXPECT_EQ(second->getModelPath(), "second.glb");
+    EXPECT_EQ(first->getModelPath(), "typed.glb");
+    ASSERT_TRUE(m_history.canUndo()) << "the path was not recorded";
+    m_history.undo();
     EXPECT_EQ(first->getModelPath(), "first.glb");
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
 
     // By way of an entity without an animator, and back.
     m_selection.select(m_entity->getId());
@@ -618,6 +622,8 @@ TEST_F(InspectorSectionUndoTest, ATypedModelPathNeverReachesAnotherEntity_1425)
     typeInto(*field, "typed.glb");
     m_selection.select(plain->getId());
     idle(3);
+    EXPECT_EQ(first->getModelPath(), "typed.glb");
+    m_history.undo();
     m_selection.select(m_entity->getId());
     idle(3);
     click(*field);

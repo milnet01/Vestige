@@ -150,7 +150,8 @@ void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* hist
         return;
     }
 
-    const std::uint32_t entityId = selection ? selection->getPrimaryId() : 0;
+    const std::uint32_t selectedId = selection ? selection->getPrimaryId() : 0;
+    const std::uint32_t entityId = scene ? m_heldField.entityToDraw(*scene, selectedId) : 0;
     TilemapComponent* tilemap = scene ? findTilemap(*scene, entityId) : nullptr;
 
     if (!tilemap)
@@ -206,6 +207,8 @@ void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* hist
         }
         ImGui::PopID();
     }
+
+    m_heldField.endEntity(entityId);
 
     // --- Brush hint ---
     ImGui::Separator();

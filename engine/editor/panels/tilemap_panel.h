@@ -13,6 +13,7 @@
 /// Auto-tiling and multi-tile brushes are Phase 18 polish.
 #pragma once
 
+#include "editor/panels/held_field.h"
 #include "scene/tilemap_component.h"
 
 #include <cstddef>
@@ -78,6 +79,7 @@ private:
     };
 
     std::optional<ResizeStart> m_resizeStart;
+    HeldField m_heldField;
     bool m_visible = false;
     std::size_t m_activeLayer = 0;
     std::uint16_t m_activeTileId = 1;

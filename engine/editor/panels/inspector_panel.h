@@ -6,6 +6,7 @@
 #pragma once
 
 #include "editor/panels/edit_tracker.h"
+#include "editor/panels/held_field.h"
 
 #include "editor/material_preview.h"
 #include "renderer/material.h"
@@ -118,6 +119,7 @@ private:
         }
     };
     DragUndo<TransformValues> m_transformUndo;
+    HeldField m_heldField;
 
     // Ed2 — Material edit bracketing across the drawMaterial call chain.
     // drawMaterial / drawMaterialPbr / drawMaterialBlinnPhong call setters
