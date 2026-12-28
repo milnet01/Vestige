@@ -29,7 +29,8 @@ to decide.
 ## Rebuilding an existing tag
 
 Actions tab → *Release* → *Run workflow* → enter the tag. The run rebuilds that
-tag and republishes its release.
+tag and republishes its release. It is marked *Latest* only if no published
+release has a higher version (`scripts/release_latest_flag.py`).
 
 ## Fixing a bad release
 

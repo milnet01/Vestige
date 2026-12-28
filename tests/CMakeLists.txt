@@ -655,6 +655,13 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_release_manifest.py
     )
 
+    # Which release may be marked Latest (3D_E-1099).
+    add_test(
+        NAME ReleaseLatestFlag
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_release_latest.py
+    )
+
     # STRICT gate on the real tree — must pass (no hardcoded user-visible
     # strings, every literal tr() key present in en.json). Reviewer decision 4.
     add_test(

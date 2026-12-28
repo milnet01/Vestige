@@ -477,6 +477,14 @@ jobs:
       # Needed to edit the release. Nothing else.
       contents: write
     steps:
+      # The ref the run was started from, not the tag being published: a
+      # rebuild of an old tag still uses today's script.
+      - name: Checkout the publish scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -501,8 +509,13 @@ jobs:
             exit 1
           fi
           title="${TAG#v} — $theme"
+          # Latest only for the highest published version: rebuilding an
+          # older tag must not move the download page back to it.
+          gh release list --exclude-drafts --exclude-pre-releases --limit 1000 \
+            --json tagName --jq '.[].tagName' > published.txt
+          latest=$(python3 -I scripts/release_latest_flag.py "$TAG" < published.txt)
           case "$TAG" in
             *-rc*) gh release edit "$TAG" --draft=false --prerelease --title "$title" --notes-file notes.md ;;
-            *)     gh release edit "$TAG" --draft=false --latest --title "$title" --notes-file notes.md ;;
+            *)     gh release edit "$TAG" --draft=false "$latest" --title "$title" --notes-file notes.md ;;
           esac
 
