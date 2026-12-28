@@ -315,6 +315,10 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
                     const auto& tmpl = templates[static_cast<size_t>(m_selectedTemplate)];
                     // The next Save must not write this template over the file
                     // that was open (3D_E-1067, C-029).
+                    if (fileMenu.isDirty())
+                    {
+                        fileMenu.keepDiscardedWork(*scene);
+                    }
                     fileMenu.clearSceneIdentity();
                     applyTemplate(tmpl, scene, resources, renderer);
                     selection.clearSelection();

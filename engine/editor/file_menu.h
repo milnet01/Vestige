@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <memory>
 #include <string>
 
 struct GLFWwindow;
@@ -184,8 +185,21 @@ public:
     /// @brief The "Cancel" button of the same dialog.
     void cancelReplace();
 
-    /// @brief The "Don't Save" button: runs the action that was waiting.
+    /// @brief The "Don't Save" button: keeps a copy of the work (see
+    ///        keepDiscardedWork()), then runs the action that was waiting.
     void discardUnsavedChanges(Scene* scene, Selection& selection);
+
+    /// @brief Writes a copy of @a scene, which is about to be thrown away, over
+    ///        the last such copy. The next successful save removes it. Every
+    ///        way to replace unsaved work calls this.
+    void keepDiscardedWork(const Scene& scene);
+
+    /// @brief True when File > Open Last Discarded Work has something to open.
+    bool hasDiscardedWork() const;
+
+    /// @brief Opens that copy as an unsaved scene with no file of its own, so
+    ///        Save asks for a name and the user's own file stays as it was.
+    void openDiscardedWork(Scene* scene, Selection& selection);
 
     /// @brief True while an autosave found at start awaits Recover / Discard.
     ///        Until then nothing writes, moves or deletes it.
@@ -281,6 +295,7 @@ private:
         NEW_SCENE,
         OPEN_SCENE,
         OPEN_RECENT,
+        OPEN_DISCARDED,
         QUIT,
         RUN_CALLBACK  // not CALLBACK: windows.h defines that as a macro
     };
@@ -302,6 +317,10 @@ private:
     void handleSaveResult(Scene* scene, Selection& selection);
     void drawRecentFilesMenu(Scene* scene, Selection& selection);
     void deleteAutoSave();
+    std::shared_ptr<SceneSerializer::Snapshot> takeSnapshot(const Scene& scene) const;
+    void writeDiscardedWork(SceneSerializer::Snapshot& snapshot);
+    void removeDiscardedWork();
+    std::filesystem::path getDiscardedPath() const;  ///< Empty without an autosave slot.
     void waitForAutoSave();
 
     /// Writes a snapshot over the autosave at @a autoSavePath, removing terrain
@@ -368,6 +387,13 @@ private:
     /// The autosave being written. Declared after the slot, so destruction
     /// waits for the write before giving the slot to another editor.
     std::future<void> m_autoSaveJob;
+
+    /// The work given up by Don't Save on the way to opening the older copy. It
+    /// replaces that copy only once the copy is open.
+    std::shared_ptr<SceneSerializer::Snapshot> m_newlyDiscarded;
+    /// The discarded copy was not read in full and could not be set aside, so
+    /// nothing may replace or delete it.
+    bool m_discardedHeld = false;
 
     // Window title last set, so an unchanged title is not sent every frame.
     std::string m_lastWindowTitle;

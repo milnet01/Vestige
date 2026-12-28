@@ -113,6 +113,10 @@ void FileMenu::drawMenuItems(Scene* scene, Selection& selection)
         handleUnsavedChanges(PendingAction::OPEN_SCENE, scene, selection);
     }
     drawRecentFilesMenu(scene, selection);
+    if (ImGui::MenuItem("Open Last Discarded Work", nullptr, false, hasDiscardedWork()))
+    {
+        handleUnsavedChanges(PendingAction::OPEN_DISCARDED, scene, selection);
+    }
     ImGui::Separator();
     if (ImGui::MenuItem("Save Scene", "Ctrl+S"))
     {
@@ -288,6 +292,8 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
             ImGui::CloseCurrentPopup();
             discardUnsavedChanges(scene, selection);
         }
+        ImGui::SetItemTooltip("Until the next save, File > Open Last Discarded Work\n"
+                              "brings this work back.");
 
         // A wide gap keeps the one button that loses work apart from the rest.
         sameLineInBox(fittedButtonWidth("Cancel", buttonW), ImGui::GetFontSize() * 2.0f);
@@ -385,6 +391,15 @@ void FileMenu::discardUnsavedChanges(Scene* scene, Selection& selection)
     // browser, a failed load or a failed update must not leave edited work
     // marked clean (3D_E-0853). New, Open and Open Recent each mark clean on
     // success. Quit ends in an exit here, which asks again while dirty.
+    if (scene && m_pendingAction == PendingAction::OPEN_DISCARDED)
+    {
+        // The older copy must be read before this work takes its place.
+        m_newlyDiscarded = takeSnapshot(*scene);
+    }
+    else if (scene)
+    {
+        keepDiscardedWork(*scene);
+    }
     if (m_pendingAction == PendingAction::QUIT)
     {
         markClean();
@@ -517,6 +532,9 @@ void FileMenu::proceedWithPendingAction(Scene* scene, Selection& selection)
             break;
         case PendingAction::OPEN_RECENT:
             openRecentScene(scene, selection);
+            break;
+        case PendingAction::OPEN_DISCARDED:
+            openDiscardedWork(scene, selection);
             break;
         case PendingAction::QUIT:
             quitNow();
@@ -660,6 +678,7 @@ void FileMenu::saveScene(Scene* scene)
         scene->setSourcePath(m_currentScenePath.string());
         markClean();
         deleteAutoSave();
+        removeDiscardedWork();
         m_recentFiles.addPath(m_currentScenePath);
         updateWindowTitle(scene->getName());
     }
@@ -836,6 +855,7 @@ void FileMenu::saveSceneTo(Scene* scene, Selection& selection, fs::path selected
         scene->setSourcePath(m_currentScenePath.string());
         markClean();
         deleteAutoSave();
+        removeDiscardedWork();
         m_recentFiles.addPath(selectedPath);
         updateWindowTitle(scene->getName());
 
@@ -1044,6 +1064,17 @@ void FileMenu::removeAutoSaveFiles(const fs::path& autoSavePath)
         autoSavePath.parent_path(), autoSavePath.stem().string(), {}, {});
 }
 
+std::shared_ptr<SceneSerializer::Snapshot> FileMenu::takeSnapshot(const Scene& scene) const
+{
+    if (!m_resources)
+    {
+        return nullptr;
+    }
+    FogSceneSettings fogStorage;
+    return SceneSerializer::takeSnapshot(scene, *m_resources, m_foliageManager, m_terrain,
+                                         &m_sceneMusic, currentFogPtr(fogStorage));
+}
+
 void FileMenu::performAutoSave(const Scene& scene)
 {
     const fs::path autoSavePath = getAutoSavePath();
@@ -1060,10 +1091,7 @@ void FileMenu::performAutoSave(const Scene& scene)
     Logger::debug("Auto-save: started");
     try
     {
-        FogSceneSettings fogStorage;
-        auto snapshot = SceneSerializer::takeSnapshot(
-            scene, *m_resources, m_foliageManager, m_terrain, &m_sceneMusic,
-            currentFogPtr(fogStorage));
+        auto snapshot = takeSnapshot(scene);
 
         // Turning the snapshot into text and waiting for the disk take most of
         // the time, so they run beside the editor. The job holds copies only.
@@ -1146,6 +1174,137 @@ void FileMenu::deleteAutoSave()
     {
         Logger::info("Deleted autosave file");
     }
+}
+
+// ---------------------------------------------------------------------------
+// The last discarded work
+// ---------------------------------------------------------------------------
+
+fs::path FileMenu::getDiscardedPath() const
+{
+    const fs::path& autoSavePath = getAutoSavePath();
+    if (autoSavePath.empty())
+    {
+        return {};
+    }
+    // The slot is this editor's own, so no other editor writes this file.
+    return autoSavePath.parent_path() / (autoSavePath.stem().string() + "-discarded.scene");
+}
+
+bool FileMenu::hasDiscardedWork() const
+{
+    const fs::path path = getDiscardedPath();
+    std::error_code ec;
+    return !path.empty() && fs::exists(path, ec);
+}
+
+void FileMenu::keepDiscardedWork(const Scene& scene)
+{
+    const auto snapshot = takeSnapshot(scene);
+    if (snapshot)
+    {
+        writeDiscardedWork(*snapshot);
+    }
+}
+
+void FileMenu::writeDiscardedWork(SceneSerializer::Snapshot& snapshot)
+{
+    const fs::path path = getDiscardedPath();
+    if (path.empty() || m_discardedHeld)
+    {
+        Logger::warning("The discarded work was not kept: there is no free place for its copy");
+        return;
+    }
+    const SceneSerializerResult saved = writeAutoSaveSnapshot(snapshot, path);
+    if (saved.success)
+    {
+        Logger::info("Kept the discarded work as " + path.string());
+    }
+    else
+    {
+        Logger::warning("The discarded work was not kept: " + saved.errorMessage);
+    }
+}
+
+void FileMenu::removeDiscardedWork()
+{
+    // Not on the way to opening it: Save then only answered Unsaved Changes.
+    if (hasDiscardedWork() && !m_discardedHeld
+        && m_pendingAction != PendingAction::OPEN_DISCARDED)
+    {
+        removeAutoSaveFiles(getDiscardedPath());
+    }
+}
+
+void FileMenu::openDiscardedWork(Scene* scene, Selection& selection)
+{
+    const auto newlyDiscarded = std::exchange(m_newlyDiscarded, nullptr);
+    if (!scene || !m_resources || !hasDiscardedWork())
+    {
+        return;
+    }
+
+    const fs::path path = getDiscardedPath();
+    MusicSceneSettings music;
+    FogSceneSettings fog;
+    const SceneSerializerResult result = SceneSerializer::loadScene(
+        *scene, path, *m_resources, m_foliageManager, m_terrain, &music, &fog);
+
+    // The next save or Don't Save replaces the file, so one that was not read
+    // in full is set aside first.
+    std::string whereKept;
+    if (!result.success || result.warningCount > 0)
+    {
+        const fs::path kept = keepAutoSaveCopy(path);
+        m_discardedHeld = kept.empty();
+        whereKept = "The whole copy " + (m_discardedHeld
+            ? "stays as " + path.string() + "."
+            : "is kept as " + kept.string() + ".");
+    }
+    reportLoad(path, result, whereKept);
+    if (!result.success)
+    {
+        return;  // The open scene was not touched and is still unsaved.
+    }
+
+    m_sceneMusic = music;
+    applyLoadedFog(fog);
+    if (m_musicPlayer)
+    {
+        applyMusicSceneSettings(*m_musicPlayer, music);
+    }
+    // No file of its own, and a name that is not the old file's: crash recovery
+    // would otherwise match that name to the file, and Save would write there.
+    m_currentScenePath.clear();
+    scene->setSourcePath("");
+    const std::string mark = " (discarded copy)";
+    const std::string name = scene->getName();
+    if (name.size() < mark.size()
+        || name.compare(name.size() - mark.size(), mark.size(), mark) != 0)
+    {
+        scene->setName(name + mark);
+    }
+
+    selection.clearSelection();
+    if (m_commandHistory)
+    {
+        m_commandHistory->clear();
+        m_commandHistory->markUnsavedChange();
+    }
+    deleteAutoSave();  // it held the scene that was open before
+    if (newlyDiscarded)
+    {
+        // The opened work is written first: its own file is about to go.
+        performAutoSave(*scene);
+        waitForAutoSave();
+        const bool isSaved = !m_autoSaveHeld && fs::exists(getAutoSavePath());
+        if (isSaved || !keepAutoSaveCopy(path).empty())
+        {
+            writeDiscardedWork(*newlyDiscarded);
+        }
+    }
+    updateWindowTitle(scene->getName());
+    Logger::info("Opened the last discarded work");
 }
 
 const fs::path& FileMenu::getAutoSavePath() const

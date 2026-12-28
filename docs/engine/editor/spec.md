@@ -335,6 +335,12 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
 3. Recover loads the autosave file via `SceneSerializer::loadScene` — same path as a normal Ctrl+O. The autosave stays until the scene is saved or the next autosave replaces it.
 4. If parts could not be read, or nothing could, all its files are first copied to an `autosave.failed` folder beside it, and the dialog names that folder. If the copy fails, the autosave is left alone and auto-save is off until the editor restarts.
 
+**Discarded work:**
+
+1. "Don't Save", and Create in New from Template over unsaved work, first write the scene to `autosave-discarded.scene` beside the autosave, over the last such copy. It has its own file for each running editor, as the autosave has.
+2. File > Open Last Discarded Work loads it as an unsaved scene without a file, named "(discarded copy)", so Save asks for a name and the user's own file is never written.
+3. The next successful save removes the copy.
+
 ## 6. CPU / GPU placement
 
 The editor is overwhelmingly CPU work. The 3D viewport hooks the renderer's existing FBO output for display; nothing in `engine/editor/` originates per-pixel or per-vertex GPU work *except* `MaterialPreview`, which lights a small offscreen sphere into a 128×128 FBO on demand.

@@ -3,8 +3,9 @@
 
 /// @file test_unsaved_work.cpp
 /// @brief Review 2026-12-23: ways the editor could lose a user's work
-///        (3D_E-1456, 1457, 1459, 1460, 1461, 1462, 1472, 1475), and the
-///        layout of the dialogs that decide about it (3D_E-1795).
+///        (3D_E-1456, 1457, 1459, 1460, 1461, 1462, 1472, 1475), the layout
+///        of the dialogs that decide about it (3D_E-1795), and the copy kept
+///        of work the user did not save.
 #include "editor/command_history.h"
 #include "core/i_system.h"
 #include "core/logger.h"
@@ -1453,4 +1454,160 @@ TEST_P(FileDialogs, TemplateWarningLeavesCancelOnTheWindow_1795)
     driver.expectButtonsShown("New from Template", {"Create", "Cancel"});
     driver.click("New from Template", "Cancel");
     EXPECT_FALSE(dialog.isOpen());
+}
+
+// ---------------------------------------------------------------------------
+// The copy kept of work the user did not save
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// The user's garden.scene, opened, changed, and given up on the way out.
+fs::path discardGarden(const ScopedConfig& config, const char* added)
+{
+    const fs::path garden = config.root / "garden.scene";
+    writeScene(garden, "Old");
+    Editing editing;
+    editing.menu.openSceneFile(&editing.scene, editing.selection, garden);
+    editing.scene.setName("garden");  // as Save As names it
+    editing.scene.createEntity(added);
+    editing.menu.markDirty();
+    editing.menu.requestQuit();
+    editing.menu.discardUnsavedChanges(&editing.scene, editing.selection);
+    EXPECT_TRUE(editing.menu.shouldQuit());
+    return garden;
+}
+
+}  // namespace
+
+TEST(DiscardedWork, OpensAgainWithoutTouchingTheUsersFile)
+{
+    const ScopedConfig config;
+    const fs::path garden = discardGarden(config, "Pond");
+    const std::string saved = readText(garden);
+
+    Editing editing;  // a later start
+    EXPECT_FALSE(editing.menu.hasRecoveryOffer()) << "it is not a crash";
+    ASSERT_TRUE(editing.menu.hasDiscardedWork());
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    EXPECT_NE(editing.scene.findEntity("Old"), nullptr);
+    EXPECT_NE(editing.scene.findEntity("Pond"), nullptr);
+    EXPECT_TRUE(editing.menu.isDirty());
+    EXPECT_TRUE(editing.menu.getCurrentScenePath().empty());
+    EXPECT_TRUE(editing.scene.getSourcePath().empty());
+    // Crash recovery matches a scene without a file to a recent one by name.
+    EXPECT_NE(editing.scene.getName(), "garden");
+
+    editing.menu.saveScene(&editing.scene);  // asks for a name
+    EXPECT_EQ(readText(garden), saved);
+    EXPECT_TRUE(editing.menu.hasDiscardedWork()) << "nothing is saved yet";
+
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "pond");
+    EXPECT_FALSE(editing.menu.hasDiscardedWork());
+    EXPECT_EQ(readText(garden), saved);
+}
+
+TEST(DiscardedWork, OnlyASaveRemovesIt)
+{
+    const ScopedConfig config;
+    const fs::path garden = discardGarden(config, "Pond");
+    Editing editing;
+    editing.menu.newScene(&editing.scene, editing.selection);
+    EXPECT_TRUE(editing.menu.hasDiscardedWork()) << "after New";
+    editing.menu.openSceneFile(&editing.scene, editing.selection, garden);
+    EXPECT_TRUE(editing.menu.hasDiscardedWork()) << "after Open";
+    editing.menu.performAutoSave(editing.scene);
+    editing.menu.requestQuit();
+    EXPECT_TRUE(editing.menu.hasDiscardedWork()) << "after a quit with nothing unsaved";
+    editing.menu.saveScene(&editing.scene);
+    EXPECT_FALSE(editing.menu.hasDiscardedWork()) << "after Save";
+}
+
+// The menu asks about the open work first, and neither answer may cost the
+// older work it was asked to open.
+TEST(DiscardedWork, TheMenuOpensTheOlderWorkWhateverIsAnswered)
+{
+    for (const char* answer : {"Don't Save", "Save"})
+    {
+        SCOPED_TRACE(answer);
+        const ScopedConfig config;
+        const fs::path garden = discardGarden(config, "Pond");
+        Editing editing;
+        editing.menu.openSceneFile(&editing.scene, editing.selection, garden);
+        editing.scene.createEntity("Bench");
+        editing.menu.markDirty();
+
+        Vestige::Test::DialogDriver driver(1.0f, [&editing]()
+        {
+            ImGui::SetNextWindowSize(ImVec2(400.0f, 400.0f));
+            ImGui::Begin("File menu");
+            editing.menu.drawMenuItems(&editing.scene, editing.selection);
+            ImGui::End();
+            editing.menu.drawDialogs(&editing.scene, editing.selection);
+        });
+        driver.click("File menu", "Open Last Discarded Work");
+        ASSERT_EQ(editing.scene.findEntity("Pond"), nullptr) << "it must ask first";
+        driver.click("Unsaved Changes", answer);
+
+        EXPECT_NE(editing.scene.findEntity("Pond"), nullptr);
+        EXPECT_EQ(editing.scene.findEntity("Bench"), nullptr);
+        const bool isSaved = std::string(answer) == "Save";
+        EXPECT_EQ(readText(garden).find("Bench") != std::string::npos, isSaved);
+
+        // The work given up just now took the copy's place, and the opened work
+        // is on disk as the autosave.
+        const fs::path copy = config.root / "vestige" / "autosave-discarded.scene";
+        EXPECT_EQ(readText(copy).find("Bench") != std::string::npos, !isSaved);
+        if (!isSaved)
+        {
+            EXPECT_NE(readText(config.autoSave()).find("Pond"), std::string::npos);
+        }
+    }
+}
+
+TEST(DiscardedWork, APartlyReadCopyIsSetAsideWhole)
+{
+    const ScopedConfig config;
+    discardGarden(config, "Pond");
+    const fs::path copy = config.root / "vestige" / "autosave-discarded.scene";
+    json scene = json::parse(readText(copy));
+    scene["entities"].push_back(5);
+    writeText(copy, scene.dump());
+    const std::string whole = readText(copy);
+
+    Editing editing;
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    EXPECT_NE(editing.scene.findEntity("Pond"), nullptr);
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "pond");
+    const fs::path kept =
+        config.root / "vestige" / "autosave-discarded.failed" / "autosave-discarded.scene";
+    EXPECT_EQ(readText(kept), whole);
+    EXPECT_NE(editing.menu.getLoadProblem().find(kept.string()), std::string::npos)
+        << editing.menu.getLoadProblem();
+}
+
+// Create over unsaved work gives it up too, after its own warning.
+TEST_F(UnsavedWorkGlTest, ATemplateOverUnsavedWorkKeepsACopy)
+{
+    const ScopedConfig config;
+    Editing editing;
+    editing.scene.createEntity("Pond");
+    editing.menu.markDirty();
+    TemplateDialog dialog;
+    bool isAsked = true;
+    Vestige::Test::DialogDriver driver(1.0f, [&]()
+    {
+        if (std::exchange(isAsked, false))
+        {
+            dialog.open();
+        }
+        dialog.draw(&editing.scene, &editing.resources, nullptr, editing.selection, editing.menu);
+    });
+    driver.click("New from Template", "Create");
+    EXPECT_FALSE(editing.menu.hasDiscardedWork()) << "nothing is given up yet";
+    driver.click("New from Template", "Create");
+    ASSERT_EQ(editing.scene.findEntity("Pond"), nullptr) << "the template did not replace it";
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    EXPECT_NE(editing.scene.findEntity("Pond"), nullptr);
 }
