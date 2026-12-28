@@ -84,7 +84,8 @@ public:
 
     /// @brief Engine version string embedded in saved scenes: the project
     ///        version of the build that saved the file (set by CMake).
-    ///        Informational only; loaders decide on format_version.
+    ///        Loaders decide on format_version; this one only decides whether
+    ///        older2DSceneWarning() speaks.
     static constexpr const char* ENGINE_VERSION = VESTIGE_ENGINE_VERSION;
 
     /// @brief Saves the entire scene to a JSON file.

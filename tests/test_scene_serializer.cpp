@@ -15,6 +15,7 @@
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "scene/light_component.h"
+#include "scene/rigid_body_2d_component.h"
 #include "renderer/material.h"
 #include "renderer/renderer.h"
 #include "utils/component_serializer_registry.h"
@@ -596,6 +597,51 @@ static bool warningNames(const std::vector<std::string>& parts)
             && std::all_of(parts.begin(), parts.end(), [&entry](const std::string& part)
                { return entry.message.find(part) != std::string::npos; });
     });
+}
+
+// 2D bodies ignored their scale, masks and switches up to 0.1.78, and tilemaps
+// drew behind all sprites. The maker of a scene from then hears what to check.
+TEST_F(SceneSerializerTest, AnOlder2DSceneNamesWhatToCheckInOneWarning)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["entities"] = nlohmann::json::array();
+    const auto add = [&j](const char* name, const glm::vec3& scale, nlohmann::json components)
+    {
+        j["entities"].push_back({{"name", name},
+                                 {"transform", {{"scale", {scale.x, scale.y, scale.z}}}},
+                                 {"components", std::move(components)}});
+    };
+    const nlohmann::json none = nlohmann::json::object();
+    add("Plain", glm::vec3(1.0f), {{"RigidBody2D", none}, {"Collider2D", none}});
+    add("TurnedRound", glm::vec3(-1.0f, 1.0f, 1.0f), {{"RigidBody2D", none}, {"Collider2D", none}});
+    add("Stretched", glm::vec3(4.0f, 1.0f, 1.0f), {{"RigidBody2D", none}, {"Collider2D", none}});
+    add("Masked", glm::vec3(1.0f), {{"RigidBody2D", {{"maskBits", 2}}}, {"Collider2D", none}});
+    add("Walker", glm::vec3(1.0f),
+        {{"RigidBody2D", none}, {"Collider2D", none}, {"CharacterController2D", none}});
+    add("Tiles", glm::vec3(3.0f), {{"Tilemap", none}});
+    add("Backdrop", glm::vec3(3.0f), {{"Sprite", {{"sortingLayer", -10}}}});
+    add("InFront", glm::vec3(3.0f), {{"Sprite", none}});
+
+    for (const char* version : {"0.1.77", "0.1.78", "", "0.1.79", "0.2.0"})
+    {
+        SCOPED_TRACE(version);
+        j["vestige_scene"]["engine_version"] = version;
+        const fs::path path = writeJson(m_testDir / "level.scene", j);
+        Logger::clearEntries();
+        Scene scene;
+        ResourceManager resources;
+        ASSERT_TRUE(SceneSerializer::loadScene(scene, path, resources).success);
+        ASSERT_EQ(scene.findEntity("Masked")->getComponent<RigidBody2DComponent>()->maskBits, 2u);
+
+        const bool isOlder = std::string(version) < "0.1.79";
+        EXPECT_EQ(warningNames({"'Stretched' (scale)", "'Masked' (collision mask)",
+                                "'Walker' (falls", "'Backdrop' (behind"}), isOlder);
+        for (const char* unchanged : {"Plain", "TurnedRound", "Tiles", "InFront"})
+        {
+            EXPECT_FALSE(warningNames({unchanged})) << unchanged;
+        }
+    }
 }
 
 // 3D_E-1089: one wrongly typed field costs that field alone.

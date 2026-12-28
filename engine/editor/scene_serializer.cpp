@@ -4,6 +4,7 @@
 /// @file scene_serializer.cpp
 /// @brief Scene save/load implementation.
 #include "editor/scene_serializer.h"
+#include "editor/older_2d_scene.h"
 #include "audio/audio_music_player.h"
 #include "utils/atomic_write.h"
 #include "utils/entity_references.h"
@@ -778,6 +779,13 @@ static SceneSerializerResult loadSceneEntities(
     // Record where this scene came from so runtime systems can find its
     // sidecars (AX3 B4: ReverbSystem loads `<stem>_acoustics/` baked probe IRs).
     scene.setSourcePath(path.string());
+
+    const std::string changedSince =
+        older2DSceneWarning(scene, stringOr(meta, "engine_version", ""));
+    if (!changedSince.empty())
+    {
+        Logger::warning("Scene '" + sceneName + "': " + changedSince);
+    }
 
     result.success = true;
     Logger::info("Loaded scene '" + sceneName + "' from " + path.string()
