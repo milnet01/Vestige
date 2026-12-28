@@ -89,6 +89,33 @@ TEST(Scene2DRuntime, CameraFollowsThePlayerEntity)
     EXPECT_NEAR(c2d->position.y, 5.0f, 1e-3f);
 }
 
+// 3D_E-1582: a switched-off group went on running.
+TEST(Scene2DRuntime, NothingBelowASwitchedOffObjectRuns)
+{
+    Scene scene("s");
+    Entity* group = scene.createEntity("Group");
+    auto owned = std::make_unique<Entity>("Child");
+    auto* camera = owned->addComponent<Camera2DComponent>();
+    auto* map = owned->addComponent<TilemapComponent>();
+    map->scrollSpeed = glm::vec2(1.0f, 0.0f);
+    owned->transform.position = glm::vec3(4.0f, 0.0f, 0.0f);
+    group->addChild(std::move(owned));
+    scene.update(0.0f);
+
+    group->setActive(false);
+    glm::mat4 vp(1.0f);
+    EXPECT_FALSE(computeCamera2DViewProj(scene, 1.0f, vp));
+    stepScene2D(scene, nullptr, {}, 0.5f);
+    EXPECT_FLOAT_EQ(map->scrollOffset.x, 0.0f);
+    EXPECT_FALSE(camera->hasInitialized);
+
+    group->setActive(true);
+    EXPECT_TRUE(computeCamera2DViewProj(scene, 1.0f, vp));
+    stepScene2D(scene, nullptr, {}, 0.5f);
+    EXPECT_FLOAT_EQ(map->scrollOffset.x, 0.5f);
+    EXPECT_FLOAT_EQ(camera->position.x, 4.0f);
+}
+
 class Scene2DRuntimePhysicsTest : public ::testing::Test
 {
 protected:
@@ -262,8 +289,9 @@ TEST(Scene2DRuntime, TilemapsBecomeDrawBatches)
     tm->layers[0].tiles[0] = 1;
     tm->layers[0].tiles[3] = 1;
 
-    std::vector<SpriteSystem::Batch> batches;
-    EXPECT_EQ(SpriteSystem::collectTilemapBatches(scene, batches), 2u);
+    std::vector<SpriteDrawEntry> entries;
+    EXPECT_EQ(SpriteSystem::collectVisible(scene, entries), 1u) << "one layer";
+    const auto batches = SpriteSystem::buildBatches(entries);
     ASSERT_EQ(batches.size(), 1u);
     EXPECT_EQ(batches[0].instances.size(), 2u);
 }
@@ -352,7 +380,7 @@ TEST_F(ShmupTemplateTest, TheStarsMoveDownAndStillFillTheScreen)
     const auto instancesNow = [this]
     {
         std::vector<SpriteInstance> out;
-        buildTilemapInstances(*backdrop, backdrop->getOwner()->getWorldMatrix(), 0.99f, out);
+        buildTilemapInstances(*backdrop, 0, backdrop->getOwner()->getWorldMatrix(), 0.99f, out);
         return out;
     };
     scene.update(0.0f);

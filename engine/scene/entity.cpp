@@ -197,6 +197,16 @@ bool Entity::isActiveInScene() const
     return at == nullptr;
 }
 
+bool Entity::isShownInScene() const
+{
+    const Entity* at = this;
+    while (at && at->isActive() && at->isVisible())
+    {
+        at = at->getParent();
+    }
+    return at == nullptr;
+}
+
 std::unique_ptr<Component> Entity::takeComponent(uint32_t typeId)
 {
     const auto it = m_components.find(typeId);

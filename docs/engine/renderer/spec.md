@@ -372,7 +372,7 @@ class ParticleRenderer   { /* CPU instanced billboards */ };
 class GPUParticleSystem  { /* compute pipeline: emit/sim/compact/sort/indirect-draw */ };
 class SpriteRenderer     { /* instance-rate batched sprite pass */ };
 class SpriteAtlas        { static std::shared_ptr<SpriteAtlas> loadFromJson(const std::string& path, const std::string& sourcePath = ""); };
-const SpriteAtlas* buildTilemapInstances(const TilemapComponent&, const glm::mat4& world,
+const SpriteAtlas* buildTilemapInstances(const TilemapComponent&, std::size_t layerIndex, const glm::mat4& world,
                                          float depth, std::vector<SpriteInstance>& out);
 class TextRenderer       { /* 2D + 3D text; oblique-shear free function in text_oblique:: */ };
 class Font               { bool loadFromFile(const std::string&, int pixelSize = 48); };

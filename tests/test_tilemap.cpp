@@ -151,7 +151,7 @@ TEST(Tilemap, ForEachVisibleTileSkipsEmpty)
 
     int visited = 0;
     std::unordered_map<std::string, int> counts;
-    tm.forEachVisibleTile([&](std::size_t, int, int, const std::string& frame) {
+    tm.forEachVisibleTile(0, [&](int, int, const std::string& frame) {
         ++visited;
         counts[frame]++;
         return true;
@@ -168,7 +168,7 @@ TEST(Tilemap, ForEachVisibleStopsEarly)
     tm.layers[0].set(1, 0, 1);
     tm.layers[0].set(2, 0, 1);
     int visited = 0;
-    tm.forEachVisibleTile([&](std::size_t, int, int, const std::string&) {
+    tm.forEachVisibleTile(0, [&](int, int, const std::string&) {
         ++visited;
         return visited < 2;  // stop after 2 visits
     });
@@ -197,7 +197,7 @@ TEST(TilemapRenderer, BuildsInstancesForNonEmptyTiles)
 
     std::vector<SpriteInstance> instances;
     auto worldMatrix = glm::mat4(1.0f);
-    const auto* atlas = buildTilemapInstances(tm, worldMatrix, 0.995f, instances);
+    const auto* atlas = buildTilemapInstances(tm, 0, worldMatrix, 0.995f, instances);
 
     ASSERT_NE(atlas, nullptr);
     ASSERT_EQ(instances.size(), 2u);
@@ -222,7 +222,7 @@ TEST(TilemapRenderer, EmptyTilemapProducesNothing)
     auto tm = makeSampleTilemap(4, 4);
     std::vector<SpriteInstance> instances;
     auto worldMatrix = glm::mat4(1.0f);
-    const auto* atlas = buildTilemapInstances(tm, worldMatrix, 0.995f, instances);
+    const auto* atlas = buildTilemapInstances(tm, 0, worldMatrix, 0.995f, instances);
     EXPECT_EQ(atlas, nullptr);
     EXPECT_TRUE(instances.empty());
 }

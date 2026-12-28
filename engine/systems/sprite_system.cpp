@@ -15,6 +15,7 @@
 #include "renderer/tilemap_renderer.h"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace Vestige
 {
@@ -58,6 +59,29 @@ void composeAffine(const glm::mat4& world,
     out.transformRow1 = glm::vec4(sx.y, sy.y, translation.y, 0.0f);
 }
 
+/// @brief Appends an entry for each layer of a tilemap, from the smallest zOrder
+/// to the largest. @p entry holds what they take from the entity.
+void addTilemapLayers(const TilemapComponent& tilemap, SpriteDrawEntry entry,
+                      std::vector<SpriteDrawEntry>& out)
+{
+    entry.tilemap = &tilemap;
+    entry.sortingLayer = tilemap.sortingLayer;
+    entry.orderInLayer = tilemap.orderInLayer;
+    const auto first = static_cast<std::ptrdiff_t>(out.size());
+    for (std::size_t i = 0; i < tilemap.layers.size(); ++i)
+    {
+        entry.tilemapLayer = i;
+        out.push_back(entry);
+    }
+    std::sort(out.begin() + first, out.end(),
+              [&tilemap](const SpriteDrawEntry& a, const SpriteDrawEntry& b)
+              {
+                  const int za = tilemap.layers[a.tilemapLayer].zOrder;
+                  const int zb = tilemap.layers[b.tilemapLayer].zOrder;
+                  return za != zb ? za < zb : a.tilemapLayer < b.tilemapLayer;
+              });
+}
+
 } // namespace
 
 bool SpriteSystem::initialize(Engine& engine)
@@ -97,22 +121,11 @@ void SpriteSystem::render(const glm::mat4& viewProj)
         return;
     }
 
-    // Phase 10.9 Slice 13 Pe2 — reuse the member scratch vectors instead of
-    // constructing fresh ones each frame. clear() preserves capacity, so the
-    // first non-empty frame allocates and subsequent frames push into the
-    // already-sized buffer with zero allocations.
+    // The lists are members, so their memory serves every frame.
     m_entriesScratch.clear();
     collectVisible(*scene, m_entriesScratch);
     sortDrawList(m_entriesScratch);
-
-    // Tilemaps first: they sit behind every sprite.
-    m_batchesScratch.clear();
-    collectTilemapBatches(*scene, m_batchesScratch);
-    buildBatches(m_entriesScratch, m_spriteBatchesScratch);
-    for (auto& b : m_spriteBatchesScratch)
-    {
-        m_batchesScratch.push_back(std::move(b));
-    }
+    buildBatches(m_entriesScratch, m_batchesScratch);
     if (m_batchesScratch.empty())
     {
         return;
@@ -132,57 +145,33 @@ void SpriteSystem::render(const glm::mat4& viewProj)
     m_renderer.end();
 }
 
-std::size_t SpriteSystem::collectTilemapBatches(const Scene& scene,
-                                               std::vector<Batch>& out)
-{
-    std::size_t added = 0;
-    scene.forEachEntity([&](const Entity& e)
-    {
-        if (!e.isActive() || !e.isVisible())
-        {
-            return;
-        }
-        const auto* tm = e.getComponent<TilemapComponent>();
-        if (!tm || !tm->isEnabled())
-        {
-            return;
-        }
-        Batch batch;
-        const SpriteAtlas* atlas = buildTilemapInstances(
-            *tm, e.getWorldMatrix(), kSpriteDepthMin, batch.instances);
-        if (atlas)
-        {
-            batch.atlas = atlas;
-            batch.pass = SpritePass::Transparent;
-            added += batch.instances.size();
-            out.push_back(std::move(batch));
-        }
-    });
-    return added;
-}
-
 std::size_t SpriteSystem::collectVisible(const Scene& scene,
                                          std::vector<SpriteDrawEntry>& out)
 {
     const std::size_t before = out.size();
     scene.forEachEntity([&out](const Entity& e) {
-        if (!e.isActive() || !e.isVisible())
+        const auto* sc = e.getComponent<SpriteComponent>();
+        const auto* tm = e.getComponent<TilemapComponent>();
+        const bool hasSprite = sc && sc->isEnabled() && sc->atlas;
+        const bool hasTiles = tm && tm->isEnabled() && tm->atlas;
+        if ((!hasSprite && !hasTiles) || !e.isShownInScene())
         {
             return;
         }
-        if (const auto* sc = e.getComponent<SpriteComponent>())
+        SpriteDrawEntry entry;
+        entry.worldMatrix = e.getWorldMatrix();
+        entry.yForSort = entry.worldMatrix[3].y;
+        entry.entityId = e.getId();
+        if (hasTiles)
         {
-            if (sc->isEnabled() && sc->atlas)
-            {
-                SpriteDrawEntry entry;
-                entry.component = sc;
-                entry.worldMatrix = e.getWorldMatrix();
-                entry.sortingLayer = sc->sortingLayer;
-                entry.orderInLayer = sc->orderInLayer;
-                entry.yForSort = entry.worldMatrix[3].y;
-                entry.entityId = e.getId();
-                out.push_back(entry);
-            }
+            addTilemapLayers(*tm, entry, out);
+        }
+        if (hasSprite)
+        {
+            entry.component = sc;
+            entry.sortingLayer = sc->sortingLayer;
+            entry.orderInLayer = sc->orderInLayer;
+            out.push_back(entry);
         }
     });
     return out.size() - before;
@@ -195,6 +184,15 @@ void SpriteSystem::sortDrawList(std::vector<SpriteDrawEntry>& entries)
         {
             if (a.sortingLayer != b.sortingLayer) return a.sortingLayer < b.sortingLayer;
             if (a.orderInLayer != b.orderInLayer) return a.orderInLayer < b.orderInLayer;
+
+            if ((a.tilemap != nullptr) != (b.tilemap != nullptr))
+            {
+                return a.tilemap != nullptr;  // tiles behind sprites
+            }
+            if (a.tilemap)
+            {
+                return false;  // as collected: by map, then by its zOrder
+            }
 
             // Y-sort: only apply when both sprites opt in. Larger y draws
             // first (further back in top-down / isometric).
@@ -212,48 +210,55 @@ void SpriteSystem::sortDrawList(std::vector<SpriteDrawEntry>& entries)
 void SpriteSystem::buildBatches(const std::vector<SpriteDrawEntry>& entries,
                                 std::vector<Batch>& outBatches)
 {
-    // Phase 10.9 Slice 13 Pe2 — clear first so the per-batch instance
-    // vectors get released; capacity of the outer batches vector is
-    // preserved for reuse across frames. Per-batch `instances` capacity
-    // is also retained because `Batch` lives inside the outer container,
-    // and emplace into a slot we already own (when the new frame's batch
-    // count is ≤ the previous frame's) avoids a fresh allocation for the
-    // common case of a stable scene.
-    outBatches.clear();
-    if (entries.empty())
-    {
-        return;
-    }
+    // The batches of the frame before are filled again, so that their instance
+    // lists keep their memory.
+    std::size_t used = 0;
 
-    // Map sort position (index within entries) → depth value in
-    // [kSpriteDepthMin, kSpriteDepthMax]. Sorted draw order runs back to
-    // front, so earlier indices map to farther depth values.
-    const float denom = static_cast<float>(std::max<std::size_t>(entries.size(), 2) - 1);
-
-    auto passOf = [](const SpriteComponent& sc)
+    // A new batch starts whenever (atlas, pass) changes. The entries are in draw
+    // order, so this only groups runs.
+    const auto batchFor = [&](const SpriteAtlas* atlas, SpritePass pass) -> Batch&
     {
-        return sc.isTransparent ? SpritePass::Transparent : SpritePass::Opaque;
+        if (used > 0 && outBatches[used - 1].atlas == atlas && outBatches[used - 1].pass == pass)
+        {
+            return outBatches[used - 1];
+        }
+        if (used == outBatches.size())
+        {
+            outBatches.emplace_back();
+        }
+        Batch& batch = outBatches[used++];
+        batch.atlas = atlas;
+        batch.pass = pass;
+        batch.instances.clear();
+        return batch;
     };
 
-    // A new batch is emitted whenever (atlas, pass) changes. Because
-    // entries are already sorted by (layer, order, y), this does not
-    // re-order sprites — it just groups runs.
+    // Map draw position (index within entries) → depth value in
+    // [kSpriteDepthMin, kSpriteDepthMax]. Earlier entries (at the back) get the
+    // smaller depth and later (front) ones the larger: under the engine's
+    // reverse-Z GEQUAL depth test a larger depth is nearer, so a later entry
+    // draws over an earlier.
+    const float denom = static_cast<float>(std::max<std::size_t>(entries.size(), 2) - 1);
+
     for (std::size_t i = 0; i < entries.size(); ++i)
     {
         const auto& e = entries[i];
+        const float depth = kSpriteDepthMin
+            + static_cast<float>(i) / denom * (kSpriteDepthMax - kSpriteDepthMin);
+        if (e.tilemap)
+        {
+            Batch& batch = batchFor(e.tilemap->atlas.get(), SpritePass::Transparent);
+            buildTilemapInstances(*e.tilemap, e.tilemapLayer, e.worldMatrix, depth,
+                                  batch.instances);
+            continue;
+        }
         if (!e.component || !e.component->atlas)
         {
             continue;
         }
         const auto* atlas = e.component->atlas.get();
-        const SpritePass pass = passOf(*e.component);
-
-        if (outBatches.empty() ||
-            outBatches.back().atlas != atlas ||
-            outBatches.back().pass != pass)
-        {
-            outBatches.push_back(Batch{atlas, pass, {}});
-        }
+        Batch& batch = batchFor(atlas, e.component->isTransparent ? SpritePass::Transparent
+                                                                 : SpritePass::Opaque);
 
         const auto* frame = atlas->find(e.component->frameName);
         if (!frame)
@@ -269,17 +274,10 @@ void SpriteSystem::buildBatches(const std::vector<SpriteDrawEntry>& entries,
         composeAffine(e.worldMatrix, *e.component, sizeUnits, inst);
         inst.uvRect = frame->uv;
         inst.tint   = e.component->tint;
-
-        const float t = denom > 0.0f
-                            ? static_cast<float>(i) / denom
-                            : 0.5f;
-        // Earlier (back) sprites get the smaller depth and later (front)
-        // ones the larger: under the engine's reverse-Z GEQUAL depth test
-        // a larger depth is nearer, so a later sprite draws over an earlier.
-        inst.depth = kSpriteDepthMin + t * (kSpriteDepthMax - kSpriteDepthMin);
-
-        outBatches.back().instances.push_back(inst);
+        inst.depth  = depth;
+        batch.instances.push_back(inst);
     }
+    outBatches.resize(used);
 }
 
 std::vector<SpriteSystem::Batch> SpriteSystem::buildBatches(

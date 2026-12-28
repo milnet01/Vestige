@@ -52,7 +52,7 @@ public:
     glm::vec4 tint = glm::vec4(1.0f);
 
     /// @brief Pivot in normalised 0..1 of the sprite's source size.
-    /// (0,0) = top-left, (0.5, 0.5) = centre, (1,1) = bottom-right.
+    /// (0,0) = bottom-left, (0.5, 0.5) = centre, (1,1) = top-right.
     glm::vec2 pivot = glm::vec2(0.5f, 0.5f);
 
     /// @brief Flip the frame on the X axis (mirrors horizontally).

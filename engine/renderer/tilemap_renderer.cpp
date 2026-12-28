@@ -33,6 +33,7 @@ float wrapCell(int cell, float shift, int count)
 
 const SpriteAtlas* buildTilemapInstances(
     const TilemapComponent& tilemap,
+    std::size_t layerIndex,
     const glm::mat4& worldMatrix,
     float depth,
     std::vector<SpriteInstance>& outInstances)
@@ -48,10 +49,11 @@ const SpriteAtlas* buildTilemapInstances(
     const glm::vec4 tint(1.0f);
     const glm::vec2 shift = tilemap.scrollOffset / tileSize;  // in cells
 
+    const TilemapLayer& layer = tilemap.layers[layerIndex];
     std::size_t addedBefore = outInstances.size();
 
-    tilemap.forEachVisibleTile(
-        [&](std::size_t layerIdx, int col, int row, const std::string& frame)
+    tilemap.forEachVisibleTile(layerIndex,
+        [&](int col, int row, const std::string& frame)
         {
             const auto* f = atlas->find(frame);
             if (!f)
@@ -62,7 +64,6 @@ const SpriteAtlas* buildTilemapInstances(
             // Each tile is a unit-size quad in world space. The sprite
             // shader centres on (0.5, 0.5), so the affine translates the
             // tile's centre to (origin + (col + 0.5) * tileSize, origin + (row + 0.5) * tileSize).
-            const TilemapLayer& layer = tilemap.layers[layerIdx];
             const float cx = origin.x + (wrapCell(col, shift.x, layer.width) + 0.5f) * tileSize;
             const float cy = origin.y + (wrapCell(row, shift.y, layer.height) + 0.5f) * tileSize;
 

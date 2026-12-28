@@ -9,7 +9,10 @@
 /// smoke check in the workbench executable — here we validate the CPU
 /// ordering, batching, and instance packing.
 #include "renderer/sprite_atlas.h"
+#include "scene/entity.h"
+#include "scene/scene.h"
 #include "scene/sprite_component.h"
+#include "scene/tilemap_component.h"
 #include "sprite_test_helpers.h"
 #include "systems/sprite_system.h"
 
@@ -54,7 +57,107 @@ SpriteDrawEntry makeEntry(SpriteComponent& sc, uint32_t id,
     return e;
 }
 
+/// Gives an entity a sprite that shows.
+SpriteComponent* addSprite(Entity& entity, const std::shared_ptr<SpriteAtlas>& atlas)
+{
+    auto* sprite = entity.addComponent<SpriteComponent>();
+    sprite->atlas = atlas;
+    sprite->frameName = "main";
+    return sprite;
+}
+
+/// Gives an entity a map with one tile on each of @p layers layers.
+TilemapComponent* addTiles(Entity& entity, const std::shared_ptr<SpriteAtlas>& atlas, int layers)
+{
+    auto* map = entity.addComponent<TilemapComponent>();
+    map->atlas = atlas;
+    map->tileDefs = {{}, {"main", false, 0}};
+    for (int i = 0; i < layers; ++i)
+    {
+        map->layers[map->addLayer("layer", 1, 1)].set(0, 0, 1);
+    }
+    return map;
+}
+
+std::vector<SpriteDrawEntry> drawListOf(const Scene& scene)
+{
+    std::vector<SpriteDrawEntry> entries;
+    SpriteSystem::collectVisible(scene, entries);
+    SpriteSystem::sortDrawList(entries);
+    return entries;
+}
+
 } // namespace
+
+// 3D_E-1582: only the entity's own switches were read, not its parents'.
+TEST(SpriteSystem, HidingAGroupHidesItsSpritesAndTiles)
+{
+    const auto atlas = makeAtlas("group");
+    ASSERT_TRUE(atlas);
+    Scene scene("s");
+    Entity* group = scene.createEntity("Group");
+    auto middle = std::make_unique<Entity>("Middle");
+    auto child = std::make_unique<Entity>("Child");
+    addSprite(*child, atlas);
+    addTiles(*child, atlas, 1);
+    middle->addChild(std::move(child));
+    group->addChild(std::move(middle));
+
+    EXPECT_EQ(drawListOf(scene).size(), 2u);
+    group->setVisible(false);
+    EXPECT_EQ(drawListOf(scene).size(), 0u) << "hidden";
+    group->setVisible(true);
+    group->setActive(false);
+    EXPECT_EQ(drawListOf(scene).size(), 0u) << "switched off";
+}
+
+// 3D_E-1582: every tilemap was drawn before every sprite.
+TEST(SpriteSystem, AForegroundTilemapCoversASprite)
+{
+    const auto atlas = makeAtlas("foreground");
+    ASSERT_TRUE(atlas);
+    Scene scene("s");
+    // In the scene the front map comes first, so only its keys put it in front.
+    Entity* front = scene.createEntity("Front");
+    auto* frontMap = addTiles(*front, atlas, 1);
+    frontMap->sortingLayer = 5;
+    Entity* back = scene.createEntity("Back");
+    auto* backMap = addTiles(*back, atlas, 1);
+    backMap->orderInLayer = -1;
+    Entity* hero = scene.createEntity("Hero");
+    auto* sprite = addSprite(*hero, atlas);
+
+    const auto entries = drawListOf(scene);
+    ASSERT_EQ(entries.size(), 3u);
+    EXPECT_EQ(entries[0].tilemap, backMap);
+    EXPECT_EQ(entries[1].component, sprite);
+    EXPECT_EQ(entries[2].tilemap, frontMap);
+
+    const auto batches = SpriteSystem::buildBatches(entries);
+    ASSERT_EQ(batches.size(), 1u) << "one atlas, one draw";
+    ASSERT_EQ(batches[0].instances.size(), 3u);
+    EXPECT_GT(batches[0].instances[2].depth, batches[0].instances[1].depth) << "nearer";
+
+    frontMap->sortingLayer = 0;
+    EXPECT_EQ(drawListOf(scene).back().component, sprite) << "equal keys: tiles are behind";
+}
+
+TEST(SpriteSystem, ATilemapsLayersDrawByTheirZOrder)
+{
+    const auto atlas = makeAtlas("zorder");
+    ASSERT_TRUE(atlas);
+    Scene scene("s");
+    auto* map = addTiles(*scene.createEntity("Map"), atlas, 3);
+    map->layers[0].zOrder = 2;
+    map->layers[1].zOrder = -1;
+    map->layers[2].zOrder = 2;
+
+    const auto entries = drawListOf(scene);
+    ASSERT_EQ(entries.size(), 3u);
+    EXPECT_EQ(entries[0].tilemapLayer, 1u);
+    EXPECT_EQ(entries[1].tilemapLayer, 0u);
+    EXPECT_EQ(entries[2].tilemapLayer, 2u);
+}
 
 TEST(SpriteSystem, SortByLayerThenOrder)
 {
@@ -250,6 +353,28 @@ TEST(SpriteSystem, ClonedComponentHasIndependentAnimation)
     original.animation->tick(0.060f);
     EXPECT_EQ(original.animation->currentFrameIndex(), 1);
     EXPECT_EQ(sc->animation->currentFrameIndex(), 0);
+}
+
+// 3D_E-1784: the batches were made anew each frame, their instance lists too.
+TEST(SpriteSystem, ABatchKeepsItsMemoryForTheNextFrame)
+{
+    const auto atlas = makeAtlas("memory");
+    ASSERT_TRUE(atlas);
+    SpriteComponent sprite;
+    sprite.atlas = atlas;
+    sprite.frameName = "main";
+    std::vector<SpriteDrawEntry> entries;
+    for (uint32_t id = 1; id <= 100; ++id)
+    {
+        entries.push_back(makeEntry(sprite, id, 0, 0));
+    }
+    std::vector<SpriteSystem::Batch> batches;
+    SpriteSystem::buildBatches(entries, batches);
+    entries.resize(1);
+    SpriteSystem::buildBatches(entries, batches);
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_EQ(batches[0].instances.size(), 1u) << "the frame before is still in it";
+    EXPECT_GE(batches[0].instances.capacity(), 100u);
 }
 
 // ---------------------------------------------------------------------------

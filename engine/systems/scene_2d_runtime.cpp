@@ -23,12 +23,8 @@ bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
     const Camera2DComponent* camera = nullptr;
     scene.forEachEntity([&camera](const Entity& e)
     {
-        if (camera || !e.isActive())
-        {
-            return;
-        }
         const auto* c = e.getComponent<Camera2DComponent>();
-        if (c && c->isEnabled())
+        if (!camera && c && c->isEnabled() && e.isActiveInScene())
         {
             camera = c;
         }
@@ -55,7 +51,7 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
 
     scene.forEachEntity([&](Entity& e)
     {
-        if (!e.isActive())
+        if (!e.isActiveInScene())
         {
             return;
         }
@@ -91,7 +87,7 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
     scene.forEachEntity([&](Entity& e)
     {
         auto* cam = e.getComponent<Camera2DComponent>();
-        if (!cam || !cam->isEnabled() || !e.isActive())
+        if (!cam || !cam->isEnabled() || !e.isActiveInScene())
         {
             return;
         }

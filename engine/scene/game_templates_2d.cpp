@@ -221,7 +221,7 @@ Entity* createShmupTemplate(Scene& scene, const GameTemplate2DConfig& config)
     constexpr int COLUMNS = 40;
     constexpr int ROWS = 20;
 
-    // --- The sky, which stands still. Tilemaps are drawn in this order ---
+    // --- The sky, which stands still behind the stars ---
     {
         auto owned = std::make_unique<Entity>("Space");
         owned->transform.position = glm::vec3(-0.5f * COLUMNS, -0.5f * COLUMNS, 0.0f);

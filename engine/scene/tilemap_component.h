@@ -17,7 +17,6 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,7 +35,7 @@ struct TilemapLayer
     std::string name = "Layer";
     int         width  = 0;  ///< Columns.
     int         height = 0;  ///< Rows.
-    int         zOrder = 0;  ///< Sort order within the tilemap.
+    int         zOrder = 0;  ///< Larger draws on top of the map's other layers.
     std::vector<TileId> tiles;  ///< width*height entries, row-major, bottom row first.
 
     /// @brief Resizes the grid. Existing overlap is preserved; new cells
@@ -102,14 +101,16 @@ public:
     /// @brief Pixels per world unit for rendering the tile sprites.
     float pixelsPerUnit = 100.0f;
 
-    /// @brief Layers bottom-to-top by z.
+    /// @brief Drawn from the smallest zOrder to the largest; equal ones in this order.
     std::vector<TilemapLayer> layers;
 
-    /// @brief Coarse sort key (matches SpriteComponent::sortingLayer).
+    /// @brief Coarse sort key, shared with SpriteComponent::sortingLayer:
+    /// larger draws on top.
     int sortingLayer = 0;
 
-    /// @brief Fine sort key inside the layer (below the individual
-    /// tile's zOrder).
+    /// @brief Fine sort key inside the sorting layer, shared with
+    /// SpriteComponent::orderInLayer. Where both keys are equal, the tiles are
+    /// behind the sprite.
     int orderInLayer = 0;
 
     /// @brief How fast the tiles move in Play, in world units a second. Each
@@ -135,14 +136,27 @@ public:
     /// @brief Looks up the atlas-frame name to render for a given tile
     /// ID at the current animation time. Returns empty string for
     /// `kEmptyTile` or malformed input.
-    std::string resolveFrameName(TileId id) const;
+    const std::string& resolveFrameName(TileId id) const;
 
-    /// @brief Enumerates every non-empty cell in draw order. Each
-    /// callback receives (layer index, col, row, resolved frame name).
-    /// Designed so both the renderer and unit tests can drive a tilemap
-    /// without duplicating the walk. Stops early if @p fn returns false.
-    void forEachVisibleTile(const std::function<bool(std::size_t, int, int,
-                                                     const std::string&)>& fn) const;
+    /// @brief Calls @p fn(col, row, frame name) for every non-empty cell of
+    /// one layer, bottom row first. Stops early if @p fn returns false. A
+    /// template, so that drawing a map allocates nothing.
+    template <typename Fn>
+    void forEachVisibleTile(std::size_t layerIndex, const Fn& fn) const
+    {
+        const TilemapLayer& layer = layers[layerIndex];
+        for (int row = 0; row < layer.height; ++row)
+        {
+            for (int col = 0; col < layer.width; ++col)
+            {
+                const std::string& frame = resolveFrameName(layer.get(col, row));
+                if (!frame.empty() && !fn(col, row, frame))
+                {
+                    return;
+                }
+            }
+        }
+    }
 };
 
 } // namespace Vestige

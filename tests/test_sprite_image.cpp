@@ -133,7 +133,6 @@ protected:
         SpriteSystem::collectVisible(m_scene, entries);
         std::vector<SpriteSystem::Batch> batches;
         SpriteSystem::buildBatches(entries, batches);
-        SpriteSystem::collectTilemapBatches(m_scene, batches);
 
         Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
         SpriteRenderer renderer;

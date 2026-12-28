@@ -102,11 +102,12 @@ std::size_t TilemapComponent::addLayer(const std::string& name, int width, int h
     return layers.size() - 1;
 }
 
-std::string TilemapComponent::resolveFrameName(TileId id) const
+const std::string& TilemapComponent::resolveFrameName(TileId id) const
 {
     if (id == kEmptyTile || id >= tileDefs.size())
     {
-        return {};
+        static const std::string NO_FRAME;
+        return NO_FRAME;
     }
     const auto& def = tileDefs[id];
     if (!def.isAnimated || def.animationIndex >= animations.size())
@@ -134,35 +135,6 @@ std::string TilemapComponent::resolveFrameName(TileId id) const
         idx = static_cast<std::size_t>(t) % n;
     }
     return anim.frames[idx];
-}
-
-void TilemapComponent::forEachVisibleTile(
-    const std::function<bool(std::size_t, int, int, const std::string&)>& fn) const
-{
-    for (std::size_t li = 0; li < layers.size(); ++li)
-    {
-        const auto& layer = layers[li];
-        for (int r = 0; r < layer.height; ++r)
-        {
-            for (int c = 0; c < layer.width; ++c)
-            {
-                const TileId id = layer.get(c, r);
-                if (id == kEmptyTile)
-                {
-                    continue;
-                }
-                const std::string frame = resolveFrameName(id);
-                if (frame.empty())
-                {
-                    continue;
-                }
-                if (!fn(li, c, r, frame))
-                {
-                    return;
-                }
-            }
-        }
-    }
 }
 
 } // namespace Vestige

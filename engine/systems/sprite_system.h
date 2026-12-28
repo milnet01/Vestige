@@ -9,8 +9,8 @@
 /// 1. `update()`   ticks every SpriteComponent's animation (via the
 ///                  component's own Component::update, invoked by the
 ///                  scene traversal).
-/// 2. `render()`   gathers visible SpriteComponents, sorts by
-///                 (layer, order, y, entity-id), packs into batches
+/// 2. `render()`   gathers visible SpriteComponents and tilemap layers,
+///                 sorts them by (layer, order, y, entity-id), packs into batches
 ///                 keyed on the atlas texture, and issues one instanced
 ///                 draw per batch.
 ///
@@ -26,6 +26,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -36,11 +37,14 @@ namespace Vestige
 class Entity;
 class Scene;
 class SpriteComponent;
+class TilemapComponent;
 
-/// @brief One entry in the sprite draw list, pre-sort.
+/// @brief One entry in the draw list: a sprite, or one layer of a tilemap.
 struct SpriteDrawEntry
 {
-    const SpriteComponent* component = nullptr;
+    const SpriteComponent* component = nullptr;   ///< Null for a tilemap layer.
+    const TilemapComponent* tilemap = nullptr;    ///< Null for a sprite.
+    std::size_t tilemapLayer = 0;                 ///< Index into the map's layers.
     glm::mat4 worldMatrix = glm::mat4(1.0f);
     int       sortingLayer = 0;
     int       orderInLayer = 0;
@@ -80,15 +84,18 @@ public:
 
     // -- Headless (test-facing) --
 
-    /// @brief Walks @p scene and collects visible SpriteComponents into
-    /// @p out. Skips disabled components and invisible entities.
-    /// @return Number of entries pushed.
+    /// @brief Walks @p scene and collects visible SpriteComponents and the
+    /// layers of visible TilemapComponents into @p out. Skips disabled
+    /// components, and an entity that is hidden or switched off with all
+    /// below it. @return Number of entries pushed.
     static std::size_t collectVisible(const Scene& scene,
                                       std::vector<SpriteDrawEntry>& out);
 
     /// @brief Orders entries in-place using the Unity 2D sort: stable
     /// sort by (sortingLayer asc, orderInLayer asc, -yForSort when
-    /// component->sortByY is set, entityId asc).
+    /// component->sortByY is set, entityId asc). Where layer and order are
+    /// equal, tilemaps come before (behind) sprites and keep the order
+    /// collectVisible() gave them.
     static void sortDrawList(std::vector<SpriteDrawEntry>& entries);
 
     /// @brief Packs a sorted list of entries into SpriteInstance records,
@@ -103,17 +110,8 @@ public:
     };
     static std::vector<Batch> buildBatches(const std::vector<SpriteDrawEntry>& entries);
 
-    /// @brief Builds one batch per visible TilemapComponent (3D_E-1053; no
-    /// production caller drew tilemaps before). Tiles sit behind every
-    /// sprite. Returns the number of tile instances added.
-    static std::size_t collectTilemapBatches(const Scene& scene,
-                                             std::vector<Batch>& out);
-
-    /// @brief Phase 10.9 Slice 13 Pe2 — out-parameter overload that writes
-    /// into a caller-provided vector so the per-frame `render()` path can
-    /// reuse a member vector instead of returning by value (heap allocation
-    /// per frame). `outBatches.clear()` runs first; previous capacity is
-    /// preserved.
+    /// @brief The same, into a list that serves frame after frame: what it
+    /// held is replaced, and its batches' instance lists keep their memory.
     static void buildBatches(const std::vector<SpriteDrawEntry>& entries,
                              std::vector<Batch>& outBatches);
 
@@ -122,13 +120,9 @@ private:
     Engine* m_engine = nullptr;
     SpriteRenderer m_renderer;
 
-    // Phase 10.9 Slice 13 Pe2 — per-frame scratch vectors. Constructed
-    // once with the system; `render()` clears them in place each frame so
-    // the underlying capacity grows monotonically rather than allocating
-    // a fresh `std::vector` every frame at 60 Hz.
+    // Filled anew by each render(), which keeps their memory.
     std::vector<SpriteDrawEntry> m_entriesScratch;
     std::vector<Batch>           m_batchesScratch;
-    std::vector<Batch>           m_spriteBatchesScratch;
 };
 
 } // namespace Vestige

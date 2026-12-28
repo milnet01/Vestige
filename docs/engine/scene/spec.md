@@ -413,9 +413,9 @@ public:
     int   sortingLayer = 0, orderInLayer = 0;
     glm::vec2 scrollSpeed;  // units a second in Play; each layer wraps round
     std::size_t addLayer(const std::string&, int w, int h);
-    std::string resolveFrameName(TileId id) const;
-    void        forEachVisibleTile(const std::function<bool(std::size_t,int,int,
-                                                             const std::string&)>&) const;
+    const std::string& resolveFrameName(TileId id) const;
+    template <typename Fn>  // bool fn(int col, int row, const std::string& frame)
+    void forEachVisibleTile(std::size_t layerIndex, const Fn& fn) const;
 };
 ```
 

@@ -252,6 +252,10 @@ public:
     /// @brief True when neither this entity nor one above it is switched off.
     bool isActiveInScene() const;
 
+    /// @brief True when neither this entity nor one above it is switched off
+    ///        or hidden.
+    bool isShownInScene() const;
+
     /// @brief Tells this entity's components that it leaves its scene
     ///        (Component::onLeaveScene). Its children are not told.
     void leaveScene();
