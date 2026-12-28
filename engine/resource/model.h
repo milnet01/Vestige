@@ -89,7 +89,20 @@ public:
     /// @brief Gets the number of nodes.
     size_t getNodeCount() const;
 
-    /// @brief Gets the overall bounding box of the model.
+    /// @brief One primitive where the model puts it.
+    struct PlacedPrimitive
+    {
+        int index = 0;                       ///< Into m_primitives.
+        glm::mat4 transform = glm::mat4(1.0f);  ///< Primitive space to model space.
+    };
+
+    /// @brief Every primitive with the transform its node, and the nodes above
+    ///        it, give it: the arrangement instantiate() builds. A mesh two
+    ///        nodes share is listed twice. A model without nodes has its
+    ///        primitives at the origin.
+    std::vector<PlacedPrimitive> getPlacedPrimitives() const;
+
+    /// @brief Gets the box round the whole model, its parts placed by their nodes.
     AABB getBounds() const;
 
     // Data populated by the loader
@@ -106,7 +119,7 @@ public:
     std::vector<std::shared_ptr<AnimationClip>> m_animationClips;
 
 private:
-    /// Maximum node-hierarchy depth honoured by instantiateNode. glTF 2.0
+    /// Maximum node-hierarchy depth honoured by instantiateNode and placeNode. glTF 2.0
     /// requires a strict tree, but a crafted file can contain a cycle; without
     /// a bound that is unbounded recursion plus one Entity allocation per
     /// level. Mirrors kMaxEntityRecursionDepth in entity_serializer.cpp.
@@ -115,6 +128,11 @@ private:
     /// @brief Recursively instantiates a node and its children.
     Entity* instantiateNode(Scene& scene, Entity* parent,
                             const ModelNode& node, int depth = 0) const;
+
+    /// @brief Lists the primitives of a node and its children.
+    /// @param visited One flag per node. A node is placed once, so a cycle ends.
+    void placeNode(int nodeIndex, const glm::mat4& parentTransform, int depth,
+                   std::vector<bool>& visited, std::vector<PlacedPrimitive>& placed) const;
 };
 
 } // namespace Vestige

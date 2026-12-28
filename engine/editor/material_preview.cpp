@@ -6,6 +6,7 @@
 #include "editor/material_preview.h"
 #include "core/logger.h"
 #include "renderer/material.h"
+#include "renderer/scoped_forward_z.h"
 #include "renderer/texture.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -98,6 +99,10 @@ void MaterialPreview::render(const Material& material)
     GLint prevTexture0 = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture0);
     glActiveTexture(static_cast<GLenum>(prevActiveUnit));
+
+    // The engine's depth test runs reversed; this camera's projection does not.
+    // Under the reversed test the far side of the ball covered the near side.
+    const ScopedForwardZ forwardZ;
 
     // Bind preview FBO
     m_fbo->bind();

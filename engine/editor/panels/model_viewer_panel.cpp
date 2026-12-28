@@ -7,6 +7,7 @@
 #include "core/logger.h"
 #include "renderer/debug_draw.h"
 #include "renderer/material.h"
+#include "renderer/scoped_forward_z.h"
 
 #include <imgui.h>
 
@@ -28,6 +29,14 @@ static constexpr float PAN_SENSITIVITY = 0.005f;
 static constexpr float ZOOM_SENSITIVITY = 0.15f;
 static constexpr float MIN_PITCH = -89.0f;
 static constexpr float MAX_PITCH = 89.0f;
+
+// Camera distances, in radii of the ball round the model.
+static constexpr float FIT_DISTANCE = 3.0f;
+static constexpr float MIN_DISTANCE = 0.05f;
+static constexpr float MAX_DISTANCE = 10.0f;
+static constexpr float NEAR_PLANE = 0.005f;
+
+static constexpr GLuint POSE_BINDING = 2;  // BoneMatrices in model_preview.vert.glsl
 
 // ============================================================================
 // Initialization
@@ -55,6 +64,11 @@ bool ModelViewerPanel::initialize(const std::string& assetPath)
     m_defaultTexture = std::make_shared<Texture>();
     m_defaultTexture->createSolidColor(255, 255, 255);
 
+    glCreateBuffers(1, &m_poseBuffer);
+    glNamedBufferStorage(m_poseBuffer,
+                         static_cast<GLsizeiptr>(Skeleton::MAX_JOINTS * sizeof(glm::mat4)),
+                         nullptr, GL_DYNAMIC_STORAGE_BIT);
+
     // Create initial FBO
     FramebufferConfig config;
     config.width = m_fboWidth;
@@ -74,7 +88,13 @@ void ModelViewerPanel::cleanup()
     m_fbo.reset();
     m_previewDebugDraw.cleanup();
     m_defaultTexture.reset();
+    if (m_poseBuffer != 0)
+    {
+        glDeleteBuffers(1, &m_poseBuffer);
+        m_poseBuffer = 0;
+    }
     m_model.reset();
+    m_parts.clear();
     m_animator.reset();
     m_initialized = false;
 }
@@ -90,24 +110,25 @@ void ModelViewerPanel::openModel(std::shared_ptr<Model> model, const std::string
     m_open = true;
     m_dirty = true;
 
-    // Compute stats
-    m_totalVertices = 0;
+    m_parts = model->getPlacedPrimitives();
     m_totalTriangles = 0;
-    for (const auto& prim : model->m_primitives)
+    for (const auto& part : m_parts)
     {
-        if (prim.mesh)
+        const auto& mesh = model->m_primitives[static_cast<size_t>(part.index)].mesh;
+        if (mesh && mesh->getVao() != 0)
         {
-            // Read vertex count from VBO size
-            GLuint vao = prim.mesh->getVao();
-            if (vao != 0)
-            {
-                m_totalTriangles += static_cast<int>(prim.mesh->getIndexCount()) / 3;
-            }
+            m_totalTriangles += static_cast<int>(mesh->getIndexCount()) / 3;
         }
     }
 
-    // Get model bounds
     m_modelBounds = model->getBounds();
+
+    // The zoom and the clip planes follow the model's size, so a ring and a
+    // cathedral can both be seen whole and close up.
+    const float radius = glm::length(m_modelBounds.getSize()) * 0.5f;
+    m_modelRadius = (std::isfinite(radius) && radius > 0.0f) ? radius : 1.0f;
+    m_minDistance = MIN_DISTANCE * m_modelRadius;
+    m_maxDistance = MAX_DISTANCE * m_modelRadius;
 
     // Set up animation if available
     m_animator.reset();
@@ -133,14 +154,49 @@ void ModelViewerPanel::autoFitCamera()
         return;
     }
 
-    glm::vec3 center = (m_modelBounds.min + m_modelBounds.max) * 0.5f;
-    glm::vec3 extent = m_modelBounds.max - m_modelBounds.min;
-    float diagonal = glm::length(extent);
-
-    m_focusPoint = center;
-    m_distance = std::max(diagonal * 1.5f, 0.5f);
+    m_focusPoint = m_modelBounds.getCenter();
+    m_distance = FIT_DISTANCE * m_modelRadius;
     m_yaw = 30.0f;
     m_pitch = 20.0f;
+    m_dirty = true;
+}
+
+// ============================================================================
+// Clips
+// ============================================================================
+
+void ModelViewerPanel::playClip(int index)
+{
+    if (!m_animator || index < 0 || index >= m_animator->getClipCount())
+    {
+        return;
+    }
+    m_selectedClip = index;
+    m_animator->playIndex(index);
+    m_animator->applyPose();
+    m_dirty = true;
+}
+
+void ModelViewerPanel::stopClip()
+{
+    m_animator->stop();
+    m_animator->applyPose();  // no clip: back to the shape as modelled
+    m_dirty = true;
+}
+
+void ModelViewerPanel::uploadPose()
+{
+    const bool hasBones = m_animator && m_animator->hasBones();
+    m_previewShader.setBool("u_hasBones", hasBones);
+    if (hasBones)
+    {
+        const auto& pose = m_animator->getBoneMatrices();
+        const std::size_t count =
+            std::min(pose.size(), static_cast<std::size_t>(Skeleton::MAX_JOINTS));
+        glNamedBufferSubData(m_poseBuffer, 0,
+                             static_cast<GLsizeiptr>(count * sizeof(glm::mat4)), pose.data());
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, POSE_BINDING, m_poseBuffer);
 }
 
 // ============================================================================
@@ -179,7 +235,10 @@ glm::mat4 ModelViewerPanel::computeViewMatrix() const
 
 glm::mat4 ModelViewerPanel::computeProjectionMatrix(float aspectRatio) const
 {
-    return glm::perspective(glm::radians(45.0f), aspectRatio, 0.01f, 1000.0f);
+    // Far enough for the back of the model wherever the view was panned to.
+    const float toModel = glm::length(computeCameraPosition() - m_modelBounds.getCenter());
+    return glm::perspective(glm::radians(45.0f), aspectRatio, NEAR_PLANE * m_modelRadius,
+                            toModel + 2.0f * m_modelRadius);
 }
 
 // ============================================================================
@@ -393,6 +452,12 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
     GLfloat prevClearColor[4];
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
+    GLint prevPoseBuffer = 0;
+    glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, POSE_BINDING, &prevPoseBuffer);
+
+    // The engine's depth test runs reversed; this camera's projection does not.
+    // Under the reversed test the far side of a model covered the near side.
+    const ScopedForwardZ forwardZ;
 
     // Bind FBO
     m_fbo->bind();
@@ -416,16 +481,18 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     glm::vec3 lightDir = glm::normalize(glm::vec3(-1.0f, -1.0f, -1.0f));
     m_previewShader.setVec3("u_lightDir", lightDir);
 
-    // Render each primitive
-    for (const auto& prim : m_model->m_primitives)
+    uploadPose();
+
+    // Render each primitive where its node puts it
+    for (const auto& part : m_parts)
     {
+        const ModelPrimitive& prim = m_model->m_primitives[static_cast<size_t>(part.index)];
         if (!prim.mesh)
         {
             continue;
         }
 
-        // Model matrix (identity for now — primitives are in model space)
-        m_previewShader.setMat4("u_model", glm::mat4(1.0f));
+        m_previewShader.setMat4("u_model", part.transform);
 
         // Set material properties
         if (prim.materialIndex >= 0 &&
@@ -514,6 +581,11 @@ void ModelViewerPanel::renderPreview(float deltaTime)
         const auto& skeleton = m_animator->getSkeleton();
         const auto& boneMatrices = m_animator->getBoneMatrices();
         int jointCount = skeleton->getJointCount();
+        // The joints pose the mesh inside its node, so the lines go there too.
+        const glm::mat4 meshTransform =
+            m_parts.empty() ? glm::mat4(1.0f) : m_parts.front().transform;
+        const auto toModelSpace = [&meshTransform](const glm::mat4& joint)
+        { return glm::vec3(meshTransform * joint[3]); };
 
         for (int i = 0; i < jointCount; ++i)
         {
@@ -534,7 +606,7 @@ void ModelViewerPanel::renderPreview(float deltaTime)
             {
                 glm::mat4 globalTransform = boneMatrices[static_cast<size_t>(i)] *
                                              glm::inverse(joint.inverseBindMatrix);
-                jointPos = glm::vec3(globalTransform[3]);
+                jointPos = toModelSpace(globalTransform);
             }
 
             // Draw joint sphere
@@ -554,7 +626,7 @@ void ModelViewerPanel::renderPreview(float deltaTime)
                 glm::mat4 parentGlobal =
                     boneMatrices[static_cast<size_t>(joint.parentIndex)] *
                     glm::inverse(parentJoint.inverseBindMatrix);
-                glm::vec3 parentPos = glm::vec3(parentGlobal[3]);
+                glm::vec3 parentPos = toModelSpace(parentGlobal);
                 DebugDraw::line(parentPos, jointPos, glm::vec3(0.8f, 0.8f, 0.2f));
             }
         }
@@ -581,6 +653,7 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     }
     glClearColor(prevClearColor[0], prevClearColor[1],
                  prevClearColor[2], prevClearColor[3]);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, POSE_BINDING, static_cast<GLuint>(prevPoseBuffer));
 }
 
 // ============================================================================
@@ -611,9 +684,7 @@ void ModelViewerPanel::drawAnimationControls(float /*deltaTime*/)
                 bool selected = (i == m_selectedClip);
                 if (ImGui::Selectable(clip->getName().c_str(), selected))
                 {
-                    m_selectedClip = i;
-                    m_animator->playIndex(i);
-                    m_dirty = true;
+                    playClip(i);
                 }
             }
             ImGui::EndCombo();
@@ -630,16 +701,15 @@ void ModelViewerPanel::drawAnimationControls(float /*deltaTime*/)
         {
             m_animator->setPaused(!m_animator->isPaused());
         }
-        else if (m_selectedClip >= 0)
+        else
         {
-            m_animator->playIndex(m_selectedClip);
+            playClip(std::max(m_selectedClip, 0));  // the first when none is chosen
         }
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Stop"))
     {
-        m_animator->stop();
-        m_dirty = true;
+        stopClip();
     }
 
     ImGui::SameLine();

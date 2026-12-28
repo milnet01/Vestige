@@ -174,9 +174,55 @@ size_t Model::getNodeCount() const
     return m_nodes.size();
 }
 
+std::vector<Model::PlacedPrimitive> Model::getPlacedPrimitives() const
+{
+    std::vector<PlacedPrimitive> placed;
+    placed.reserve(m_primitives.size());
+    if (m_nodes.empty())
+    {
+        for (int i = 0; i < static_cast<int>(m_primitives.size()); ++i)
+        {
+            placed.push_back({i, glm::mat4(1.0f)});
+        }
+        return placed;
+    }
+    std::vector<bool> visited(m_nodes.size(), false);
+    for (int rootIndex : m_rootNodes)
+    {
+        placeNode(rootIndex, glm::mat4(1.0f), 0, visited, placed);
+    }
+    return placed;
+}
+
+void Model::placeNode(int nodeIndex, const glm::mat4& parentTransform, int depth,
+                      std::vector<bool>& visited, std::vector<PlacedPrimitive>& placed) const
+{
+    if (nodeIndex < 0 || nodeIndex >= static_cast<int>(m_nodes.size())
+        || depth >= MAX_NODE_DEPTH || visited[static_cast<size_t>(nodeIndex)])
+    {
+        return;
+    }
+    visited[static_cast<size_t>(nodeIndex)] = true;
+
+    const ModelNode& node = m_nodes[static_cast<size_t>(nodeIndex)];
+    const glm::mat4 transform = parentTransform * node.computeLocalMatrix();
+    for (int primitive : node.primitiveIndices)
+    {
+        if (primitive >= 0 && primitive < static_cast<int>(m_primitives.size()))
+        {
+            placed.push_back({primitive, transform});
+        }
+    }
+    for (int child : node.childIndices)
+    {
+        placeNode(child, transform, depth + 1, visited, placed);
+    }
+}
+
 AABB Model::getBounds() const
 {
-    if (m_primitives.empty())
+    const std::vector<PlacedPrimitive> placed = getPlacedPrimitives();
+    if (placed.empty())
     {
         return AABB{};
     }
@@ -184,10 +230,12 @@ AABB Model::getBounds() const
     glm::vec3 overallMin(std::numeric_limits<float>::max());
     glm::vec3 overallMax(std::numeric_limits<float>::lowest());
 
-    for (const auto& prim : m_primitives)
+    for (const PlacedPrimitive& part : placed)
     {
-        overallMin = glm::min(overallMin, prim.bounds.min);
-        overallMax = glm::max(overallMax, prim.bounds.max);
+        const AABB bounds =
+            m_primitives[static_cast<size_t>(part.index)].bounds.transformed(part.transform);
+        overallMin = glm::min(overallMin, bounds.min);
+        overallMax = glm::max(overallMax, bounds.max);
     }
 
     return {overallMin, overallMax};

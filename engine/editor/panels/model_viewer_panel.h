@@ -19,6 +19,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
@@ -65,12 +66,25 @@ public:
 
     const std::string& getModelPath() const { return m_modelPath; }
 
+    /// @brief Starts a clip of the open model from its beginning, as picking it
+    ///        in the clip list does. An index the model lacks does nothing.
+    void playClip(int index);
+
+    /// @brief The nearest and farthest the scroll wheel goes, for this model's size.
+    float getMinDistance() const { return m_minDistance; }
+    float getMaxDistance() const { return m_maxDistance; }
+
+    /// @brief The picture shown, or 0 before initialize().
+    GLuint getPreviewTexture() const { return m_fbo ? m_fbo->getColorAttachmentId() : 0; }
+
 private:
     void drawViewport();
     void drawModelInfo();
     void drawAnimationControls(float deltaTime);
     void renderPreview(float deltaTime);
     void autoFitCamera();
+    void stopClip();
+    void uploadPose();
 
     // Orbit camera math
     glm::vec3 computeCameraPosition() const;
@@ -84,20 +98,24 @@ private:
     // Model being viewed
     std::shared_ptr<Model> m_model;
     std::string m_modelPath;
+    std::vector<Model::PlacedPrimitive> m_parts;   ///< Where its nodes put each primitive.
 
     // Orbit camera
     glm::vec3 m_focusPoint = glm::vec3(0.0f);
     float m_distance = 3.0f;
     float m_yaw = 30.0f;      ///< Degrees
     float m_pitch = 20.0f;    ///< Degrees
-    float m_minDistance = 0.1f;
-    float m_maxDistance = 100.0f;
+    // Set from the model's size when one is opened.
+    float m_modelRadius = 1.0f;
+    float m_minDistance = 0.05f;
+    float m_maxDistance = 10.0f;
 
     // Off-screen rendering
     std::unique_ptr<Framebuffer> m_fbo;
     Shader m_previewShader;
     DebugDraw m_previewDebugDraw;   ///< Flushes the skeleton and bounds lines into the preview.
     std::shared_ptr<Texture> m_defaultTexture;
+    GLuint m_poseBuffer = 0;        ///< Skeleton::MAX_JOINTS matrices for the shader.
     int m_fboWidth = 512;
     int m_fboHeight = 512;
 
@@ -109,7 +127,6 @@ private:
     bool m_showBounds = true;
 
     // Stats (cached on model open)
-    int m_totalVertices = 0;
     int m_totalTriangles = 0;
     AABB m_modelBounds;
 
