@@ -26,6 +26,19 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — tests that miss faults, and two tool leftovers
+
+- **Fixed**: importing a CSV without the columns a formula needs names the
+  missing column instead of crashing the Formula Workbench, and a missing value
+  is no longer treated as zero (3D_E-1119).
+- **Fixed**: the audit tool's Config and History tabs can be used before the
+  first audit (3D_E-1785).
+- **Changed**: tests now notice when saving a script, a gamepad stick setting
+  or an autosave loses something, and when a size or name limit on an opened
+  file is gone (3D_E-1715, 3D_E-1731, 3D_E-1732).
+- **Fixed**: tests that run at the same time no longer share temporary files,
+  which could stop a push at random (3D_E-1721).
+
 ### 2026-12-28 Fixed — audit tool settings and the Formula Workbench
 
 - **Fixed**: the audit tool's Config page saves the settings you change and

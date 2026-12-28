@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1785 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1786 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -10745,7 +10745,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: formula.
 
-- 📋 [3D_E-1119] **Fitting a CSV whose columns do not match the formula shows an error and does not crash.**
+- ✅ [3D_E-1119] **Fitting a CSV whose columns do not match the formula shows an error and does not crash.**
   Review type: Codebase. Finding C-071 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/formula/curve_fitter.cpp:32.
@@ -10763,6 +10763,8 @@ until every batch is done.
   The crash after a fit with too few points happens after the fitter
   returns, so catching errors inside the fitter does not cover it: see
   3D_E-1705. (2026-12-23 code review, checked 2026-12-24)
+  Shipped 2026-12-28 in 7a42290f. Tests: test_workbench_actions.cpp,
+  test_curve_fitter.cpp.
   **Layman:** Importing a CSV with wrong column names and pressing Fit crashes the Workbench.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -23591,12 +23593,13 @@ until every batch is done.
   Priority: 3 — only guard of dispatch.
   Lanes: tests, scripting.
 
-- 📋 [3D_E-1715] **A test proves that saving a script graph keeps node settings, positions and links.**
+- ✅ [3D_E-1715] **A test proves that saving a script graph keeps node settings, positions and links.**
   Where: tests/test_script_graph.cpp JsonRoundTrip
   What: Properties, positions and connection ends are never compared. Variable defaults are covered only at VariableDef level (test_script_value.cpp).
   Fix: Compare properties, posX/posY, each connection end and pin, variable default.
   Done when: the test fails with toJson dropping node properties and passes without it.
   Review ref: F583 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-28 in 23945630. Test: ScriptGraph.JsonRoundTrip.
   **Layman:** Saving could lose what you set on script nodes and no test would notice.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23753,7 +23756,7 @@ until every batch is done.
   Priority: 3 — only guard.
   Lanes: tests, tools, audit.
 
-- 📋 [3D_E-1721] **Motion matching tests use a file each, and the timing check runs apart from the push check.**
+- ✅ [3D_E-1721] **Motion matching tests use a file each, and the timing check runs apart from the push check.**
   Part 1. Each clip-event test writes its own file.
   Where: tests/test_motion_matching_system.cpp ClipEventFileTest::loadChanged
   What: shared vestige_clip_events.glb; tests/CMakeLists.txt requires vestigeTestStamp()
@@ -23765,6 +23768,7 @@ until every batch is done.
   Fix: add MotionMatchingBenchmark.* to VESTIGE_PERF_TESTS (keeps it in nightly and launch runs)
   Done when: ctest -LE perf no longer runs it
   Review ref: F155, F141 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-28 in 6610b35a (part 1); part 2 was already in place.
   **Layman:** A push can be refused at random, because tests share a file or the computer is busy.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24045,7 +24049,7 @@ until every batch is done.
   Priority: 2 — running tests can delete user files.
   Lanes: tests, editor, autosave.
 
-- 📋 [3D_E-1731] **Tests prove that gamepad stick settings and autosaves are written and read back.**
+- ✅ [3D_E-1731] **Tests prove that gamepad stick settings and autosaves are written and read back.**
   Part 1. A test saves and reloads a gamepad stick binding through the settings code.
   Where: tests/test_input_bindings.cpp GamepadAxisRoundTripsAsGamepadAxisWireDevice_I3
   What: the settings-apply conversion is never called.
@@ -24057,13 +24061,15 @@ until every batch is done.
   Fix: observe ordering through a test hook or log order.
   Done when: the test fails with waitForAutoSave() removed from performAutoSave and passes with it.
   Review ref: F431, F551 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-28 in aff5e228. Tests: test_input_bindings.cpp,
+  test_file_menu.cpp.
   **Layman:** Your stick settings or an autosave could be lost unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — only test of saving a gamepad-axis binding.
   Lanes: tests, input, settings, editor.
 
-- 📋 [3D_E-1732] **Tests of size and name limits on opened files fail when the limit is removed.**
+- ✅ [3D_E-1732] **Tests of size and name limits on opened files fail when the limit is removed.**
   Part 1. The baked-acoustics size limit has a test that depends on it.
   Where: tests/test_acoustics_index_load.cpp
   What: one bounds check is not exercised by its test.
@@ -24075,6 +24081,8 @@ until every batch is done.
   Fix: set the test up so only that check can refuse.
   Done when: the test fails when the check is removed and passes with it.
   Review ref: F353, F497 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-28 in 17a205ce. Tests: test_acoustics_index_load.cpp,
+  test_material_json.cpp, test_acoustic_baker.cpp.
   **Layman:** Protection against damaged or harmful files could vanish unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24838,18 +24846,34 @@ until every batch is done.
   Priority: 4 — no measured cost.
   Lanes: renderer, 2d.
 
-- 📋 [3D_E-1785] **The audit tool's Config tab can be opened before an audit has run.**
+- ✅ [3D_E-1785] **The audit tool's Config tab can be opened before an audit has run.**
   Where: tools/audit/web/templates/index.html, the results area that holds the
   tabs.
   What: the area is hidden until a run has results, and the Config and History
   tabs are inside it.
   Done when: on a fresh page the Config tab opens and saves, and the tabs that
   need results say there are none yet.
+  Shipped 2026-12-28 in 96699fe7. Test:
+  test_the_tabs_are_there_before_a_run.
   **Layman:** You cannot change the audit settings until you have run an audit once.
   Kind: fix.
   Source: fixer-2026-12-28.
   Priority: 2 — the settings page cannot be reached before a first run.
   Lanes: tools, audit.
+
+- 📋 [3D_E-1786] **A reference case with a missing input is reported, and string-table tests clean up after themselves.**
+  Part 1. A reference case with a missing input is reported.
+  Where: tools/formula_workbench/reference_harness.cpp.
+  What: it evaluates formulas without catching the evaluator's errors.
+  Done when: such a case is listed as failed and the others still run.
+  Part 2. String-table tests leave no files in the temporary folder.
+  What: vestige_strtab_find_* files stay after a run.
+  Done when: a run leaves none.
+  **Layman:** A faulty check file could stop a developer tool, and some tests leave files behind.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — a command-line tool for developers; read from the code only.
+  Lanes: tools, formula, tests.
 
 ## 0.3.0 — An editor a builder can use
 
