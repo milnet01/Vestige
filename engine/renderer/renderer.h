@@ -585,6 +585,10 @@ public:
     /// @return Pointer to the CSM, or nullptr if not initialized.
     CascadedShadowMap* getCascadedShadowMap() const;
 
+    /// @brief SMAA's targets and lookup textures, nullptr until SMAA is first
+    ///        selected; tests read what its passes wrote.
+    Smaa* getSmaa() const { return m_smaa.get(); }
+
     /// @brief The buffer instanced draws take their matrices from; tests read
     ///        how many instances a pass uploaded (3D_E-1211).
     const InstanceBuffer* getInstanceBuffer() const;

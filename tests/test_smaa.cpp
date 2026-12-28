@@ -4,7 +4,7 @@
 /// @file test_smaa.cpp
 /// @brief SMAA is the reference implementation, and stays so (3D_E-0631).
 ///
-/// Three contracts:
+/// Four contracts:
 ///  1. Every function the SMAA shaders copy from the reference is identical to
 ///     external/smaa/SMAA.hlsl, and every reference #define they carry has the
 ///     reference value. A copy that drifts, or a tweaked preset, fails here.
@@ -12,10 +12,14 @@
 ///  3. The three shipped passes, run through the real Shader loader and the
 ///     real Smaa resources, detect a stair-stepped edge, produce blend
 ///     weights for it, and soften it while leaving flat regions untouched.
+///  4. The renderer clears the edge and weight targets to zero, whatever the
+///     scene's background colour (3D_E-1607).
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
 
+#include "core/event_bus.h"
 #include "renderer/framebuffer.h"
+#include "renderer/renderer.h"
 #include "renderer/shader.h"
 #include "renderer/smaa.h"
 
@@ -402,4 +406,36 @@ TEST_F(SmaaGpuTest, ThreePassesSoftenAStairSteppedEdge)
     EXPECT_GE(edgeTexels, W) << "edge pass found " << edgeTexels << " texels";
     EXPECT_GT(weightTexels, W / 2) << "blend pass produced " << weightTexels << " weighted texels";
     EXPECT_GT(softened, 20) << "SMAA softened only " << softened << " pixels";
+}
+
+TEST_F(SmaaGpuTest, RendererLeavesFlatPixelsZeroUnderAColouredBackground)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakCheck;  // llvmpipe's first-draw state
+    std::string assets = VESTIGE_SHADER_DIR;
+    assets = assets.substr(0, assets.rfind('/'));
+    static constexpr int SIZE = 256;
+    Vestige::EventBus bus;
+    Vestige::Renderer renderer(bus);
+    ASSERT_TRUE(renderer.loadShaders(assets));
+    renderer.initFramebuffers(SIZE, SIZE, 1);
+    renderer.setAntiAliasMode(Vestige::AntiAliasMode::SMAA);
+    renderer.setClearColor(glm::vec3(0.8f, 0.6f, 0.4f));
+
+    // An empty frame is one flat colour: it has no edges at all.
+    renderer.beginFrame();
+    renderer.endFrame();
+
+    ASSERT_NE(renderer.getSmaa(), nullptr);
+    const auto largest = [](Framebuffer& fbo)
+    {
+        float most = 0.0f;
+        for (const glm::vec4& texel : readBack(fbo, SIZE, SIZE))
+        {
+            most = std::max({most, texel.r, texel.g, texel.b, texel.a});
+        }
+        return most;
+    };
+    EXPECT_EQ(largest(renderer.getSmaa()->getEdgeFbo()), 0.0f) << "false edges";
+    EXPECT_EQ(largest(renderer.getSmaa()->getBlendFbo()), 0.0f) << "false blend weights";
+    Framebuffer::unbind();
 }

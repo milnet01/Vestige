@@ -1112,10 +1112,14 @@ void Renderer::endFrame(float deltaTime)
                             static_cast<float>(m_windowWidth),
                             static_cast<float>(m_windowHeight));
 
+        // Zero means "no edge" and "no blending", so these two targets must not
+        // take the scene's background colour that glClear() uses.
+        const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
         // 4a. SMAA edge detection
         m_smaa->getEdgeFbo().bind();
         glViewport(0, 0, m_windowWidth, m_windowHeight);
-        glClear(GL_COLOR_BUFFER_BIT);
+        glClearNamedFramebufferfv(m_smaa->getEdgeFbo().getId(), GL_COLOR, 0, zero);
 
         m_smaaEdgeShader.use();
         m_resolveFbo->bindColorTexture(0);
@@ -1126,7 +1130,7 @@ void Renderer::endFrame(float deltaTime)
         // 4b. SMAA blend weight calculation
         m_smaa->getBlendFbo().bind();
         glViewport(0, 0, m_windowWidth, m_windowHeight);
-        glClear(GL_COLOR_BUFFER_BIT);
+        glClearNamedFramebufferfv(m_smaa->getBlendFbo().getId(), GL_COLOR, 0, zero);
 
         m_smaaBlendShader.use();
         m_smaa->getEdgeFbo().bindColorTexture(0);
