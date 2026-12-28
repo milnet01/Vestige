@@ -13,6 +13,7 @@
 #include "test_helpers.h"
 
 #include <filesystem>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -181,22 +182,61 @@ TEST(ProfileLog, FrameMsIsTheIntervalsOwnFramesSoAHitchShows)
 
 #ifdef __linux__
 // A full disk used to end the CSV early with no word; every write to /dev/full
-// fails that way.
-TEST(ProfileLog, AFailedWriteStopsTheLogWithAWarning)
+// fails that way. The log warns once, goes on trying, and says what it lost.
+TEST(ProfileLog, FailedWritesAreWarnedOfOnceAndCountedAtTheEnd)
 {
     PerformanceProfiler profiler;
     ProfileLog log;
+    const std::size_t failures = Testing::countWarningsContaining("Profile log: writing failed");
     ASSERT_TRUE(log.open("/dev/full"));
-    const std::size_t before = Testing::countWarningsContaining("Profile log: writing failed");
 
-    profiler.endFrame(0.016f);
-    log.sample(profiler, 0.0);
-    ASSERT_TRUE(log.isOpen()) << "nothing is written before the first interval ends";
-    log.sample(profiler, 1.0);
+    for (int second = 0; second <= 2; ++second)
+    {
+        profiler.endFrame(0.016f);
+        log.sample(profiler, second);
+    }
+    EXPECT_TRUE(log.isOpen()) << "a later interval may still be written";
+    EXPECT_EQ(Testing::countWarningsContaining("Profile log: writing failed"), failures + 1);
 
-    EXPECT_FALSE(log.isOpen());
-    EXPECT_EQ(Testing::countWarningsContaining("Profile log: writing failed"), before + 1);
-    log.sample(profiler, 2.0);  // ignored, not a crash
+    // Two intervals of a frame total and a CPU total.
+    const std::size_t losses = Testing::countWarningsContaining("Profile log: 4 rows");
+    log.close();
+    EXPECT_EQ(Testing::countWarningsContaining("Profile log: 4 rows"), losses + 1);
+}
+
+// Room comes back: the log goes on, and no piece of a cut-off row stays in it.
+TEST(ProfileLog, TheLogGoesOnAfterAWriteThatStoppedInsideARow)
+{
+    const Testing::ScopedTempDir temp("profile_log");
+    const std::string path = (temp.path() / "run.csv").string();
+    // In a process of its own: the limit would stop this one's own output too.
+    EXPECT_EXIT(
+        {
+            PerformanceProfiler profiler;
+            ProfileLog log;
+            log.open(path);
+            profiler.endFrame(0.016f);
+            log.sample(profiler, 0.0);
+            {
+                const Testing::ScopedFileSizeLimit full(std::filesystem::file_size(path) + 10);
+                log.sample(profiler, 1.0);
+            }
+            log.sample(profiler, 2.0);
+            log.close();
+            std::_Exit(0);
+        },
+        ::testing::ExitedWithCode(0), "");
+
+    std::ifstream in(path);
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(in, line);)
+    {
+        lines.push_back(line);
+    }
+    ASSERT_EQ(lines.size(), 3u);
+    EXPECT_EQ(lines[0], "time_s,category,name,depth,ms,fps");
+    EXPECT_EQ(lines[1], "2.00,frame,total,0,16.000,1.0");
+    EXPECT_EQ(lines[2].rfind("2.00,cpu,total,0,", 0), 0u) << lines[2];
 }
 #endif
 

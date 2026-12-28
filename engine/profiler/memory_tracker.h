@@ -10,7 +10,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,11 +23,12 @@ namespace Vestige
 /// the CPU figures stay at zero. The Performance panel therefore shows only
 /// GPU VRAM (3D_E-0787).
 /// GPU VRAM used is this process's own, read every GPU_UPDATE_INTERVAL frames.
-/// On Linux it comes from the process's DRM clients on the card it renders on,
-/// and that card's total from AMD sysfs. On Windows both come from DXGI: used
+/// On Linux it comes from the process's DRM clients on the card it renders on
+/// (amdgpu, and Intel's i915 and xe for a card with its own memory). The total
+/// is that card's, which only amdgpu publishes. On Windows both come from DXGI: used
 /// is summed over the adapters, and the total is that of the one used most.
-/// Elsewhere, or on a kernel without DRM fdinfo memory keys, the used figure
-/// is unknown (3D_E-0820).
+/// Elsewhere, under a driver without such records (NVIDIA's own, nouveau) or on
+/// a kernel without the memory keys, the used figure is unknown (3D_E-0820).
 class MemoryTracker
 {
 public:
@@ -64,17 +64,16 @@ public:
     /// @brief GPU VRAM total capacity (MB).
     size_t getGpuTotalMB() const { return m_gpuTotalMB; }
 
-    /// @brief How much VRAM this process uses on one card.
-    struct CardVram
-    {
-        std::string pdev;  ///< The card's PCI address; may be empty.
-        uint64_t usedBytes = 0;
-    };
+    /// @brief Names the driver that draws: OpenGL's vendor and renderer. Some
+    ///        leave the kernel no record; the used figure is then unknown,
+    ///        never another card's.
+    void setGlDriver(const std::string& vendorAndRenderer) { m_glDriver = vendorAndRenderer; }
 
-    /// @brief This process's VRAM on the card it renders on: the one its
-    ///        clients spent the most engine time on. Empty when no client
-    ///        reports VRAM, which means unknown, not zero.
-    static std::optional<CardVram> renderingCardVram(const std::vector<DrmClient>& clients);
+    /// @brief Takes used and total from the one card in @p clients that this
+    ///        process draws on. @p pciDevicesDir is `/sys/bus/pci/devices`; a
+    ///        test gives its own. The used figure is unknown, not zero, when
+    ///        that card reports none.
+    void readCard(const std::vector<DrmClient>& clients, const std::string& pciDevicesDir);
 
 private:
     void readGpuVram();
@@ -82,6 +81,7 @@ private:
     size_t m_gpuUsedMB = 0;
     bool m_gpuUsedKnown = false;
     size_t m_gpuTotalMB = 0;
+    std::string m_glDriver;   ///< From setGlDriver().
     std::string m_totalPdev;  ///< The card m_gpuTotalMB was read from (Linux).
     int m_updateCounter = 0;
     static constexpr int GPU_UPDATE_INTERVAL = 60;

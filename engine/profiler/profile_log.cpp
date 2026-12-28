@@ -9,13 +9,18 @@
 #include "core/logger.h"
 #include "profiler/performance_profiler.h"
 
+#include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <system_error>
 
 namespace Vestige
 {
 
 namespace
 {
+
+const std::string HEADER = "time_s,category,name,depth,ms,fps\n";
 
 const char* categoryStr(ProfileCategory c)
 {
@@ -89,12 +94,17 @@ bool ProfileLog::open(const std::string& path)
     {
         close();
     }
-    m_file = std::fopen(path.c_str(), "w");
+    m_file = std::fopen(path.c_str(), "wb");  // binary: m_goodBytes counts what is on the disk
     if (!m_file)
     {
         return false;
     }
-    std::fputs("time_s,category,name,depth,ms,fps\n", m_file);
+    std::setvbuf(m_file, nullptr, _IONBF, 0);
+    m_path = path;
+    m_goodBytes = 0;
+    m_lostRows = 0;
+    m_warnedOfFailure = false;
+    append({}, 0);  // the header
 
     m_accum.clear();
     m_frameCount = 0;
@@ -118,14 +128,37 @@ void ProfileLog::close()
     {
         flush(m_lastSampleSec);
     }
-    // flush() closes the file itself when a write fails.
-    if (m_file)
+    if (std::fclose(m_file) != 0)
     {
-        if (std::fclose(m_file) != 0)
-        {
-            Logger::warning("Profile log: closing the file failed; its last rows may be missing");
-        }
-        m_file = nullptr;
+        Logger::warning("Profile log: closing the file failed; its last rows may be missing");
+    }
+    m_file = nullptr;
+    if (m_lostRows > 0)
+    {
+        Logger::warning("Profile log: " + std::to_string(m_lostRows)
+                        + " rows could not be written and are missing from " + m_path);
+    }
+}
+
+void ProfileLog::append(const std::string& rows, std::size_t rowCount)
+{
+    // The header goes in front of whatever first reaches an empty file.
+    const std::string text = m_goodBytes == 0 ? HEADER + rows : rows;
+    if (std::fwrite(text.data(), 1, text.size(), m_file) == text.size())
+    {
+        m_goodBytes += static_cast<long>(text.size());
+        return;
+    }
+    // A write can stop inside a row; a reader would trip over the piece.
+    std::clearerr(m_file);
+    std::error_code ignore;
+    std::filesystem::resize_file(m_path, static_cast<std::uintmax_t>(m_goodBytes), ignore);
+    std::fseek(m_file, m_goodBytes, SEEK_SET);
+    m_lostRows += rowCount;
+    if (!m_warnedOfFailure)
+    {
+        m_warnedOfFailure = true;
+        Logger::warning("Profile log: writing failed; trying again at each interval");
     }
 }
 
@@ -252,19 +285,14 @@ void ProfileLog::flush(double elapsedSec)
             {a.category, a.name, a.depth, a.sum / static_cast<double>(a.count)});
     }
 
-    bool written = true;
-    for (const auto& row : formatSampleRows(s))
+    const std::vector<std::string> rows = formatSampleRows(s);
+    std::string text;
+    for (const std::string& row : rows)
     {
-        written = std::fputs(row.c_str(), m_file) >= 0 && written;
-        written = std::fputc('\n', m_file) != EOF && written;
+        text += row;
+        text += '\n';
     }
-    if (std::fflush(m_file) != 0 || !written)
-    {
-        Logger::warning("Profile log: writing failed; logging stopped");
-        std::fclose(m_file);
-        m_file = nullptr;
-        return;
-    }
+    append(text, rows.size());
 
     m_accum.clear();
     m_frameCount = 0;

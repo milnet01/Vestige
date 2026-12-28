@@ -7,11 +7,14 @@
 
 #include <gtest/gtest.h>
 
+#include "test_helpers.h"
 #ifdef _WIN32
 #include "gl_test_fixture.h"
 #endif
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 
@@ -200,45 +203,131 @@ TEST(DrmFdinfo, NonDrmFdIsNotAClientAndAMissingKeyIsUnknown)
     EXPECT_FALSE(intel->vramBytes.has_value());
 }
 
-TEST(DrmFdinfo, EachClientCountsOnceAndClientsSum)
+// The region names and shapes i915 and xe write (i915_drm_client.c,
+// xe_drm_client.c): numbered, and system memory beside the card's own.
+TEST(DrmFdinfo, ReadsTheCardMemoryOfEveryDriverThatRecordsIt)
 {
-    const auto vram = MemoryTracker::renderingCardVram(uniqueDrmClients({
-        amdgpuRecord("20", "1000 KiB"),
-        amdgpuRecord("20", "1000 KiB"),  // a dup'd fd of the same client
-        amdgpuRecord("21", "500 KiB"),
-        "pos:\t0\nflags:\t0\n",            // not a DRM fd
-    }));
-    ASSERT_TRUE(vram.has_value());
-    EXPECT_EQ(vram->usedBytes, 1500ULL * 1024ULL);
-    EXPECT_EQ(vram->pdev, "0000:30:00.0");
+    EXPECT_EQ(vramOf("drm-driver:\ti915\ndrm-client-id:\t3\ndrm-total-system0:\t9 KiB\n"
+                     "drm-resident-system0:\t9 KiB\ndrm-total-local0:\t8 KiB\n"
+                     "drm-resident-local0:\t7 KiB\ndrm-resident-stolen-local0:\t5 KiB\n"),
+              7ULL * 1024ULL);
+    const std::string xe =
+        "drm-driver:\txe\ndrm-client-id:\t3\ndrm-pdev:\t0000:03:00.0\n"
+        "drm-resident-gtt:\t192 KiB\ndrm-total-vram0:\t99 KiB\n"
+        "drm-resident-vram0:\t20 KiB\ndrm-resident-vram1:\t3 KiB\n"
+        "drm-cycles-rcs:\t28257900\ndrm-total-cycles-rcs:\t7655183225\n"
+        "drm-cycles-bcs:\t100\n";
+    EXPECT_EQ(vramOf(xe), 23ULL * 1024ULL);
+    EXPECT_EQ(parseDrmFdinfo(xe)->engineCycles, 28258000u) << "busy cycles, not the clock";
 }
 
-TEST(DrmFdinfo, NoClientMeansUnknownNotZero)
+namespace
 {
-    EXPECT_FALSE(MemoryTracker::renderingCardVram(uniqueDrmClients({"pos:\t0\n"})).has_value());
-    EXPECT_FALSE(MemoryTracker::renderingCardVram({}).has_value());
+
+const std::string MESA_AMD = "AMD AMD Radeon RX 6600 (radeonsi, navi23)";
+
+std::string gfxTime(unsigned long long ns)
+{
+    return "drm-engine-gfx:\t" + std::to_string(ns) + " ns\n";
 }
 
-// Used and total must describe one card: with two cards, the one that draws.
-TEST(DrmFdinfo, VramIsThatOfTheCardThisProcessRendersOn)
+/// Two cards' `mem_info_vram_total`, as /sys/bus/pci/devices has them.
+class TwoCards
 {
-    const std::string busy = "drm-engine-gfx:\t9000 ns\n";
-    const std::string probed = "drm-engine-gfx:\t10 ns\n";
-    const auto vram = MemoryTracker::renderingCardVram(uniqueDrmClients({
-        amdgpuRecord("9", "8000 KiB", "0000:0a:00.0") + probed,
-        amdgpuRecord("9", "3000 KiB", "0000:30:00.0") + busy,
-    }));
-    ASSERT_TRUE(vram.has_value());
-    EXPECT_EQ(vram->pdev, "0000:30:00.0");
-    EXPECT_EQ(vram->usedBytes, 3000ULL * 1024ULL);
+public:
+    TwoCards()
+    {
+        write("0000:0a:00.0", 4096);
+        write("0000:30:00.0", 8192);
+    }
+    std::string path() const { return m_dir.path().string(); }
 
-    // Nothing drawn yet: the card holding the most memory.
-    const auto early = MemoryTracker::renderingCardVram(uniqueDrmClients({
-        amdgpuRecord("9", "8000 KiB", "0000:0a:00.0"),
-        amdgpuRecord("9", "3000 KiB", "0000:30:00.0"),
-    }));
-    ASSERT_TRUE(early.has_value());
-    EXPECT_EQ(early->pdev, "0000:0a:00.0");
+private:
+    void write(const std::string& pdev, unsigned long long megabytes)
+    {
+        std::filesystem::create_directories(m_dir.path() / pdev);
+        std::ofstream(m_dir.path() / pdev / "mem_info_vram_total")
+            << megabytes * 1024ULL * 1024ULL << "\n";
+    }
+    ::Vestige::Testing::ScopedTempDir m_dir{"two_cards"};
+};
+
+}  // namespace
+
+TEST(MemoryTrackerCard, EachClientCountsOnceAndClientsSum)
+{
+    const TwoCards cards;
+    MemoryTracker tracker;
+    tracker.setGlDriver(MESA_AMD);
+    tracker.readCard(uniqueDrmClients({
+        amdgpuRecord("20", "10 MiB") + gfxTime(5000),
+        amdgpuRecord("20", "10 MiB") + gfxTime(5000),  // a dup'd fd of the same client
+        amdgpuRecord("21", "5 MiB"),
+        "pos:\t0\nflags:\t0\n",                       // not a DRM fd
+    }), cards.path());
+    ASSERT_TRUE(tracker.hasGpuUsed());
+    EXPECT_EQ(tracker.getGpuUsedMB(), 15u);
+}
+
+// Used and total must describe one card: with two, the one that draws.
+TEST(MemoryTrackerCard, UsedAndTotalAreOfTheCardThisProcessDrawsOn)
+{
+    const TwoCards cards;
+    MemoryTracker tracker;
+    tracker.setGlDriver(MESA_AMD);
+    const auto read = [&](unsigned long long nsOn0a, unsigned long long nsOn30)
+    {
+        tracker.readCard(uniqueDrmClients({
+            amdgpuRecord("9", "80 MiB", "0000:0a:00.0") + gfxTime(nsOn0a),
+            amdgpuRecord("9", "30 MiB", "0000:30:00.0") + gfxTime(nsOn30),
+        }), cards.path());
+    };
+    read(10, 9000);
+    ASSERT_TRUE(tracker.hasGpuUsed());
+    EXPECT_EQ(tracker.getGpuUsedMB(), 30u);
+    EXPECT_EQ(tracker.getGpuTotalMB(), 8192u);
+
+    read(90000, 9000);
+    EXPECT_EQ(tracker.getGpuUsedMB(), 80u);
+    EXPECT_EQ(tracker.getGpuTotalMB(), 4096u);
+
+    read(0, 0);
+    EXPECT_FALSE(tracker.hasGpuUsed()) << "no card did any work yet: unknown";
+    tracker.readCard({}, cards.path());
+    EXPECT_FALSE(tracker.hasGpuUsed()) << "no record means unknown, not zero";
+}
+
+// A laptop drawing on Intel, with its AMD card only probed.
+TEST(MemoryTrackerCard, AProbedCardNeverStandsInForTheOneThatDraws)
+{
+    const TwoCards cards;
+    MemoryTracker tracker;
+    const std::string probedAmd = amdgpuRecord("9", "80 MiB", "0000:0a:00.0") + gfxTime(50000);
+    tracker.setGlDriver("Intel Mesa Intel(R) UHD Graphics 620");
+    tracker.readCard(uniqueDrmClients({probedAmd,
+        "drm-driver:\ti915\ndrm-client-id:\t3\ndrm-pdev:\t0000:00:02.0\n"
+        "drm-resident-system0:\t900 MiB\ndrm-engine-render:\t90000000 ns\n"}), cards.path());
+    EXPECT_FALSE(tracker.hasGpuUsed()) << "a card without memory of its own";
+
+    // The newer Intel driver counts cycles instead of time.
+    tracker.readCard(uniqueDrmClients({probedAmd,
+        "drm-driver:\txe\ndrm-client-id:\t3\ndrm-pdev:\t0000:03:00.0\n"
+        "drm-resident-vram0:\t700 MiB\ndrm-cycles-rcs:\t28257900\n"}), cards.path());
+    ASSERT_TRUE(tracker.hasGpuUsed());
+    EXPECT_EQ(tracker.getGpuUsedMB(), 700u);
+    EXPECT_EQ(tracker.getGpuTotalMB(), 0u) << "xe publishes no total; AMD's is not it";
+
+    // These leave no record at all, so only the probed card shows.
+    for (const char* silent : {"NVIDIA Corporation NVIDIA GeForce GTX 1050/PCIe/SSE2",
+                               "Mesa NV137", "Mesa NVE4",
+                               "Mesa zink Vulkan 1.4(NVIDIA GeForce RTX 3060 (NVK GA106))",
+                               "Mesa llvmpipe (LLVM 21.1.0, 256 bits)"})
+    {
+        MemoryTracker other;
+        other.setGlDriver(silent);
+        other.readCard(uniqueDrmClients({probedAmd}), cards.path());
+        EXPECT_FALSE(other.hasGpuUsed()) << silent;
+    }
 }
 
 #ifdef _WIN32

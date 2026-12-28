@@ -5,9 +5,11 @@
 /// @brief PerformanceProfiler implementation — frame time tracking and subsystem coordination.
 #include "profiler/performance_profiler.h"
 
-#include <limits>
+#include <glad/gl.h>
 
 #include <algorithm>
+#include <limits>
+#include <string>
 
 namespace Vestige
 {
@@ -15,6 +17,14 @@ namespace Vestige
 void PerformanceProfiler::init()
 {
     m_gpuTimer.init();
+
+    const GLubyte* vendor = glGetString(GL_VENDOR);
+    const GLubyte* renderer = glGetString(GL_RENDERER);
+    if (vendor && renderer)
+    {
+        m_memoryTracker.setGlDriver(std::string(reinterpret_cast<const char*>(vendor)) + " "
+                                    + reinterpret_cast<const char*>(renderer));
+    }
 }
 
 void PerformanceProfiler::shutdown()

@@ -75,6 +75,10 @@ public:
     /// @brief Returns true if all viewpoints have been captured.
     bool isComplete() const;
 
+    /// @brief True when at least one picture was saved. A finished run without
+    ///        one has failed.
+    bool hasSavedPicture() const { return !m_captures.empty(); }
+
     /// @brief This run's directory; empty before start() and when it could not
     ///        be created.
     const std::string& outputDir() const { return m_outputDir; }

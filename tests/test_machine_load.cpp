@@ -252,18 +252,25 @@ TEST(MachineLoadCard, PicksTheCardThisProcessRendersOn)
         fdinfo(9, "0000:30:00.0", 5000000),
         fdinfo(9, "0000:30:00.0", 5000000),
     });
-    EXPECT_EQ(renderingCardPath(cards, own), sysfs.drm() + "/card1/device");
+    EXPECT_EQ(renderingCardPath(cards, own, "AMD"), sysfs.drm() + "/card1/device");
 }
 
 TEST(MachineLoadCard, NoMatchOrATieGivesNoCard)
 {
     const FakeSysfs sysfs;
     const std::vector<DrmCard> cards = listGpuBusyCards(sysfs.drm());
-    EXPECT_EQ(renderingCardPath(cards, {}), "");
+    EXPECT_EQ(renderingCardPath(cards, {}, "AMD"), "");
     // Rendering on the card with no busy percent (another vendor's).
-    EXPECT_EQ(renderingCardPath(cards, uniqueDrmClients({fdinfo(3, "0000:40:00.0", 9000)})), "");
+    EXPECT_EQ(renderingCardPath(cards, uniqueDrmClients({fdinfo(3, "0000:40:00.0", 9000),
+                                                         fdinfo(3, "0000:0a:00.0", 500)}),
+                                "Intel"),
+              "") << "a probed card does not stand in";
+    EXPECT_EQ(renderingCardPath(cards, uniqueDrmClients({fdinfo(3, "0000:0a:00.0", 500)}),
+                                "NVIDIA Corporation"),
+              "");
     EXPECT_EQ(renderingCardPath(cards, uniqueDrmClients({fdinfo(3, "0000:0a:00.0", 500),
-                                                         fdinfo(4, "0000:30:00.0", 500)})),
+                                                         fdinfo(4, "0000:30:00.0", 500)}),
+                                "AMD"),
               "");
 }
 #endif
@@ -275,7 +282,7 @@ TEST(MachineLoadSampler, GivesInRangeFiguresAndStops)
 {
     MachineLoadSampler sampler;
     sampler.start();
-    sampler.beginRun();
+    sampler.beginRun("AMD");
     const MachineLoad load = sampler.finish();
     EXPECT_FALSE(sampler.isSampling());
 

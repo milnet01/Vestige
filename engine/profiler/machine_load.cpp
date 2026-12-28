@@ -372,41 +372,18 @@ std::vector<DrmCard> listGpuBusyCards(const std::string& drmRoot)
 }
 
 std::string renderingCardPath(const std::vector<DrmCard>& cards,
-                              const std::vector<DrmClient>& ownClients)
+                              const std::vector<DrmClient>& ownClients,
+                              const std::string& glDriver)
 {
-    // Mesa may open every card to probe it, so the card that did the work
-    // is the one with the most engine time.
-    std::map<std::string, unsigned long long> byPdev;
-    for (const DrmClient& client : ownClients)
-    {
-        if (!client.pdev.empty() && client.engineNs)
-        {
-            byPdev[client.pdev] += *client.engineNs;
-        }
-    }
-
-    std::string best;
-    unsigned long long bestNs = 0;
-    bool tied = false;
+    const std::string pdev = renderingCard(ownClients, glDriver);
     for (const DrmCard& card : cards)
     {
-        const auto found = byPdev.find(card.pdev);
-        if (found == byPdev.end())
+        if (card.pdev == pdev)
         {
-            continue;
-        }
-        if (best.empty() || found->second > bestNs)
-        {
-            best = card.devicePath;
-            bestNs = found->second;
-            tied = false;
-        }
-        else if (found->second == bestNs)
-        {
-            tied = true;
+            return card.devicePath;
         }
     }
-    return tied ? std::string() : best;
+    return {};
 }
 
 double otherCpuShare(const CpuTicks& before, const CpuTicks& after,
@@ -547,7 +524,7 @@ void MachineLoadSampler::start()
 #endif
 }
 
-void MachineLoadSampler::beginRun()
+void MachineLoadSampler::beginRun([[maybe_unused]] const std::string& glDriver)
 {
 #if defined(__linux__) || defined(_WIN32)
     if (m_thread.joinable() || m_finished)
@@ -560,7 +537,7 @@ void MachineLoadSampler::beginRun()
     {
         cards.push_back(start.card);
     }
-    m_gpuDevicePath = renderingCardPath(cards, readOwnDrmClients());
+    m_gpuDevicePath = renderingCardPath(cards, readOwnDrmClients(), glDriver);
     for (const CardStart& start : m_cardStarts)
     {
         if (start.card.devicePath == m_gpuDevicePath)

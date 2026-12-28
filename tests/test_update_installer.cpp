@@ -18,6 +18,12 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string>
+#include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -98,6 +104,45 @@ TEST_F(UpdateInstallerTest, AppImageIsReplacedAndExecutable)
     EXPECT_EQ(std::distance(fs::directory_iterator(m_root), fs::directory_iterator{}), 1)
         << "a temporary file was left behind";
 }
+
+#ifndef _WIN32
+// A power cut keeps only what was synced: the contents and the run permission
+// before the new file takes the old one's place, the new name after.
+TEST_F(UpdateInstallerTest, AppImageIsSyncedWithItsModeBeforeTheRenameAndItsFolderAfter)
+{
+    const fs::path image = m_root / "Vestige.AppImage";
+    write(image, "old");
+    std::vector<std::string> order;
+    const FileReplaceCalls real = systemFileReplaceCalls();
+    FileReplaceCalls recorded;
+    recorded.setMode = [&](int fd, unsigned mode)
+    {
+        order.push_back(mode == 0755 ? "mode 0755" : "another mode");
+        return real.setMode(fd, mode);
+    };
+    recorded.sync = [&](int fd)
+    {
+        struct stat info{};
+        const bool isFolder = ::fstat(fd, &info) == 0 && S_ISDIR(info.st_mode);
+        order.push_back(isFolder ? "sync folder" : "sync file");
+        return real.sync(fd);
+    };
+    recorded.rename = [&](const char* from, const char* to)
+    {
+        order.push_back("rename");
+        return real.rename(from, to);
+    };
+    ASSERT_EQ(replaceAppImage(image, "new build", "0.1.76", recorded), "");
+    EXPECT_EQ(order, (std::vector<std::string>{"mode 0755", "sync file", "rename", "sync folder"}));
+    EXPECT_EQ(read(image), "new build");
+
+    // Not on the disk: the old file stays.
+    recorded.sync = [](int) { return -1; };
+    EXPECT_NE(replaceAppImage(image, "newer build", "0.1.77", recorded), "");
+    EXPECT_EQ(read(image), "new build");
+    EXPECT_EQ(std::distance(fs::directory_iterator(m_root), fs::directory_iterator{}), 1);
+}
+#endif
 
 // INV-5
 TEST_F(UpdateInstallerTest, FailedAppImageInstallLeavesTheOldFileWhole)

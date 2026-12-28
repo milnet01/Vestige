@@ -123,6 +123,7 @@ static int runEngine(int argc, char* argv[])
         return 1;
     }
 
+    bool succeeded = false;
     try
     {
         // Offline acoustic bake (--bake-acoustics): initialize() has loaded the
@@ -134,7 +135,7 @@ static int runEngine(int argc, char* argv[])
             engine.shutdown();
             return ok ? 0 : 1;
         }
-        engine.run();
+        succeeded = engine.run();
     }
     catch (const std::exception& e)
     {
@@ -143,5 +144,5 @@ static int runEngine(int argc, char* argv[])
     }
     engine.shutdown();
 
-    return 0;
+    return succeeded ? 0 : 1;
 }

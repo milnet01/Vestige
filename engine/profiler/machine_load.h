@@ -97,11 +97,10 @@ struct DrmCard
 std::vector<DrmCard> listGpuBusyCards(const std::string& drmRoot);
 
 /// @brief The `devicePath` of the card in @p cards that this process renders
-///        on, from its DRM clients: the card they spent the most engine time
-///        on. Empty when no client names a card in
-///        @p cards, or two cards tie for the most.
+///        on (renderingCard()). Empty when that is unknown or not in @p cards.
 std::string renderingCardPath(const std::vector<DrmCard>& cards,
-                              const std::vector<DrmClient>& ownClients);
+                              const std::vector<DrmClient>& ownClients,
+                              const std::string& glDriver);
 
 /// @brief The share of the machine's CPU time that programs other than this
 ///        one used between two readings, clamped to 0..1. Negative when no
@@ -183,7 +182,8 @@ public:
     /// @brief Picks the card the engine renders on, which needs the GL context,
     ///        and starts the thread that samples the peaks. With no card
     ///        matched, the GPU figures stay unknown.
-    void beginRun();
+    /// @param glDriver OpenGL's vendor and renderer (used on Linux).
+    void beginRun(const std::string& glDriver);
 
     /// @brief Stops the thread, reads the end values and returns everything.
     ///        Safe to call twice; the second call returns the same figures.

@@ -195,7 +195,8 @@ public:
     bool initialize(const EngineConfig& config);
 
     /// @brief Runs the main engine loop until the window is closed.
-    void run();
+    /// @return False when a --visual-test or --stills run saved no picture.
+    bool run();
 
     /// @brief AX3 B5 — bakes the active scene's acoustics (offline image-source
     ///        IR pre-bake) via `ReverbSystem`, then returns without entering the

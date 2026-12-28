@@ -212,7 +212,7 @@ asset suffix for each kind is `-x86_64.AppImage`, `-windows-x86_64.zip` and
 flow (`FileMenu::isDirty` and its modal); cancelling there cancels the update.
 
 **AppImage.** Download into memory, verify, write to a temporary file created in
-the directory of `$APPIMAGE` (same filesystem), `fsync`, `chmod 0755`, `rename()`
+the directory of `$APPIMAGE` (same filesystem), mode 0755, `fsync`, `rename()`
 over `$APPIMAGE`, then `fsync` that directory, so a power cut leaves the old
 version or the new one, never a cut-off file.
 Then remove `APPDIR`, `APPIMAGE`, `ARGV0` and `OWD` from the environment and

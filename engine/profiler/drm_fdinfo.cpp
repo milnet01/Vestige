@@ -6,6 +6,7 @@
 #include "profiler/drm_fdinfo.h"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -33,15 +34,43 @@ std::uint64_t bytesPerUnit(const std::string& unit)
     return unit == "MiB" ? 1024ULL * 1024ULL : 0ULL;
 }
 
+/// Whether @p region is memory on the card itself. i915 calls it local, and
+/// i915 and xe number the regions.
+bool isCardMemory(const std::string& region)
+{
+    const std::string name = region.substr(0, region.find_last_not_of("0123456789") + 1);
+    return name == "vram" || name == "local";
+}
+
+/// Whether the kernel keeps a record of the work done by @p glDriver, OpenGL's
+/// vendor and renderer.
+bool hasDrmRecord(const std::string& glDriver)
+{
+    for (const char* silent : {"NVIDIA", "NVK", "nouveau", "llvmpipe", "softpipe"})
+    {
+        if (glDriver.find(silent) != std::string::npos)
+        {
+            return false;
+        }
+    }
+    // nouveau names the chip only: "Mesa NV137", "Mesa NVE4".
+    const std::size_t chip = glDriver.find(" NV");
+    return chip == std::string::npos || chip + 3 >= glDriver.size()
+           || std::isxdigit(static_cast<unsigned char>(glDriver[chip + 3])) == 0;
+}
+
 } // namespace
 
 std::optional<DrmClient> parseDrmFdinfo(const std::string& text)
 {
     static const std::string DRM_PREFIX = "drm-";
     static const std::string ENGINE_PREFIX = "drm-engine-";
+    static const std::string CYCLES_PREFIX = "drm-cycles-";
+    static const std::string RESIDENT_PREFIX = "drm-resident-";
     DrmClient client;
     bool hasId = false;
-    bool hasResident = false;
+    std::optional<std::uint64_t> residentVram;
+    std::optional<std::uint64_t> oldKeyVram;  // drm-memory-vram, before drm-resident-vram
     std::istringstream lines(text);
     for (std::string line; std::getline(lines, line);)
     {
@@ -83,16 +112,24 @@ std::optional<DrmClient> parseDrmFdinfo(const std::string& text)
                 }
             }
         }
-        else if (key == "drm-resident-vram" || (key == "drm-memory-vram" && !hasResident))
+        else if (key.compare(0, CYCLES_PREFIX.size(), CYCLES_PREFIX) == 0)
         {
-            const std::uint64_t scale = bytesPerUnit(unit);
-            if (scale != 0)
+            client.engineCycles = client.engineCycles.value_or(0) + amount;
+        }
+        else if (const std::uint64_t scale = bytesPerUnit(unit); scale != 0)
+        {
+            if (key.compare(0, RESIDENT_PREFIX.size(), RESIDENT_PREFIX) == 0
+                && isCardMemory(key.substr(RESIDENT_PREFIX.size())))
             {
-                client.vramBytes = amount * scale;
-                hasResident = hasResident || key == "drm-resident-vram";
+                residentVram = residentVram.value_or(0) + amount * scale;
+            }
+            else if (key == "drm-memory-vram")
+            {
+                oldKeyVram = amount * scale;
             }
         }
     }
+    client.vramBytes = residentVram ? residentVram : oldKeyVram;
     if (!hasId)
     {
         return std::nullopt;
@@ -117,6 +154,7 @@ std::vector<DrmClient> uniqueDrmClients(const std::vector<std::string>& fdinfoTe
             DrmClient& merged = known->second;
             merged.engineNs = std::max(merged.engineNs, client->engineNs);
             merged.gfxNs = std::max(merged.gfxNs, client->gfxNs);
+            merged.engineCycles = std::max(merged.engineCycles, client->engineCycles);
             merged.vramBytes = std::max(merged.vramBytes, client->vramBytes);
         }
     }
@@ -127,6 +165,39 @@ std::vector<DrmClient> uniqueDrmClients(const std::vector<std::string>& fdinfoTe
         clients.push_back(client);
     }
     return clients;
+}
+
+std::string renderingCard(const std::vector<DrmClient>& clients, const std::string& glDriver)
+{
+    if (!hasDrmRecord(glDriver))
+    {
+        return {};
+    }
+    // One cycle of an Intel card at its fastest clock, 38.4 MHz (xe_gt_clock.c).
+    // Near enough: a probed card is thousands of times less busy than the one
+    // that draws.
+    constexpr unsigned long long NS_PER_CYCLE = 26;
+    std::map<std::string, unsigned long long> busyNs;
+    for (const DrmClient& client : clients)
+    {
+        busyNs[client.pdev] +=
+            client.engineNs.value_or(client.engineCycles.value_or(0) * NS_PER_CYCLE);
+    }
+    std::string busiest;
+    unsigned long long most = 0;
+    for (const auto& [pdev, ns] : busyNs)
+    {
+        if (ns > most)
+        {
+            busiest = pdev;
+            most = ns;
+        }
+        else if (ns == most)
+        {
+            busiest.clear();
+        }
+    }
+    return busiest;
 }
 
 std::vector<DrmClient> readOwnDrmClients()

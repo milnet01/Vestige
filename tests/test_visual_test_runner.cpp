@@ -47,8 +47,8 @@ TEST(VisualTestRunner, EachRunGetsItsOwnFolder)
     EXPECT_NE(folders[0], folders[2]);
 }
 
-// A folder that cannot be made ended the engine's start-up with a misleading
-// "Engine initialization failed".
+// A folder that cannot be made ended the engine with an uncaught filesystem
+// error. The run ends without a picture, which the engine reports as a failure.
 TEST(VisualTestRunner, AnUnusableFolderEndsTheRunWithoutThrowing)
 {
     const Testing::ScopedTempDir temp("visual_test");
@@ -60,4 +60,5 @@ TEST(VisualTestRunner, AnUnusableFolderEndsTheRunWithoutThrowing)
     EXPECT_NO_THROW(runner.start((notAFolder / "runs").string()));
     EXPECT_TRUE(runner.isComplete());
     EXPECT_TRUE(runner.outputDir().empty());
+    EXPECT_FALSE(runner.hasSavedPicture());
 }

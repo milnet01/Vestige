@@ -17,6 +17,7 @@
 #include <iterator>
 #include <string>
 #include <cerrno>
+#include <system_error>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -29,6 +30,7 @@
 #include <shellapi.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -212,6 +214,73 @@ std::string extractZip(std::string_view zip, const std::filesystem::path& dest)
 
 // ---------------------------------------------------------------- AppImage
 
+#ifndef _WIN32
+FileReplaceCalls systemFileReplaceCalls()
+{
+    return {[](int fd, unsigned mode) { return ::fchmod(fd, static_cast<mode_t>(mode)); },
+            [](int fd) { return ::fsync(fd); },
+            [](const char* from, const char* to) { return ::rename(from, to); }};
+}
+
+std::string replaceAppImage(const std::filesystem::path& image, std::string_view contents,
+                            const std::string& version, const FileReplaceCalls& calls)
+{
+    namespace fs = std::filesystem;
+    // The image's own folder, so the rename stays on one filesystem and is
+    // atomic. A random name, created exclusively with mode 0600: nothing
+    // planted at a guessable name is ever opened.
+    const fs::path folder = image.parent_path();
+    std::string temp = (folder / (".vestige-update-" + version + "-XXXXXX.part")).string();
+    const int fd = mkstemps(temp.data(), 5);
+    if (fd < 0)
+    {
+        return "the AppImage's folder is not writable";
+    }
+    const char* data = contents.data();
+    std::size_t left = contents.size();
+    bool ok = true;
+    while (left > 0 && ok)
+    {
+        const ssize_t n = ::write(fd, data, left);
+        if (n < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        ok = n > 0;
+        if (ok)
+        {
+            data += n;
+            left -= static_cast<std::size_t>(n);
+        }
+    }
+    // The run permission first: the sync then puts it on the disk with the
+    // contents. Set later, a power cut could keep the rename and lose it.
+    ok = ok && calls.setMode(fd, 0755) == 0;
+    ok = ok && calls.sync(fd) == 0;
+    ok = (::close(fd) == 0) && ok;
+    if (!ok)
+    {
+        ::unlink(temp.c_str());
+        return "could not write the update";
+    }
+    if (calls.rename(temp.c_str(), image.c_str()) != 0)
+    {
+        const std::string reason = std::generic_category().message(errno);
+        ::unlink(temp.c_str());
+        return "could not replace the AppImage: " + reason;
+    }
+    // The rename reaches the disk with the folder. The new version is in
+    // place whatever this returns, so a failure is not a failed update.
+    const int folderFd = ::open(folder.empty() ? "." : folder.c_str(), O_RDONLY | O_DIRECTORY);
+    if (folderFd >= 0)
+    {
+        calls.sync(folderFd);
+        ::close(folderFd);
+    }
+    return {};
+}
+#endif
+
 namespace
 {
 
@@ -222,56 +291,17 @@ public:
 
     std::string apply(std::string_view verified, const std::string& version) override
     {
-        namespace fs = std::filesystem;
         if (m_ctx.appimagePath.empty())
         {
             return "the AppImage's own path is unknown";
         }
-        // Same directory, so the rename below stays on one filesystem and is
-        // atomic: the old file is whole until the new one replaces it.
-        fs::path temp = m_ctx.appimagePath.parent_path()
-            / (".vestige-update-" + version + ".part");
 #ifndef _WIN32
-        // A random name, created exclusively with mode 0600: nothing planted
-        // at a guessable name is ever opened.
-        {
-            std::string pattern = (m_ctx.appimagePath.parent_path()
-                                   / (".vestige-update-" + version + "-XXXXXX.part")).string();
-            const int fd = mkstemps(pattern.data(), 5);
-            if (fd < 0)
-            {
-                return "the AppImage's folder is not writable";
-            }
-            temp = pattern;
-            const char* data = verified.data();
-            std::size_t left = verified.size();
-            bool ok = true;
-            while (left > 0 && ok)
-            {
-                const ssize_t n = ::write(fd, data, left);
-                if (n < 0 && errno == EINTR)
-                {
-                    continue;
-                }
-                ok = n > 0;
-                if (ok)
-                {
-                    data += n;
-                    left -= static_cast<std::size_t>(n);
-                }
-            }
-            // On the disk before the rename below puts it in place: otherwise a
-            // power cut could keep the rename and lose the contents.
-            ok = ok && ::fsync(fd) == 0;
-            ok = (::close(fd) == 0) && ok;
-            if (!ok)
-            {
-                std::error_code ignore;
-                fs::remove(temp, ignore);
-                return "could not write the update";
-            }
-        }
+        return replaceAppImage(m_ctx.appimagePath, verified, version);
 #else
+        // An AppImage cannot run on Windows; this keeps the path testable there.
+        namespace fs = std::filesystem;
+        const fs::path temp = m_ctx.appimagePath.parent_path()
+            / (".vestige-update-" + version + ".part");
         {
             std::ofstream out(temp, std::ios::binary | std::ios::trunc);
             if (!out)
@@ -282,39 +312,22 @@ public:
             out.flush();
             if (!out)
             {
+                out.close();
                 std::error_code ignore;
                 fs::remove(temp, ignore);
                 return "could not write the update";
             }
         }
-#endif
         std::error_code ec;
-        fs::permissions(temp,
-                        fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec
-                            | fs::perms::others_read | fs::perms::others_exec,
-                        ec);
-        if (!ec)
-        {
-            fs::rename(temp, m_ctx.appimagePath, ec);
-        }
+        fs::rename(temp, m_ctx.appimagePath, ec);
         if (ec)
         {
             std::error_code ignore;
             fs::remove(temp, ignore);
             return "could not replace the AppImage: " + ec.message();
         }
-#ifndef _WIN32
-        // The rename reaches the disk with the folder. The new version is in
-        // place whatever this returns, so a failure is not a failed update.
-        const fs::path folder = m_ctx.appimagePath.parent_path();
-        const int folderFd = ::open(folder.empty() ? "." : folder.c_str(), O_RDONLY | O_DIRECTORY);
-        if (folderFd >= 0)
-        {
-            ::fsync(folderFd);
-            ::close(folderFd);
-        }
-#endif
         return {};
+#endif
     }
 
     std::string relaunch() override

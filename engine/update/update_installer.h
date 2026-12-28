@@ -7,6 +7,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -66,6 +67,28 @@ public:
     ///        exits. Returns an error if it could not.
     virtual std::string relaunch() = 0;
 };
+
+#ifndef _WIN32
+/// @brief The system calls that make replacing the AppImage safe against a
+///        power cut. Only their order does, so a test records it.
+struct FileReplaceCalls
+{
+    std::function<int(int fd, unsigned mode)> setMode;
+    std::function<int(int fd)> sync;
+    std::function<int(const char* from, const char* to)> rename;
+};
+
+/// @brief fchmod, fsync and rename.
+FileReplaceCalls systemFileReplaceCalls();
+
+/// @brief Replaces @a image with an executable file holding @a contents. The
+///        new file is on the disk, run permission included, before it takes the
+///        old one's place, and its folder is synced after. Returns an error, or
+///        empty on success; on error @a image is untouched.
+std::string replaceAppImage(const std::filesystem::path& image, std::string_view contents,
+                            const std::string& version,
+                            const FileReplaceCalls& calls = systemFileReplaceCalls());
+#endif
 
 /// @brief The installer for @a kind; null for None and Tarball (INV-7).
 std::unique_ptr<IInstaller> installerFor(InstallKind kind, InstallContext context);

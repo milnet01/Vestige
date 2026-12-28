@@ -10,6 +10,7 @@
 /// smoothed). Off unless a path is opened — zero cost on a normal launch.
 #pragma once
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -69,11 +70,12 @@ public:
     ///        if the file can't be opened (logging stays off).
     bool open(const std::string& path);
 
-    /// @brief Flushes any pending interval and closes the file.
+    /// @brief Flushes any pending interval and closes the file. Warns with the
+    ///        count when rows were lost.
     void close();
 
-    /// @brief Whether the log file is open. A failed write closes it, with a
-    ///        warning.
+    /// @brief Whether the log file is open. A failed write loses that
+    ///        interval's rows but leaves the file open for the next.
     bool isOpen() const { return m_file != nullptr; }
 
     /// @brief Accumulate this frame; write an averaged row-group once ~1 s has
@@ -97,7 +99,15 @@ private:
                    double value);
     void flush(double elapsedSec);
 
-    std::FILE* m_file = nullptr;
+    /// @brief Appends @p rowCount whole rows, or none: what a failed write left
+    ///        of them is cut off again. Warns at the first failure.
+    void append(const std::string& rows, std::size_t rowCount);
+
+    std::FILE* m_file = nullptr;   ///< Unbuffered, so a failure belongs to the rows just written.
+    std::string m_path;
+    long m_goodBytes = 0;          ///< Size of the file up to its last whole row.
+    std::size_t m_lostRows = 0;    ///< Rows no write could put in the file.
+    bool m_warnedOfFailure = false;
     std::vector<Accum> m_accum;  ///< Interval accumulators, in first-seen order.
     long m_frameCount = 0;         ///< Frames sampled this interval (pass averages).
     long m_intervalFrames = 0;     ///< Frames ending after the interval start (fps).

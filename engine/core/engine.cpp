@@ -1800,7 +1800,7 @@ void Engine::openFrameLog()
                               FRAME_LEDGER_HEADER_RESERVE))
     {
         Logger::info("Frame log opened: " + m_frameLogPath);
-        m_machineLoad.beginRun();
+        m_machineLoad.beginRun(glText(GL_VENDOR) + " " + info.renderer);
     }
     else
     {
@@ -1808,7 +1808,7 @@ void Engine::openFrameLog()
     }
 }
 
-void Engine::run()
+bool Engine::run()
 {
     Logger::info("Entering main loop...");
 
@@ -2864,6 +2864,13 @@ void Engine::run()
     }
 
     Logger::info("Main loop ended");
+
+    if (m_visualTestMode && !m_visualTestRunner.hasSavedPicture())
+    {
+        Logger::error("Visual test: no picture was saved, so this run failed");
+        return false;
+    }
+    return true;
 }
 
 void Engine::toggleEditorMode()

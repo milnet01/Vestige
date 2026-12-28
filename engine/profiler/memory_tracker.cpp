@@ -14,10 +14,8 @@
 #include <dxgi1_4.h>
 #endif
 
-#include <algorithm>
 #include <cstdlib>
-#include <map>
-#include <tuple>
+#include <optional>
 
 namespace Vestige
 {
@@ -89,38 +87,32 @@ void MemoryTracker::recordFree(size_t bytes)
     }
 }
 
-std::optional<MemoryTracker::CardVram> MemoryTracker::renderingCardVram(
-    const std::vector<DrmClient>& clients)
+void MemoryTracker::readCard(const std::vector<DrmClient>& clients,
+                             const std::string& pciDevicesDir)
 {
-    // Mesa may open every card to probe it, so the card that did the work is
-    // the one with the most engine time. Before any work, the most memory decides.
-    struct CardUse
-    {
-        unsigned long long engineNs = 0;
-        uint64_t vramBytes = 0;
-    };
-    std::map<std::string, CardUse> byCard;
+    const std::string card = renderingCard(clients, m_glDriver);
+    std::optional<std::uint64_t> used;
     for (const DrmClient& client : clients)
     {
-        if (client.vramBytes)
+        if (!card.empty() && client.pdev == card && client.vramBytes)
         {
-            CardUse& use = byCard[client.pdev];
-            use.engineNs += client.engineNs.value_or(0);
-            use.vramBytes += *client.vramBytes;
+            used = used.value_or(0) + *client.vramBytes;
         }
     }
-    const auto busiest = std::max_element(
-        byCard.begin(), byCard.end(),
-        [](const auto& a, const auto& b)
-        {
-            return std::tie(a.second.engineNs, a.second.vramBytes)
-                   < std::tie(b.second.engineNs, b.second.vramBytes);
-        });
-    if (busiest == byCard.end())
+    m_gpuUsedKnown = used.has_value();
+    m_gpuUsedMB = static_cast<size_t>(used.value_or(0) / (1024ULL * 1024ULL));
+
+    // The same card's capacity, from amdgpu's sysfs file. It never changes, so
+    // it is read once per card.
+    if (card != m_totalPdev)
     {
-        return std::nullopt;
+        m_totalPdev = card;
+        const std::string total =
+            card.empty() ? std::string()
+                         : readKernelTextFile(pciDevicesDir + "/" + card + "/mem_info_vram_total");
+        m_gpuTotalMB = static_cast<size_t>(std::strtoull(total.c_str(), nullptr, 10)
+                                           / (1024ULL * 1024ULL));
     }
-    return CardVram{busiest->first, busiest->second.vramBytes};
 }
 
 void MemoryTracker::readGpuVram()
@@ -129,20 +121,7 @@ void MemoryTracker::readGpuVram()
     // Used: this process's own VRAM, from its DRM clients' fdinfo records.
     // amdgpu's mem_info_vram_used is card-wide, so a browser tab counted as
     // engine memory (3D_E-0820).
-    const std::optional<CardVram> vram = renderingCardVram(readOwnDrmClients());
-    m_gpuUsedKnown = vram.has_value();
-    m_gpuUsedMB = vram ? static_cast<size_t>(vram->usedBytes / (1024ULL * 1024ULL)) : 0;
-
-    // Total: the same card's capacity, the panel's denominator, from amdgpu's
-    // sysfs file. It never changes, so it is read once per card.
-    if (vram && vram->pdev != m_totalPdev)
-    {
-        m_totalPdev = vram->pdev;
-        const std::string total =
-            readKernelTextFile("/sys/bus/pci/devices/" + vram->pdev + "/mem_info_vram_total");
-        m_gpuTotalMB = static_cast<size_t>(std::strtoull(total.c_str(), nullptr, 10)
-                                           / (1024ULL * 1024ULL));
-    }
+    readCard(readOwnDrmClients(), "/sys/bus/pci/devices");
 #elif defined(VESTIGE_PLATFORM_WINDOWS)
     // Used: this process's own video memory. Windows' video memory manager
     // keeps the figure per process and per adapter, whichever graphics API
