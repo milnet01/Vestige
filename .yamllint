@@ -1,0 +1,7 @@
+# yamllint settings (3D_E-1353).
+extends: relaxed
+
+rules:
+  line-length: disable   # long run: commands and regexes read worse wrapped
+  commas:
+    max-spaces-after: -1  # tools/audit/audit_config.yaml aligns its tables

@@ -159,7 +159,7 @@ if [[ $DO_STAGE -eq 1 ]]; then
     for rel in "${SOURCE_DATA[@]}"; do
         [[ -e "$REPO_ROOT/$rel" ]] || die "missing source data path: $rel"
         mkdir -p "$stage_dir/$(dirname "$rel")"
-        cp -r "$REPO_ROOT/$rel" "$stage_dir/$rel"
+        cp -R "$REPO_ROOT/$rel" "$stage_dir/$rel"
     done
 
     mkdir -p "$stage_dir/build-msvc/bin/assets"
@@ -168,7 +168,7 @@ if [[ $DO_STAGE -eq 1 ]]; then
     # real box needs; the UCRT (api-ms-win-crt-*) ships with Windows 10.
     cp "$BIN_DIR"/*.dll "$stage_dir/build-msvc/bin/" 2>/dev/null || true
     for d in "${RUNTIME_ASSETS[@]}"; do
-        [[ -d "$BIN_DIR/assets/$d" ]] && cp -r "$BIN_DIR/assets/$d" "$stage_dir/build-msvc/bin/assets/"
+        [[ -d "$BIN_DIR/assets/$d" ]] && cp -R "$BIN_DIR/assets/$d" "$stage_dir/build-msvc/bin/assets/"
     done
 
     ssh "$HOST" "if exist $MIRROR rmdir /s /q $MIRROR" >/dev/null 2>&1

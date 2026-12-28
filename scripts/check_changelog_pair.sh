@@ -71,6 +71,7 @@ if [[ "$failed" -ne 0 ]]; then
     echo "This repo requires CHANGELOG.md (and VERSION if present) to be updated" >&2
     echo "in the same commit as any code change under '$prefix'." >&2
     echo "Affected files:" >&2
+    # shellcheck disable=SC2001  # sed indents every line; ${var//} reads worse
     echo "$affected" | sed 's/^/  /' >&2
     echo "" >&2
     echo "Stage the CHANGELOG (and VERSION) updates and re-commit, or run" >&2

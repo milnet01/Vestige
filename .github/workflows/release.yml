@@ -109,7 +109,7 @@ jobs:
       # Re-open this if either premise stops holding: a shared key prefix, or a
       # trigger reachable without maintainer access.
       - name: Cache CMake FetchContent deps
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0  # zizmor: ignore[cache-poisoning] reviewed above, 3D_E-0635
         with:
           path: |
             build/_deps
@@ -194,7 +194,7 @@ jobs:
           patchelf --set-rpath '$ORIGIN/lib' "$STAGE/vestige"
 
           # Shipped demo assets + license/notice docs.
-          cp -r assets/. "$STAGE/assets/"
+          cp -R assets/. "$STAGE/assets/"
           cp LICENSE README.md TESTING.md THIRD_PARTY_NOTICES.md ASSET_LICENSES.md "$STAGE/"
 
           # Tarball it. --sort=name + --mtime for reproducibility.
@@ -233,7 +233,7 @@ jobs:
                    "$APPDIR/usr/share/applications" \
                    "$APPDIR/usr/share/icons/hicolor/256x256/apps"
           cp build/bin/vestige "$APPDIR/usr/bin/"
-          cp -r assets "$APPDIR/usr/share/vestige/assets"
+          cp -R assets "$APPDIR/usr/share/vestige/assets"
           cp packaging/vestige.desktop "$APPDIR/usr/share/applications/vestige.desktop"
           cp packaging/vestige.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/vestige.png"
           cp packaging/AppRun "$APPDIR/AppRun"; chmod +x "$APPDIR/AppRun"
@@ -284,7 +284,7 @@ jobs:
 
       - name: Attach to GitHub Release
         if: startsWith(steps.version.outputs.tag, 'v')
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1  # zizmor: ignore[superfluous-actions] kept: pinned, and it retries the upload
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           files: |
@@ -333,7 +333,7 @@ jobs:
       # Re-open this if either premise stops holding: a shared key prefix, or a
       # trigger reachable without maintainer access.
       - name: Cache CMake FetchContent deps
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0  # zizmor: ignore[cache-poisoning] reviewed above, 3D_E-0635
         with:
           path: |
             build/_deps
@@ -404,7 +404,7 @@ jobs:
           find "$EXE_DIR" -maxdepth 1 -iname '*.dll' -exec cp -v {} "$STAGE/" \;
 
           # Shipped assets + license docs.
-          cp -r assets/. "$STAGE/assets/"
+          cp -R assets/. "$STAGE/assets/"
           cp LICENSE README.md TESTING.md THIRD_PARTY_NOTICES.md ASSET_LICENSES.md "$STAGE/"
 
           # Windows testers double-click the .exe, but a tiny .cmd
@@ -447,7 +447,7 @@ jobs:
 
       - name: Attach to GitHub Release
         if: startsWith(steps.version.outputs.tag, 'v')
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1  # zizmor: ignore[superfluous-actions] kept: pinned, and it retries the upload
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           files: |
@@ -515,4 +515,3 @@ jobs:
             *-rc*) gh release edit "$TAG" --draft=false --prerelease --title "$title" --notes-file notes.md ;;
             *)     gh release edit "$TAG" --draft=false "$latest" --title "$title" --notes-file notes.md ;;
           esac
-
