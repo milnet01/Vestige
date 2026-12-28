@@ -644,6 +644,49 @@ TEST_F(GltfBlendShapeClipTest, WeightsThatDoNotShareOutOverTheKeysAreLeftOut)
     EXPECT_EQ(Testing::countWarningsContaining("do not share out"), before + 2);
 }
 
+// -- What a material's textures ask for and the engine does not have is named.
+
+TEST_F(GltfBoundsChecksTest, TextureSettingsTheEngineIgnoresAreNamed)
+{
+    const auto load = [this](const std::string& sampler, const std::string& material)
+    {
+        writeGltf(R"({"asset": {"version": "2.0"}, "samplers": [)" + sampler
+            + R"(], "textures": [{"sampler": 0}], "materials": [)" + material
+            + R"(], "nodes": [{"name": "n"}], "scenes": [{"nodes": [0]}], "scene": 0})");
+        ResourceManager rm;
+        return GltfLoader::load(m_gltfPath.string(), rm) != nullptr;
+    };
+    const std::string plainSampler =
+        R"({"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497})";
+    const std::string plainMaterial = R"({"normalTexture": {"index": 0}})";
+    const struct
+    {
+        std::string sampler;
+        std::string material;
+        std::string named;
+    } cases[] = {
+        {R"({"wrapT": 33071})", plainMaterial, "clamped or mirrored texture edges"},
+        {R"({"magFilter": 9728})", plainMaterial, "nearest texture filtering"},
+        {plainSampler, R"({"emissiveTexture": {"index": 0, "texCoord": 1}})", "a second UV set"},
+        {plainSampler, R"({"normalTexture": {"index": 0, "scale": 0.5}})", "a normal map scale"},
+        {plainSampler, R"({"occlusionTexture": {"index": 0, "strength": 0.5}})",
+         "an occlusion strength"},
+    };
+    for (const auto& c : cases)
+    {
+        const std::string warning = "the engine ignores " + c.named;
+        const auto before = Testing::countWarningsContaining(warning);
+        ASSERT_TRUE(load(c.sampler, c.material)) << c.named;
+        EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1) << c.named;
+    }
+
+    const auto before = Testing::countWarningsContaining("the engine ignores");
+    ASSERT_TRUE(load(plainSampler, plainMaterial));
+    ASSERT_TRUE(load("{}", plainMaterial));
+    ASSERT_TRUE(load(R"({"magFilter": 9729, "minFilter": 9986})", plainMaterial));
+    EXPECT_EQ(Testing::countWarningsContaining("the engine ignores"), before);
+}
+
 // -- Images. Buffer 1 is a 4 x 4 RGBA PNG (75 bytes), and buffer view 2 is the
 // part of it that an image names.
 

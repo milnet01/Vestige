@@ -20,6 +20,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -385,6 +386,76 @@ static std::shared_ptr<Texture> getTextureByIndex(const tinygltf::Model& gltfMod
         return nullptr;
     }
     return outModel.m_textures[static_cast<size_t>(imageIndex)];
+}
+
+/// @brief Warns, once per load, when a model's materials ask for something the
+///        engine's materials cannot do, so a wrong look has an explanation.
+static void warnAboutIgnoredTextureSettings(const tinygltf::Model& gltfModel,
+                                            const std::string& filePath)
+{
+    bool secondUvSet = false;
+    bool edgesNotRepeated = false;
+    bool nearestFilter = false;
+    bool normalScale = false;
+    bool occlusionStrength = false;
+
+    // Notes one texture's settings. Returns whether the model has that texture.
+    const auto note = [&](int textureIndex, int uvSet)
+    {
+        if (textureIndex < 0 || static_cast<size_t>(textureIndex) >= gltfModel.textures.size())
+        {
+            return false;
+        }
+        secondUvSet = secondUvSet || uvSet != 0;
+        const int samplerIndex = gltfModel.textures[static_cast<size_t>(textureIndex)].sampler;
+        if (samplerIndex >= 0 && static_cast<size_t>(samplerIndex) < gltfModel.samplers.size())
+        {
+            const auto& sampler = gltfModel.samplers[static_cast<size_t>(samplerIndex)];
+            edgesNotRepeated = edgesNotRepeated || sampler.wrapS != TINYGLTF_TEXTURE_WRAP_REPEAT
+                || sampler.wrapT != TINYGLTF_TEXTURE_WRAP_REPEAT;
+            // Only magnification: many exporters write a nearest minFilter,
+            // and the engine's smoother one is hardly seen to differ.
+            nearestFilter = nearestFilter
+                || sampler.magFilter == TINYGLTF_TEXTURE_FILTER_NEAREST;
+        }
+        return true;
+    };
+    const auto isNotOne = [](double value) { return std::abs(value - 1.0) > 1.0e-6; };
+
+    for (const auto& material : gltfModel.materials)
+    {
+        const auto& pbr = material.pbrMetallicRoughness;
+        note(pbr.baseColorTexture.index, pbr.baseColorTexture.texCoord);
+        note(pbr.metallicRoughnessTexture.index, pbr.metallicRoughnessTexture.texCoord);
+        note(material.emissiveTexture.index, material.emissiveTexture.texCoord);
+        if (note(material.normalTexture.index, material.normalTexture.texCoord))
+        {
+            normalScale = normalScale || isNotOne(material.normalTexture.scale);
+        }
+        if (note(material.occlusionTexture.index, material.occlusionTexture.texCoord))
+        {
+            occlusionStrength = occlusionStrength || isNotOne(material.occlusionTexture.strength);
+        }
+    }
+
+    std::string ignored;
+    const auto add = [&ignored](bool used, const std::string& what)
+    {
+        if (used)
+        {
+            ignored += (ignored.empty() ? "" : ", ") + what;
+        }
+    };
+    add(secondUvSet, "a second UV set");
+    add(edgesNotRepeated, "clamped or mirrored texture edges");
+    add(nearestFilter, "nearest texture filtering");
+    add(normalScale, "a normal map scale");
+    add(occlusionStrength, "an occlusion strength");
+    if (!ignored.empty())
+    {
+        Logger::warning("glTF: " + filePath + " may look different, because the engine ignores "
+            + ignored);
+    }
 }
 
 /// @brief Loads all materials from a glTF model as native PBR materials.
@@ -2039,6 +2110,7 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
 
     // Load in dependency order: textures → materials → meshes → skins → animations → nodes
     loadTextures(gltfModel, gltfDir, resourceManager, *model, srgbImages, limits);
+    warnAboutIgnoredTextureSettings(gltfModel, filePath);
     loadMaterials(gltfModel, *model);
     bool overBudget = false;
     auto meshRanges = loadMeshes(gltfModel, *model, limits, overBudget);

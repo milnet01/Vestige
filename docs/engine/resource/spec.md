@@ -132,7 +132,7 @@ AABB                       Model::getBounds() const;
 
 **Non-obvious contract details:**
 
-- **Cache key ≠ canonical path** — known §32 violation. `loadTexture` keys on the *original* `filePath` argument plus `:srgb` / `:linear`. Two callers that pass `models/foo.glb` and `models/./foo.glb` produce two cache entries (sandbox canonicalisation only feeds `Texture::loadFromFile`). CODING_STANDARDS §32 mandates `path::lexically_normal()` for asset-registry keys; current behaviour does not yet comply. Tracked as Open Q4 — fix is a one-line `lexically_normal()` call before the cache lookup, deferred until a callsite actually trips on the duplication.
+- **The cache key is the root-relative path.** `loadTexture`, `loadMesh` and `loadModel` key on `AssetPath::toKey(m_assetRoot, filePath)` (textures add `:srgb` / `:linear`), so `models/foo.glb` and `models/./foo.glb` share one entry. With no asset root set, or for an absolute path outside it, the key is the path as given.
 - **`loadTexture` never returns `nullptr`.** Sandbox rejection or load failure both fall back to `getDefaultTexture()` (solid white). `loadMesh` and `loadModel` *do* return `nullptr` on failure — caller must check.
 - **`getDefaultTexture()` is lazy.** First call creates the white 1x1; subsequent calls return the cached shared_ptr. The texture is created with a live GL context — calling it from a no-context test environment (e.g. `tests/test_resource_manager_sandbox.cpp`) returns a `Texture` whose GPU handle is 0; that's fine for the tests' purposes.
 - **`loadModel` recursively re-enters `ResourceManager`.** `GltfLoader::load(path, *this)` calls back into `loadTexture` for the image files the model names — sharing the same cache so two models that reference the same texture upload it once. The model's materials are its own: they are made straight into the `Model`, not through `createMaterial`.
@@ -147,9 +147,9 @@ AABB                       Model::getBounds() const;
 **Cold load — texture (steady-state during scene load):**
 
 1. Caller (e.g. `Engine::initialize` material creation, scene loader, editor file dialog) → `ResourceManager::loadTexture("assets/textures/red_brick_diff_2k.jpg", false)`.
-2. Compose cache key `"<path>:srgb"` (or `:linear`).
+2. Compose cache key `"<root-relative path>:srgb"` (or `:linear`).
 3. `m_textures.find(cacheKey)` — hit returns immediately (the steady-state path during walkthrough; a 100-wall room is one decode + 99 hits).
-4. Miss → `validatePath(filePath)` → `PathSandbox::validateInsideRoots(...)` returns canonical path or empty.
+4. Miss → `validatePath(openPathFor(key))` → `PathSandbox::validateInsideRoots(...)` returns canonical path or empty.
 5. Empty (sandbox reject) → `Logger::warning(...)` + `return getDefaultTexture()`.
 6. `Texture::loadFromFile(safePath, linear)` → stb_image decode (CPU) → `glGenTextures` + `glTexImage2D` (CPU-driver-GPU sync upload, no PBO today).
 7. Store in `m_textures[cacheKey]`; return `shared_ptr`.
@@ -160,13 +160,13 @@ AABB                       Model::getBounds() const;
 2. Cache check + sandbox validate (as above).
 3. `GltfLoader::load(safePath, *this)` parses the glTF, then for every image file it names calls back into `loadTexture` (recursive cache use; an image inside the `.glb` is decoded into the `Model` itself). Each glTF material becomes a `Material` in `Model::m_materials`.
 4. Skeleton + animation clips populated into `Model::m_skeleton` / `m_animationClips`.
-5. `Model` stored in `m_models[filePath]`; returned as `shared_ptr<Model>`.
+5. `Model` stored in `m_models[key]`; returned as `shared_ptr<Model>`.
 6. Caller typically calls `model->instantiate(scene, parent, name)` to materialise entities.
 
 **Reverse lookup — serialize a scene:**
 
 1. `SceneSerializer` walks every `Entity`, finds its `MeshComponent::mesh` (a `shared_ptr<Mesh>`).
-2. → `ResourceManager::findMeshKey(mesh)` walks `m_meshes`, returns the cache key (e.g. `"__builtin_cube"` or `"assets/models/door.obj"`).
+2. → `ResourceManager::findMeshKey(mesh)` walks `m_meshes`, returns the cache key (e.g. `"__builtin_cube"` or `"models/door.obj"`).
 3. Serializer writes the key string. On deserialize: `getMeshByKey(key)` reconstructs (built-in mesh procedurally, file-loaded mesh via `loadMesh`).
 
 **Shutdown:** `Engine::shutdown` calls `m_resourceManager.reset()` (destruction). The `~ResourceManager` runs every map's destructor, dropping shared_ptrs; `~Texture`, `~Mesh`, etc. release GL handles only if the GL context is still live (CODING_STANDARDS §24 — that's why `SystemRegistry::shutdownAll` runs *before* `Window` is destroyed).
@@ -317,10 +317,8 @@ Internal cross-references:
 | 1 | Async texture loading is not yet implemented (no `AsyncTextureLoader` class today, despite earlier plan references). Add `loadTextureAsync` + multi-PBO ping-pong upload pipeline (worker thread for stb_image decode + pinned-buffer staging; main thread does the `glTexSubImage2D` from the PBO). Keep sync `loadTexture` as the first-frame / required-for-this-frame path. | milnet01 | Phase 11 entry |
 | 2 | Hot-reload is not implemented. A `notify` / `inotify` / `ReadDirectoryChangesW` file watcher feeding back into `loadTexture` (cache-key invalidate + reload) would close the editor "tweak texture, see in viewport" loop. Touches GL state — must run main-thread on the watcher's poll tick, not the watcher thread itself. | milnet01 | Phase 11 entry |
 | 3 | Per-scene eviction is not implemented — `clearAll` is the only teardown hook. A scene transition from Tabernacle → Solomon's Temple keeps every Tabernacle asset in cache. Acceptable today (memory headroom on the dev hardware) but won't scale to streaming worlds. Add a `releaseUnreferenced()` sweep that drops cache entries with `use_count() == 1` after scene unload. | milnet01 | Phase 11 entry |
-| 4 | Cache-key inconsistency: textures key on `<original-path>:<format>`; meshes / models key on `<original-path>` (no canonicalisation). Two callers passing `models/foo.glb` and `models/./foo.glb` produce two cache entries. Fix: key on `path::lexically_normal()` per CODING_STANDARDS §32. Coordinate with `SceneSerializer` (the reverse-lookup callers) so on-disk scene files don't break. | milnet01 | Phase 11 entry |
 | 5 | `Result<T, E>` / `std::expected` migration — `loadTexture` returning the default fallback on every failure mode is silent-failure-shaped. Switch to `Result<shared_ptr<Texture>, LoadError>` for explicit caller-side diagnosis; existing callers that want the fallback call a new `loadTextureOrDefault` helper. Coordinated with the engine-wide migration in `engine/core/spec.md` Q4. | milnet01 | post-MIT release (Phase 12) |
 | 6 | Performance budgets in §8 are placeholders. Need a one-shot capture (cold-start the demo + Tabernacle) with `tracy` / `chrome://tracing` to fill in measured numbers. | milnet01 | Phase 11 audit |
-| 7 | `loadModel` cache key uses the *original* path string; does not deduplicate two scene refs to the same `.glb` opened via different relative paths. Same fix as Q4 (`lexically_normal()`). | milnet01 | Phase 11 entry |
 
 ## 16. Spec change log
 
