@@ -629,7 +629,7 @@ Renderer-side accessibility surfaces (each is wired through one of `engine/core/
 
 | Dependency | Type | Why |
 |------------|------|-----|
-| `engine/core/event_bus.h` | engine subsystem | The renderer subscribes to `SceneUnloadedEvent`, to start the dropped-lights warning afresh. The bus must outlive it. |
+| `engine/core/event_bus.h` | engine subsystem | The renderer subscribes to `SceneUnloadedEvent`, to start the dropped-lights warning afresh and drop the baked probe light. The bus must outlive it. |
 | `engine/scene/scene.h` (`SceneRenderData`, `RenderItem`, `ClothRenderItem`) | engine subsystem | The renderer's input format. Renderer only reads; scene fills. |
 | `engine/scene/water_surface.h`, `engine/scene/particle_emitter.h` | engine subsystem | Component types consumed by the satellite renderers. |
 | `engine/animation/morph_target.h` | engine subsystem | `Vertex` + morph SSBO upload path. |

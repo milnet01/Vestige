@@ -40,8 +40,12 @@ public:
     SHProbeGrid(const SHProbeGrid&) = delete;
     SHProbeGrid& operator=(const SHProbeGrid&) = delete;
 
-    /// @brief Initializes the grid with the given configuration.
+    /// @brief Sizes the grid for a new bake. Every probe starts dark, and
+    ///        nothing reads the grid until upload().
     bool initialize(const SHGridConfig& config);
+
+    /// @brief Throws the baked light away; the grid is as if never initialized.
+    void reset();
 
     /// @brief Sets the SH coefficients for a specific probe.
     /// @param x, y, z Grid indices.
@@ -129,6 +133,7 @@ public:
 
 private:
     int probeIndex(int x, int y, int z) const;
+    void deleteTextures();
 
     SHGridConfig m_config;
 

@@ -60,17 +60,33 @@ SHProbeGrid::SHProbeGrid() = default;
 
 SHProbeGrid::~SHProbeGrid()
 {
-    for (int i = 0; i < SH_TEXTURE_COUNT; i++)
+    deleteTextures();
+}
+
+void SHProbeGrid::deleteTextures()
+{
+    for (GLuint& texture : m_textures)
     {
-        if (m_textures[i] != 0)
+        if (texture != 0)
         {
-            glDeleteTextures(1, &m_textures[i]);
+            glDeleteTextures(1, &texture);
+            texture = 0;
         }
     }
+    m_ready = false;
+}
+
+void SHProbeGrid::reset()
+{
+    deleteTextures();
+    m_probeData.clear();
+    m_config = SHGridConfig{};
 }
 
 bool SHProbeGrid::initialize(const SHGridConfig& config)
 {
+    // An old bake left ready would light the new bake's first capture.
+    reset();
     m_config = config;
 
     int totalProbes = config.resolution.x * config.resolution.y * config.resolution.z;
@@ -227,15 +243,7 @@ glm::vec3 SHProbeGrid::evaluateIrradianceCpu(const glm::vec3 coeffs[9],
 
 void SHProbeGrid::upload()
 {
-    // Delete old textures
-    for (int i = 0; i < SH_TEXTURE_COUNT; i++)
-    {
-        if (m_textures[i] != 0)
-        {
-            glDeleteTextures(1, &m_textures[i]);
-            m_textures[i] = 0;
-        }
-    }
+    deleteTextures();
 
     int rx = m_config.resolution.x;
     int ry = m_config.resolution.y;

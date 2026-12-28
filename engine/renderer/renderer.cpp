@@ -156,6 +156,9 @@ Renderer::Renderer(EventBus& eventBus)
             {
                 m_reportedDroppedPointLights = 0;
                 m_reportedDroppedSpotLights = 0;
+                // Baked light belongs to the scene it was baked in.
+                if (m_shProbeGrid) m_shProbeGrid->reset();
+                if (m_lightProbeManager) m_lightProbeManager->clear();
             }
         });
 

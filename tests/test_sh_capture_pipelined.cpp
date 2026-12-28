@@ -11,8 +11,10 @@
 /// probe projected into the wrong cell would show as a mismatch, because the
 /// scene's emissive panels make neighbouring probes see different light.
 #include "core/event_bus.h"
+#include "core/system_events.h"
 #include "gl_test_fixture.h"
 #include "renderer/camera.h"
+#include "renderer/light_probe_manager.h"
 #include "renderer/material.h"
 #include "renderer/mesh.h"
 #include "renderer/renderer.h"
@@ -107,9 +109,7 @@ protected:
         config.worldMax = glm::vec3(2.0f, 2.5f, 2.0f);
         config.resolution = kRes;
         EXPECT_TRUE(grid->initialize(config));
-        // initialize() keeps a same-sized grid's old values, so mark every
-        // probe: a bake that skipped one would otherwise pass on the last
-        // bake's numbers.
+        // Mark every probe, so that one the bake skipped shows.
         const glm::vec3 marker[9] = {glm::vec3(kMarker), glm::vec3(kMarker), glm::vec3(kMarker),
                                      glm::vec3(kMarker), glm::vec3(kMarker), glm::vec3(kMarker),
                                      glm::vec3(kMarker), glm::vec3(kMarker), glm::vec3(kMarker)};
@@ -186,4 +186,39 @@ TEST_F(SHCapturePipelinedTest, ReadbacksInFlightBakeTheSameGridAsOneAtATime)
             return;
         }
     }
+}
+
+TEST_F(SHCapturePipelinedTest, LeavingASceneDropsItsBakedLight_1652)
+{
+    bake(4);
+    SHProbeGrid* grid = m_renderer->getSHProbeGrid();
+    LightProbeManager* probes = m_renderer->getLightProbeManager();
+    probes->addProbe(glm::vec3(0.0f), AABB{glm::vec3(-1.0f), glm::vec3(1.0f)});
+    ASSERT_TRUE(grid->isReady());
+    ASSERT_EQ(probes->getProbeCount(), 1);
+
+    // Stopping a play test puts the same scene back, light and all.
+    m_bus.publish(SceneUnloadedEvent(nullptr, /*isRestoring=*/true));
+    EXPECT_TRUE(grid->isReady());
+    EXPECT_EQ(probes->getProbeCount(), 1);
+
+    m_bus.publish(SceneUnloadedEvent(nullptr));
+    EXPECT_FALSE(grid->isReady());
+    EXPECT_FALSE(grid->isInitialized());
+    EXPECT_EQ(probes->getProbeCount(), 0);
+}
+
+TEST_F(SHCapturePipelinedTest, ASecondBakeStartsFromDarkness_1652)
+{
+    bake(4);
+    SHProbeGrid* grid = m_renderer->getSHProbeGrid();
+    ASSERT_TRUE(grid->isReady());
+
+    SHGridConfig config;
+    config.resolution = kRes;
+    ASSERT_TRUE(grid->initialize(config));
+    EXPECT_FALSE(grid->isReady()) << "the first capture would be lit by the last bake";
+    glm::vec3 coeffs[9];
+    grid->getProbeIrradiance(1, 1, 1, coeffs);
+    EXPECT_EQ(coeffs[0], glm::vec3(0.0f));
 }
