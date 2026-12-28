@@ -66,10 +66,10 @@ void FormulaNodeEditorPanel::draw()
         return;
     }
 
-    // Recompute every frame — cheap (<=4096 evaluator calls) and means the
-    // preview follows graph edits live. If this shows up on a profile we'll
-    // mark the graph dirty + recompute on demand instead.
-    recomputePreview();
+    if (m_previewStale)
+    {
+        recomputePreview();
+    }
 
     const std::string title =
         m_loadedTemplateName.empty()
@@ -175,24 +175,6 @@ void FormulaNodeEditorPanel::drawPreviewControls()
 
     // Sweep variable picker — lists every variable the current expression
     // references so non-first variables can be plotted too.
-    std::vector<std::string> variables;
-    if (const NodeId outId = findOutputNodeId(m_graph); outId != 0)
-    {
-        if (auto expr = m_graph.toExpressionTree(outId))
-        {
-            std::vector<std::string> all;
-            expr->collectVariables(all);
-            for (const auto& v : all)
-            {
-                if (std::find(variables.begin(), variables.end(), v)
-                    == variables.end())
-                {
-                    variables.push_back(v);
-                }
-            }
-        }
-    }
-
     const std::string sweepLabel =
         m_preview.sweepVariable.empty() ? std::string("<auto>")
                                         : m_preview.sweepVariable;
@@ -200,27 +182,28 @@ void FormulaNodeEditorPanel::drawPreviewControls()
     {
         if (ImGui::Selectable("<auto>", m_sweepVariable.empty()))
         {
-            m_sweepVariable.clear();
+            setSweepVariable({});
         }
-        for (const auto& v : variables)
+        for (const auto& v : m_preview.variables)
         {
             const bool selected = (m_sweepVariable == v);
             if (ImGui::Selectable(v.c_str(), selected))
             {
-                m_sweepVariable = v;
+                setSweepVariable(v);
             }
         }
         ImGui::EndCombo();
     }
 
-    ImGui::SliderFloat("Min", &m_sweepMin, -100.0f, 100.0f);
+    m_previewStale |= ImGui::SliderFloat("Min", &m_sweepMin, -100.0f, 100.0f);
     ImGui::SameLine();
-    ImGui::SliderFloat("Max", &m_sweepMax, -100.0f, 100.0f);
+    m_previewStale |= ImGui::SliderFloat("Max", &m_sweepMax, -100.0f, 100.0f);
     if (m_sweepMax <= m_sweepMin)
     {
         m_sweepMax = m_sweepMin + 1e-3f;
+        m_previewStale = true;
     }
-    ImGui::SliderInt("Samples", &m_sampleCount, 2, 512);
+    m_previewStale |= ImGui::SliderInt("Samples", &m_sampleCount, 2, 512);
 }
 
 void FormulaNodeEditorPanel::drawCanvas()

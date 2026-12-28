@@ -15,10 +15,14 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -39,9 +43,15 @@ struct WorkbenchTestAccess
     void exportTo(const std::string& path) { workbench.exportFormula(path); }
     void importCsv(const std::string& path) { workbench.importCsv(path); }
     void applyPreset(const FormulaPreset& preset) { workbench.applyPresetToLibrary(preset); }
+    void openFileDialog() { workbench.openFileDialog(); }
+    void pollFileDialog() { workbench.pollFileDialog(); }
+    bool dialogIsOpen() const { return workbench.m_fileDialogJob.isRunning(); }
+    void drawMenuBar() { workbench.renderMenuBar(); }
+    bool quitRequested() const { return workbench.quitRequested(); }
+    std::uint64_t dataRevision() const { return workbench.m_dataPoints.revision(); }
     void drawDataTable() { workbench.renderDataEditor(); }
 
-    std::vector<DataPoint>& data() { return workbench.m_dataPoints; }
+    std::vector<DataPoint>& data() { return workbench.m_dataPoints.edit(); }
     std::map<std::string, float>& coefficients() { return workbench.m_coefficients; }
     float& trainRatio() { return workbench.m_trainRatio; }
     const std::string& status() const { return workbench.m_statusMessage; }
@@ -370,4 +380,103 @@ TEST_F(WorkbenchActions, ACellOfTheDataTableCanBeEdited_1215)
 
     EXPECT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
     EXPECT_FLOAT_EQ(m_bench.data()[0].observed, 0.0f);
+}
+
+TEST_F(WorkbenchActions, OnlyAChangeOfTheDataRaisesItsRevision_1299)
+{
+    m_bench.select("beer_lambert");
+    m_bench.generateData();
+    const std::uint64_t generated = m_bench.dataRevision();
+    m_bench.fit();
+    m_bench.validate();
+    {
+        Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
+        panel.frames(3);
+    }
+    EXPECT_EQ(m_bench.dataRevision(), generated) << "the plot would be rebuilt for nothing";
+
+    writeCsv("more.csv", "I0,depth,seen");
+    m_bench.importCsv("more.csv");
+    EXPECT_NE(m_bench.dataRevision(), generated) << "the plot would not show the new rows";
+}
+
+TEST_F(WorkbenchActions, QuitInTheFileMenuAsksToClose_1299)
+{
+    Vestige::Test::PanelDriver panel([this]
+    {
+        ImGui::Begin("Menu", nullptr, ImGuiWindowFlags_MenuBar);
+        m_bench.drawMenuBar();
+        ImGui::End();
+    });
+    panel.frames(3);
+    ImGuiWindow* window = ImGui::FindWindowByName("Menu");
+    ASSERT_NE(window, nullptr);
+    ASSERT_TRUE(panel.click(ImHashStr("File", 0, window->GetID("##MenuBar"))));
+    ImGuiWindow* menu = nullptr;
+    for (ImGuiWindow* open : ImGui::GetCurrentContext()->Windows)
+        if (open->Active && (open->Flags & ImGuiWindowFlags_ChildMenu || open->Flags & ImGuiWindowFlags_Popup))
+            menu = open;
+    ASSERT_NE(menu, nullptr) << "the File menu did not open";
+    EXPECT_FALSE(m_bench.quitRequested());
+    ASSERT_TRUE(panel.click(menu->GetID("Quit")));
+    EXPECT_TRUE(m_bench.quitRequested());
+}
+
+namespace
+{
+
+/// Puts stand-ins for kdialog and zenity first on PATH while it lives.
+class FakeDialogs
+{
+public:
+    FakeDialogs(const std::string& kdialog, const std::string& zenity)
+        : m_oldPath(std::getenv("PATH") ? std::getenv("PATH") : "")
+    {
+        std::filesystem::create_directory("fakebin");
+        writeProgram("fakebin/kdialog", kdialog);
+        writeProgram("fakebin/zenity", zenity);
+        const std::string path = std::filesystem::absolute("fakebin").string() + ":" + m_oldPath;
+        ::setenv("PATH", path.c_str(), 1);
+    }
+    ~FakeDialogs() { ::setenv("PATH", m_oldPath.c_str(), 1); }
+    FakeDialogs(const FakeDialogs&) = delete;
+    FakeDialogs& operator=(const FakeDialogs&) = delete;
+
+private:
+    static void writeProgram(const std::string& path, const std::string& body)
+    {
+        std::ofstream(path) << "#!/bin/sh\n" << body << "\n";
+        std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    }
+    std::string m_oldPath;
+};
+
+/// Runs the frames that wait for the dialog; false when it stays open.
+bool waitForDialog(WorkbenchTestAccess& bench)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (bench.dialogIsOpen() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const bool closed = !bench.dialogIsOpen();
+    bench.pollFileDialog();
+    return closed;
+}
+
+} // namespace
+
+TEST_F(WorkbenchActions, TheFileDialogDoesNotHoldTheWindow_1299)
+{
+    writeCsv("picked.csv", "I0,depth,seen");
+    // The dialog stays open until the test, back from openFileDialog, closes it.
+    const FakeDialogs dialogs("n=0; while [ ! -e close ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done;"
+                              " echo picked.csv", "exit 1");
+    m_bench.select("beer_lambert");
+    m_bench.openFileDialog();
+    EXPECT_TRUE(m_bench.dialogIsOpen()) << "the call waited for the dialog to close";
+    m_bench.pollFileDialog();
+    EXPECT_TRUE(m_bench.data().empty());
+
+    std::ofstream("close") << "x";
+    ASSERT_TRUE(waitForDialog(m_bench));
+    EXPECT_EQ(m_bench.data().size(), 8u) << m_bench.status();
 }

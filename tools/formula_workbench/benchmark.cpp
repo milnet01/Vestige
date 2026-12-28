@@ -5,6 +5,7 @@
 
 #include "fit_history.h"
 #include "parse_number.h"
+#include "reference_harness.h"
 #include "workbench.h"
 #include "formula/codegen_glsl.h"
 #include "formula/formula.h"
@@ -707,6 +708,15 @@ std::string findDriverScript(const char* name)
     return {};
 }
 
+// The command line that runs a driver script.
+std::vector<std::string> pythonCommand(const std::string& script,
+                                       const std::vector<std::string>& argv)
+{
+    std::vector<std::string> command{"python3", script};
+    command.insert(command.end(), argv.begin(), argv.end());
+    return command;
+}
+
 // Fork + exec a driver script with optional stdin pipe. Returns the
 // child's exit code, or -1 on spawn failure. The parent's stdout/
 // stderr are inherited, so the driver's output lands on our TTY
@@ -1039,6 +1049,75 @@ std::optional<int> runExportGlslCli(int argc, char** argv)
     return 0;
 }
 
+std::optional<int> runReferenceCasesCli(int argc, char** argv)
+{
+    std::string casesDir;
+    std::string libraryPath;
+    bool requested = false;
+    for (int i = 1; i < argc && !requested; ++i)
+        requested = std::string(argv[i]) == "--run-reference-cases";
+    if (!requested)
+        return std::nullopt;
+
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string a = argv[i];
+        if (a != "--run-reference-cases" && a != "--library")
+        {
+            std::fprintf(stderr, "error: unknown argument '%s'\n", a.c_str());
+            return 2;
+        }
+        if (i + 1 >= argc)
+            return missingValue(a);
+        (a == "--library" ? libraryPath : casesDir) = argv[++i];
+    }
+
+    FormulaLibrary library;
+    if (libraryPath.empty())
+    {
+        library.registerBuiltinTemplates();
+    }
+    else if (library.loadFromFile(libraryPath, /*strict=*/true) == 0)
+    {
+        std::fprintf(stderr, "error: no formulas loaded from %s\n", libraryPath.c_str());
+        return 1;
+    }
+
+    namespace fs = std::filesystem;
+    std::vector<std::string> cases;
+    std::error_code ec;
+    for (fs::directory_iterator it(casesDir, ec), end; !ec && it != end; it.increment(ec))
+    {
+        if (it->path().extension() == ".json")
+            cases.push_back(it->path().string());
+    }
+    if (ec || cases.empty())
+    {
+        std::fprintf(stderr, "error: no .json reference cases read from %s\n", casesDir.c_str());
+        return 1;
+    }
+    std::sort(cases.begin(), cases.end());
+
+    size_t failed = 0;
+    for (const std::string& path : cases)
+    {
+        std::string error;
+        std::vector<std::string> failures;
+        if (const auto referenceCase = loadReferenceCase(path, error))
+            failures = executeReferenceCase(*referenceCase, library).failures;
+        else
+            failures.push_back(error);
+
+        const std::string name = fs::path(path).filename().string();
+        std::printf("%s %s\n", failures.empty() ? "pass" : "FAIL", name.c_str());
+        for (const std::string& failure : failures)
+            std::printf("     %s\n", failure.c_str());
+        failed += failures.empty() ? 0 : 1;
+    }
+    std::printf("%zu of %zu reference cases passed\n", cases.size() - failed, cases.size());
+    return failed == 0 ? 0 : 1;
+}
+
 std::optional<int> runSymbolicRegressionCli(int argc, char** argv)
 {
     std::string csv;
@@ -1242,6 +1321,12 @@ DriverProcess spawnDriverProcess(
     const std::vector<std::string>& argv,
     bool wantStdin)
 {
+    return spawnCommandProcess(pythonCommand(script, argv), wantStdin);
+}
+
+DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
+                                  bool wantStdin)
+{
     // Two pipes: one to feed stdin to the child, one to capture its
     // stdout. Stderr is deliberately left inheriting the parent — we
     // want python import errors visible in the launching terminal
@@ -1284,11 +1369,9 @@ DriverProcess spawnDriverProcess(
         close(out_pipe[1]);
 
         std::vector<char*> c_argv;
-        c_argv.push_back(const_cast<char*>("python3"));
-        c_argv.push_back(const_cast<char*>(script.c_str()));
-        for (const auto& a : argv) c_argv.push_back(const_cast<char*>(a.c_str()));
+        for (const auto& a : command) c_argv.push_back(const_cast<char*>(a.c_str()));
         c_argv.push_back(nullptr);
-        execvp("python3", c_argv.data());
+        execvp(c_argv[0], c_argv.data());
         _exit(127);
     }
 

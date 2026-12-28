@@ -101,6 +101,8 @@ void Workbench::render()
     renderMenuBar();
     ImGui::End();
 
+    pollFileDialog();
+
     // Individual panels
     renderTemplateBrowser();
     renderDataEditor();
@@ -149,9 +151,7 @@ void Workbench::renderMenuBar()
                 batchFitCategory();
             ImGui::Separator();
             if (ImGui::MenuItem("Quit"))
-            {
-                // Signal window close — handled by main loop checking glfwWindowShouldClose
-            }
+                m_quitRequested = true;
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit"))
@@ -380,7 +380,7 @@ void Workbench::renderDataEditor()
         }
     }
 
-    ImGui::Text("Data points: %zu", m_dataPoints.size());
+    ImGui::Text("Data points: %zu", m_dataPoints.points().size());
 
     // Determine columns from formula inputs
     const auto& inputs = m_selectedFormula->inputs;
@@ -398,12 +398,12 @@ void Workbench::renderDataEditor()
         for (const auto& inp : inputs)
             dp.variables[inp.name] = inp.defaultValue;
         dp.observed = 0.0f;
-        m_dataPoints.push_back(dp);
+        m_dataPoints.edit().push_back(dp);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Clear All") && !m_dataPoints.empty())
+    if (ImGui::Button("Clear All") && !m_dataPoints.points().empty())
     {
-        m_dataPoints.clear();
+        m_dataPoints.edit().clear();
         m_hasFitResult = false;
         m_hasValidation = false;
     }
@@ -426,12 +426,13 @@ void Workbench::renderDataEditor()
         // Data rows, only those in view: a data set can have 100,000.
         int toRemove = -1;
         ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(m_dataPoints.size()));
+        clipper.Begin(static_cast<int>(m_dataPoints.points().size()));
         while (clipper.Step())
         {
             for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
             {
                 const size_t i = static_cast<size_t>(row);
+                const DataPoint& point = m_dataPoints.points()[i];
                 ImGui::TableNextRow();
                 ImGui::PushID(row);
 
@@ -448,21 +449,22 @@ void Workbench::renderDataEditor()
                     ImGui::TableNextColumn();
                     // "nan" shows a value the imported file did not give; reading
                     // it with [] would store a 0 that is then fitted as data.
-                    const auto cell = m_dataPoints[i].variables.find(name);
-                    float val = cell != m_dataPoints[i].variables.end()
+                    const auto cell = point.variables.find(name);
+                    float val = cell != point.variables.end()
                         ? cell->second : std::numeric_limits<float>::quiet_NaN();
                     ImGui::SetNextItemWidth(-1);
                     ImGui::PushID(name.c_str());
                     if (ImGui::InputFloat("##value", &val, 0.0f, 0.0f, "%.4f"))
-                        m_dataPoints[i].variables[name] = val;
+                        m_dataPoints.edit()[i].variables[name] = val;
                     ImGui::PopID();
                 }
 
                 // Observed column
                 ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(-1);
-                ImGui::InputFloat("##observed", &m_dataPoints[i].observed,
-                                  0.0f, 0.0f, "%.4f");
+                float observed = point.observed;
+                if (ImGui::InputFloat("##observed", &observed, 0.0f, 0.0f, "%.4f"))
+                    m_dataPoints.edit()[i].observed = observed;
 
                 ImGui::PopID();
             }
@@ -471,7 +473,10 @@ void Workbench::renderDataEditor()
         ImGui::EndTable();
 
         if (toRemove >= 0)
-            m_dataPoints.erase(m_dataPoints.begin() + toRemove);
+        {
+            std::vector<DataPoint>& points = m_dataPoints.edit();
+            points.erase(points.begin() + toRemove);
+        }
     }
 
     ImGui::End();
@@ -646,7 +651,7 @@ void Workbench::renderFittingControls()
     ImGui::Separator();
 
     // Fit button
-    bool canFit = !m_dataPoints.empty() && !m_coefficients.empty();
+    bool canFit = !m_dataPoints.points().empty() && !m_coefficients.empty();
     if (!canFit)
         ImGui::BeginDisabled();
 
@@ -760,7 +765,7 @@ void Workbench::renderVisualizer()
 {
     ImGui::Begin("Curve Visualizer");
 
-    if (!m_selectedFormula || m_dataPoints.empty())
+    if (!m_selectedFormula || m_dataPoints.points().empty())
     {
         ImGui::TextWrapped(
             "Select a formula and add data points to see the visualization.");
@@ -807,7 +812,7 @@ void Workbench::renderVisualizer()
     }
 
     // Build data arrays for plotting
-    if (m_plotCacheGuard.needsRebuild(m_dataPoints, m_plotVariable, m_selectedFormulaName))
+    if (m_plotCacheGuard.needsRebuild(m_dataPoints.revision(), m_plotVariable, m_selectedFormulaName))
         rebuildVisualizationCache();
 
     // Main plot
@@ -888,7 +893,7 @@ void Workbench::renderValidation()
     ImGui::SliderFloat("Train/Test Split", &m_trainRatio, 0.5f, 0.95f, "%.0f%% train",
                        ImGuiSliderFlags_AlwaysClamp);
 
-    bool canValidate = m_dataPoints.size() >= 4 && !m_coefficients.empty();
+    bool canValidate = m_dataPoints.points().size() >= 4 && !m_coefficients.empty();
     if (!canValidate)
         ImGui::BeginDisabled();
 
@@ -1227,7 +1232,7 @@ void Workbench::selectFormula(const std::string& name)
 
         m_hasFitResult = false;
         m_hasValidation = false;
-        m_dataPoints.clear();
+        m_dataPoints.edit().clear();
         m_curveX.clear();
         m_curveY.clear();
         m_approxCurveY.clear();
@@ -1295,14 +1300,14 @@ void Workbench::applyPresetToLibrary(const FormulaPreset& preset)
 
 void Workbench::reseedFromHistoryForCurrentData()
 {
-    if (!m_selectedFormula || m_dataPoints.empty())
+    if (!m_selectedFormula || m_dataPoints.points().empty())
         return;   // selectFormula's provisional seed stands until data arrives
 
     FitHistory history(".fit_history.json");
     if (!history.load())
         return;
 
-    const auto currentMeta = FitHistory::computeMeta(m_dataPoints);
+    const auto currentMeta = FitHistory::computeMeta(m_dataPoints.points());
     const auto seed = history.bestSeedFor(m_selectedFormulaName, currentMeta);
 
     if (seed.coefficients.empty())
@@ -1348,7 +1353,7 @@ std::string Workbench::listMissingInputs() const
     for (const std::string& name : names)
     {
         const bool everyPointHasIt = m_coefficients.count(name) > 0
-            || std::all_of(m_dataPoints.begin(), m_dataPoints.end(),
+            || std::all_of(m_dataPoints.points().begin(), m_dataPoints.points().end(),
                            [&name](const DataPoint& dp) { return dp.variables.count(name) > 0; });
         if (!everyPointHasIt)
             missing += (missing.empty() ? "'" : ", '") + name + "'";
@@ -1371,7 +1376,7 @@ void Workbench::showFitNotRun(const std::string& reason)
 
 void Workbench::runFit()
 {
-    if (!m_selectedFormula || m_dataPoints.empty() || m_coefficients.empty())
+    if (!m_selectedFormula || m_dataPoints.points().empty() || m_coefficients.empty())
         return;
 
     if (const std::string missing = listMissingInputs(); !missing.empty())
@@ -1381,7 +1386,7 @@ void Workbench::runFit()
     }
 
     m_convergenceHistory.clear();
-    m_fitResult = fitWithEmphasis(*m_selectedFormula, m_dataPoints,
+    m_fitResult = fitWithEmphasis(*m_selectedFormula, m_dataPoints.points(),
                                   m_coefficients, QualityTier::FULL,
                                   m_fitConfig, m_fitEmphasis);
 
@@ -1403,7 +1408,7 @@ void Workbench::runFit()
         FitConfig stepConfig = m_fitConfig;
         stepConfig.maxIterations = step;
         const FitResult stepResult = fitWithEmphasis(
-            *m_selectedFormula, m_dataPoints, m_coefficients,
+            *m_selectedFormula, m_dataPoints.points(), m_coefficients,
             QualityTier::FULL, stepConfig, m_fitEmphasis);
         m_convergenceHistory.push_back({step, stepResult.rSquared});
     }
@@ -1414,7 +1419,7 @@ void Workbench::runFit()
     // Clamp coefficients to bounds if enabled (Improvement #4). A clamp
     // that moves a value re-scores the fit, so everything below reads
     // the statistics of the coefficients that will be exported.
-    const bool clamped = clampFitToBounds(*m_selectedFormula, m_dataPoints,
+    const bool clamped = clampFitToBounds(*m_selectedFormula, m_dataPoints.points(),
                                           m_coeffBounds, m_fitResult);
 
     m_hasFitResult = true;
@@ -1431,14 +1436,14 @@ void Workbench::runFit()
 
     // Adjusted R², AIC, BIC
     m_fitDiagnostics = computeFitDiagnostics(
-        m_fitResult, static_cast<int>(m_dataPoints.size()));
+        m_fitResult, static_cast<int>(m_dataPoints.points().size()));
 
     rebuildVisualizationCache();
 }
 
 void Workbench::runValidation()
 {
-    if (!m_selectedFormula || m_dataPoints.size() < 4)
+    if (!m_selectedFormula || m_dataPoints.points().size() < 4)
         return;
 
     if (const std::string missing = listMissingInputs(); !missing.empty())
@@ -1451,7 +1456,7 @@ void Workbench::runValidation()
     }
 
     // Shuffle and split
-    std::vector<DataPoint> shuffled = m_dataPoints;
+    std::vector<DataPoint> shuffled = m_dataPoints.points();
     std::mt19937 rng(42);
     std::shuffle(shuffled.begin(), shuffled.end(), rng);
 
@@ -1540,8 +1545,9 @@ void Workbench::importCsv(const std::string& path)
     }
     // Import adds to the points already loaded, so several files can be
     // fitted together; the message says so, since synthetic data replaces.
-    const size_t before = m_dataPoints.size();
-    m_dataPoints.insert(m_dataPoints.end(), points->begin(), points->end());
+    std::vector<DataPoint>& loaded = m_dataPoints.edit();
+    const size_t before = loaded.size();
+    loaded.insert(loaded.end(), points->begin(), points->end());
 
     m_statusMessage = "Imported " + std::to_string(points->size()) + " data points from CSV";
     m_statusMessage += before > 0
@@ -1579,38 +1585,38 @@ void Workbench::importCsv(const std::string& path)
 
 void Workbench::openFileDialog()
 {
-    // Use kdialog on KDE, fall back to zenity
-    FILE* pipe = popen(
-        "kdialog --getopenfilename ~ 'CSV Files (*.csv)' 2>/dev/null || "
-        "zenity --file-selection --title='Select CSV File' "
-        "--file-filter='CSV files|*.csv' 2>/dev/null",
-        "r");
-    if (pipe)
+    // One dialog: kdialog where it is installed, else zenity. `exec` makes the
+    // dialog the process the job holds, so closing the Workbench closes it too.
+    static const char* const command =
+        "command -v kdialog >/dev/null 2>&1 && "
+        "exec kdialog --getopenfilename ~ 'CSV Files (*.csv)' 2>/dev/null; "
+        "exec zenity --file-selection --title='Select CSV File' "
+        "--file-filter='CSV files|*.csv' 2>/dev/null";
+    if (!m_fileDialogJob.startCommand({"sh", "-c", command}))
     {
-        // AUDIT.md §L2 / FIXPLAN: read the full pipe output rather than a
-        // single 512-byte chunk. Linux path limit (PATH_MAX) is 4096 bytes,
-        // and kdialog/zenity may return a whole line plus trailing
-        // newline. Read everything; fgets loops until EOF.
-        std::string path;
-        char buf[1024];
-        while (std::fgets(buf, sizeof(buf), pipe))
-        {
-            path.append(buf);
-        }
-        auto lastNonWs = path.find_last_not_of(" \t\r\n");
-        if (lastNonWs != std::string::npos)
-            path.erase(lastNonWs + 1);
-        else
-            path.clear();
-        if (!path.empty())
-            importCsv(path);
-        pclose(pipe);
+        m_statusMessage = "A file dialog is already open.";
+        m_statusTimer = 3.0f;
     }
-    else
+}
+
+void Workbench::pollFileDialog()
+{
+    if (m_fileDialogJob.poll() != AsyncDriverJob::State::Done)
+        return;
+
+    const CapturedDriverOutput result = m_fileDialogJob.takeResult();
+    constexpr int SHELL_COMMAND_NOT_FOUND = 127;
+    if (!result.error.empty() || result.exit_code == SHELL_COMMAND_NOT_FOUND)
     {
         m_statusMessage = "Could not open file dialog. Use the CSV path field instead.";
         m_statusTimer = 3.0f;
+        return;
     }
+    // Cancel prints nothing.
+    std::string path = result.stdout_text;
+    path.erase(path.find_last_not_of(" \t\r\n") + 1);
+    if (!path.empty())
+        importCsv(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -1645,12 +1651,13 @@ void Workbench::generateSyntheticData()
         return;
     }
 
-    m_dataPoints.clear();
+    std::vector<DataPoint>& points = m_dataPoints.edit();
+    points.clear();
     std::mt19937 rng(123);
     std::normal_distribution<float> noise(0.0f, m_syntheticNoise);
 
     int count = std::max(2, m_syntheticCount);
-    m_dataPoints.reserve(static_cast<size_t>(count));
+    points.reserve(static_cast<size_t>(count));
 
     if (m_multiVarSynthetic && scalarInputs.size() > 1)
     {
@@ -1710,7 +1717,7 @@ void Workbench::generateSyntheticData()
 
             float predicted = eval.evaluate(*expr, dp.variables, coeffMap);
             dp.observed = predicted * (1.0f + noise(rng));
-            m_dataPoints.push_back(dp);
+            points.push_back(dp);
         }
 
         m_statusMessage = "Generated " + std::to_string(totalPoints) +
@@ -1742,7 +1749,7 @@ void Workbench::generateSyntheticData()
 
             float val = eval.evaluate(*expr, dp.variables, coeffMap);
             dp.observed = val * (1.0f + noise(rng));
-            m_dataPoints.push_back(dp);
+            points.push_back(dp);
         }
 
         m_statusMessage = "Generated " + std::to_string(count) + " synthetic data points.";
@@ -1816,8 +1823,8 @@ void Workbench::sampleReferenceCurve()
         }
     }
 
-    m_dataPoints = std::move(samples);
-    m_statusMessage = "Sampled " + std::to_string(m_dataPoints.size()) + " points of '"
+    m_dataPoints.edit() = std::move(samples);
+    m_statusMessage = "Sampled " + std::to_string(m_dataPoints.points().size()) + " points of '"
                     + m_referenceFormula + "'. Fit Coefficients fits '"
                     + m_selectedFormulaName + "' to them.";
     m_statusTimer = 4.0f;
@@ -1866,7 +1873,7 @@ void Workbench::exportFormula(const std::string& path)
     // — ephemeral in-session tweaking isn't worth polluting the
     // history with. A failure is shown in the status bar but doesn't
     // block the export.
-    if (m_hasFitResult && !m_dataPoints.empty())
+    if (m_hasFitResult && !m_dataPoints.points().empty())
     {
         FitHistory history(".fit_history.json");
         if (!history.load())
@@ -1892,8 +1899,8 @@ void Workbench::exportFormula(const std::string& path)
             entry.timestamp = buf;
         }
         entry.formula_name = m_selectedFormula->name;
-        entry.data_hash    = FitHistory::hashDataset(m_dataPoints);
-        entry.data_meta    = FitHistory::computeMeta(m_dataPoints);
+        entry.data_hash    = FitHistory::hashDataset(m_dataPoints.points());
+        entry.data_meta    = FitHistory::computeMeta(m_dataPoints.points());
         entry.coefficients = m_fitResult.coefficients;
         entry.r_squared    = m_fitResult.rSquared;
         entry.rmse         = m_fitResult.rmse;
@@ -2320,13 +2327,13 @@ void Workbench::rebuildVisualizationCache()
     m_curveY.clear();
     m_approxCurveY.clear();
     m_residuals.clear();
-    m_plotCacheGuard.markBuilt(m_dataPoints, m_plotVariable, m_selectedFormulaName);
+    m_plotCacheGuard.markBuilt(m_dataPoints.revision(), m_plotVariable, m_selectedFormulaName);
 
-    if (!m_selectedFormula || m_dataPoints.empty() || m_plotVariable.empty())
+    if (!m_selectedFormula || m_dataPoints.points().empty() || m_plotVariable.empty())
         return;
 
     // Extract data point X/Y for scatter
-    for (const auto& dp : m_dataPoints)
+    for (const auto& dp : m_dataPoints.points())
     {
         auto it = dp.variables.find(m_plotVariable);
         if (it != dp.variables.end())
@@ -2405,7 +2412,7 @@ void Workbench::rebuildVisualizationCache()
     // ALL data points, so m_residuals could drift out of sync with m_dataX
     // whenever any point lacked m_plotVariable — displaying residuals
     // against the wrong X values. (AUDIT.md §H10 / FIXPLAN E2.)
-    for (const auto& dp : m_dataPoints)
+    for (const auto& dp : m_dataPoints.points())
     {
         auto it = dp.variables.find(m_plotVariable);
         if (it == dp.variables.end())
@@ -2441,7 +2448,7 @@ void Workbench::runLlmSuggestions()
     // to synthetic data here — the whole point of the panel is to
     // reason about the user's real data, and a suggestion based on
     // synthetic points would be misleading.
-    if (m_dataPoints.empty())
+    if (m_dataPoints.points().empty())
     {
         m_suggestionsError = "No data points to rank against. "
                              "Load a CSV or generate synthetic data first.";
@@ -2472,7 +2479,7 @@ void Workbench::runLlmSuggestions()
         // (rare) case where different points have different variable
         // sets. Stable alphabetical order so the CSV is deterministic.
         std::set<std::string> names;
-        for (const auto& dp : m_dataPoints)
+        for (const auto& dp : m_dataPoints.points())
             for (const auto& [k, _] : dp.variables) names.insert(k);
         std::vector<std::string> ordered(names.begin(), names.end());
 
@@ -2485,7 +2492,7 @@ void Workbench::runLlmSuggestions()
         }
         out << (ordered.empty() ? "" : ",") << "observed\n";
 
-        for (const auto& dp : m_dataPoints)
+        for (const auto& dp : m_dataPoints.points())
         {
             first = true;
             for (const auto& n : ordered)
@@ -2559,7 +2566,7 @@ void Workbench::renderSuggestionsPanel()
     ImGui::Separator();
 
     const bool isRunning = m_suggestionsJob.isRunning();
-    const bool canRun    = !isRunning && !m_dataPoints.empty();
+    const bool canRun    = !isRunning && !m_dataPoints.points().empty();
 
     if (!canRun)
         ImGui::BeginDisabled();
@@ -2575,7 +2582,7 @@ void Workbench::renderSuggestionsPanel()
         ImGui::SameLine();
         ImGui::Text("running %.1fs…", m_suggestionsJob.elapsedSeconds());
     }
-    else if (m_dataPoints.empty())
+    else if (m_dataPoints.points().empty())
     {
         ImGui::SameLine();
         ImGui::TextDisabled("(load data first)");
@@ -2704,7 +2711,7 @@ void Workbench::runPySR()
     m_pysrError.clear();
     m_pysrEquations.clear();
 
-    if (m_dataPoints.empty())
+    if (m_dataPoints.points().empty())
     {
         m_pysrError = "No data points to discover against. "
                       "Load a CSV or generate synthetic data first.";
@@ -2729,7 +2736,7 @@ void Workbench::runPySR()
     std::ostringstream out;
     {
         std::set<std::string> names;
-        for (const auto& dp : m_dataPoints)
+        for (const auto& dp : m_dataPoints.points())
             for (const auto& [k, _] : dp.variables) names.insert(k);
         std::vector<std::string> ordered(names.begin(), names.end());
 
@@ -2742,7 +2749,7 @@ void Workbench::runPySR()
         }
         out << (ordered.empty() ? "" : ",") << "observed\n";
 
-        for (const auto& dp : m_dataPoints)
+        for (const auto& dp : m_dataPoints.points())
         {
             first = true;
             for (const auto& n : ordered)
@@ -2915,7 +2922,7 @@ void Workbench::renderPySRPanel()
 
     ImGui::Separator();
 
-    const bool canRun = !isRunning && !m_dataPoints.empty();
+    const bool canRun = !isRunning && !m_dataPoints.points().empty();
     if (!canRun)
         ImGui::BeginDisabled();
     if (ImGui::Button("Discover via PySR", ImVec2(200, 32)))
@@ -2940,7 +2947,7 @@ void Workbench::renderPySRPanel()
         ImGui::SameLine();
         ImGui::Text("running %.1fs…", m_pysrJob.elapsedSeconds());
     }
-    else if (m_dataPoints.empty())
+    else if (m_dataPoints.points().empty())
     {
         ImGui::SameLine();
         ImGui::TextDisabled("(load data first)");

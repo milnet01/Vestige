@@ -27,9 +27,7 @@ AsyncDriverJob::~AsyncDriverJob()
         // block here for however long the driver takes (PySR can be
         // minutes). Accept the data loss; the caller threw away the
         // job, so the result wasn't being consumed anyway.
-        const int pid = m_childPid.load(std::memory_order_acquire);
-        if (pid > 0)
-            ::kill(static_cast<pid_t>(pid), SIGKILL);
+        signalChild(SIGKILL);
     }
     joinWorker();
 }
@@ -41,17 +39,28 @@ bool AsyncDriverJob::start(const std::string& script,
     // Reject overlapping starts. Caller must drain ``Done`` via
     // ``takeResult()`` before the next run — the explicit handoff
     // prevents clobbering a result the UI hasn't rendered yet.
-    const State cur = m_state.load(std::memory_order_acquire);
-    if (cur != State::Idle)
+    if (m_state.load(std::memory_order_acquire) != State::Idle)
         return false;
+    const bool wantStdin = !stdinContents.empty();
+    return launch(spawnDriverProcess(script, argv, wantStdin), std::move(stdinContents));
+}
 
+bool AsyncDriverJob::startCommand(const std::vector<std::string>& command,
+                                  std::string stdinContents)
+{
+    if (m_state.load(std::memory_order_acquire) != State::Idle)
+        return false;
+    const bool wantStdin = !stdinContents.empty();
+    return launch(spawnCommandProcess(command, wantStdin), std::move(stdinContents));
+}
+
+bool AsyncDriverJob::launch(DriverProcess proc, std::string stdinContents)
+{
     // Paranoia: a previous Done→Idle transition via takeResult()
     // already joined the worker, but guard in case a subclass or
     // future edit leaves a stale thread handle.
     joinWorker();
 
-    const bool wantStdin = !stdinContents.empty();
-    DriverProcess proc = spawnDriverProcess(script, argv, wantStdin);
     if (proc.pid < 0)
     {
         // Spawn failure: produce a Done state with the error so
@@ -64,7 +73,7 @@ bool AsyncDriverJob::start(const std::string& script,
         return true;
     }
 
-    m_childPid.store(proc.pid, std::memory_order_release);
+    setChildPid(proc.pid);
     m_cancelRequested = false;
     m_sigkillSent     = false;
     m_cancelSignalled.store(false, std::memory_order_release);
@@ -99,7 +108,7 @@ bool AsyncDriverJob::start(const std::string& script,
             int status = 0;
             ::waitpid(static_cast<pid_t>(orphanPid), &status, 0);
         }
-        m_childPid.store(-1, std::memory_order_release);
+        setChildPid(-1);
         m_result = {};
         m_result.error = "worker thread construction failed";
         m_state.store(State::Done, std::memory_order_release);
@@ -156,12 +165,9 @@ void AsyncDriverJob::workerMain(DriverProcess proc, std::string stdinContents)
     {
     }
 
-    // AUDIT M1/M2: zero m_childPid BEFORE the reap so cancel()/poll() can
-    // no longer read a stale pid and signal a recycled process. The child
-    // is now a zombie and Linux frees a PID only on the reap, so the pid is
-    // still reserved here. pidfd_open + pidfd_send_signal would be the
-    // fully race-free fix (glibc 2.36+).
-    m_childPid.store(-1, std::memory_order_release);
+    // Forget the pid BEFORE the reap: Linux gives the number to another
+    // process only after it, so no signal of ours can reach that one.
+    setChildPid(-1);
 
     int status = 0;
     ::waitpid(static_cast<pid_t>(proc.pid), &status, 0);
@@ -191,7 +197,6 @@ void AsyncDriverJob::workerMain(DriverProcess proc, std::string stdinContents)
         m_result.error = "child exited abnormally";
     }
 
-    // (m_childPid was already cleared pre-waitpid, see AUDIT M1/M2 note above.)
     m_state.store(State::Done, std::memory_order_release);
 }
 
@@ -212,9 +217,7 @@ AsyncDriverJob::State AsyncDriverJob::poll()
             std::chrono::duration<float>>(dt).count();
         if (secs >= m_cancelSigkillGraceSeconds)
         {
-            const int pid = m_childPid.load(std::memory_order_acquire);
-            if (pid > 0)
-                ::kill(static_cast<pid_t>(pid), SIGKILL);
+            signalChild(SIGKILL);
             m_sigkillSent = true;
         }
     }
@@ -237,15 +240,11 @@ bool AsyncDriverJob::cancel()
     if (m_state.load(std::memory_order_acquire) != State::Running)
         return false;
 
-    const int pid = m_childPid.load(std::memory_order_acquire);
-    if (pid <= 0)
-        return false;
-
     // Set before the signal goes out: the worker may reap the child and
     // read the flag before kill() returns here.
     const bool alreadySignalled =
         m_cancelSignalled.exchange(true, std::memory_order_acq_rel);
-    if (::kill(static_cast<pid_t>(pid), SIGTERM) != 0)
+    if (!signalChild(SIGTERM))
     {
         if (!alreadySignalled)
             m_cancelSignalled.store(false, std::memory_order_release);
@@ -301,6 +300,18 @@ float AsyncDriverJob::elapsedSeconds() const noexcept
     const auto secs = std::chrono::duration_cast<
         std::chrono::duration<float>>(dt);
     return secs.count();
+}
+
+bool AsyncDriverJob::signalChild(int signalNumber)
+{
+    const std::lock_guard<std::mutex> lock(m_childMutex);
+    return m_childPid > 0 && ::kill(static_cast<pid_t>(m_childPid), signalNumber) == 0;
+}
+
+void AsyncDriverJob::setChildPid(int pid)
+{
+    const std::lock_guard<std::mutex> lock(m_childMutex);
+    m_childPid = pid;
 }
 
 void AsyncDriverJob::joinWorker()

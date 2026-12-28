@@ -20,6 +20,7 @@
 #include "markdown_render.h"
 #include "workbench_fit_options.h"
 #include "plot_cache_guard.h"
+#include "revisioned_data_points.h"
 #include "formula/curve_fitter.h"
 #include "formula/formula_library.h"
 #include "formula/formula_preset.h"
@@ -51,6 +52,9 @@ public:
     /// @brief Tear down GUI resources that must die before
     /// `ImGui::DestroyContext()`.
     void shutdownGui();
+
+    /// @brief True once the user picked Quit in the File menu.
+    bool quitRequested() const { return m_quitRequested; }
 
     /// @brief One row of the PySR symbolic-regression leaderboard.
     ///        Public so the free-function JSON parser in
@@ -91,7 +95,8 @@ private:
     void showFitNotRun(const std::string& reason);
     void generateSyntheticData();
     void exportFormula(const std::string& path);
-    void openFileDialog();          ///< Native file dialog for CSV import
+    void openFileDialog();          ///< Opens the native file dialog for CSV import and returns at once
+    void pollFileDialog();          ///< Imports the file picked, once the dialog has closed
     void batchFitCategory();        ///< Fit all formulas in the current category
     /// Writes a preset's values into the library and into the shown coefficients.
     /// The loaded data and the fit stay.
@@ -105,10 +110,12 @@ private:
     std::string m_selectedFormulaName;
     const FormulaDefinition* m_selectedFormula = nullptr;
     std::string m_categoryFilter = "All";
+    bool m_quitRequested = false;
+    AsyncDriverJob m_fileDialogJob;  ///< The open file dialog, if there is one.
     char m_searchBuf[128] = "";
 
     // -- Data -----------------------------------------------------------------
-    std::vector<DataPoint> m_dataPoints;
+    RevisionedDataPoints m_dataPoints;
     PlotCacheGuard m_plotCacheGuard;  ///< When the plot cache is stale.
     static constexpr int MAX_VARIABLES = 8;
 

@@ -348,3 +348,23 @@ TEST_F(DrawnNodeEditor, DraggingATemplateOntoTheCanvasLoadsIt_1133)
     EXPECT_EQ(m_panel.loadedTemplate(), name);
     EXPECT_GT(m_panel.graph().nodeCount(), 1u);
 }
+
+TEST_F(DrawnNodeEditor, ThePreviewIsRecomputedOnlyWhenSomethingChanged_1299)
+{
+    ASSERT_TRUE(m_panel.loadTemplate("ease_in_sine"));
+    m_driver.frames(2);
+    // A recompute makes the new samples while the old ones are still held, so
+    // it always moves them.
+    const float* samples = m_panel.previewSample().xs.data();
+    m_driver.frames(5);
+    EXPECT_EQ(m_panel.previewSample().xs.data(), samples);
+
+    m_panel.setSweepRange(0.0f, 0.5f);
+    m_driver.frames(2);
+    ASSERT_FALSE(m_panel.previewSample().xs.empty());
+    EXPECT_FLOAT_EQ(m_panel.previewSample().xs.back(), 0.5f);
+
+    m_panel.graph() = NodeGraph{};
+    m_driver.frames(2);
+    EXPECT_FALSE(m_panel.previewSample().error.empty()) << "a changed graph kept its old curve";
+}

@@ -39,6 +39,7 @@ struct FormulaCurveSample
     std::vector<float> xs;
     std::vector<float> ys;
     std::string sweepVariable;  ///< Variable name plotted on the X axis.
+    std::vector<std::string> variables;  ///< Each variable the graph reads, once, in first-use order.
     std::string error;          ///< Human-readable failure reason; empty on success.
 };
 
@@ -123,17 +124,18 @@ public:
     bool loadTemplate(const std::string& templateName);
 
     // -- Access (mostly for tests) -----------------------------------------
-    NodeGraph& graph() { return m_graph; }
+    /// Gives the graph to be changed; the next draw() recomputes the preview.
+    NodeGraph& graph() { m_previewStale = true; return m_graph; }
     const NodeGraph& graph() const { return m_graph; }
     const std::vector<FormulaInput>& inputs() const { return m_inputs; }
     const std::string& loadedTemplate() const { return m_loadedTemplateName; }
 
     // -- Preview configuration (exposed for tests) -------------------------
-    void setSweepRange(float minV, float maxV) { m_sweepMin = minV; m_sweepMax = maxV; }
-    void setSweepVariable(const std::string& name) { m_sweepVariable = name; }
+    void setSweepRange(float minV, float maxV) { m_sweepMin = minV; m_sweepMax = maxV; m_previewStale = true; }
+    void setSweepVariable(const std::string& name) { m_sweepVariable = name; m_previewStale = true; }
 
-    /// @brief Returns the latest preview sample. Recomputed by `draw()` each
-    /// frame; tests can call `recomputePreview()` explicitly.
+    /// @brief Returns the latest preview sample. `draw()` recomputes it when
+    /// what it was made from changed; tests can call `recomputePreview()` explicitly.
     const FormulaCurveSample& previewSample() const { return m_preview; }
     void recomputePreview();
 
@@ -152,6 +154,7 @@ private:
 
     // Preview state
     FormulaCurveSample m_preview;
+    bool m_previewStale = true;           ///< Set by every change to what m_preview is made from.
     std::string m_sweepVariable;          ///< Empty = auto-pick first variable.
     float m_sweepMin = 0.0f;
     float m_sweepMax = 1.0f;

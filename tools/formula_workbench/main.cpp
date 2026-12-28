@@ -60,6 +60,11 @@ int main(int argc, char** argv)
     // deterministically, then exits. Headless.
     if (auto rc = Vestige::runExportGlslCli(argc, argv))
         return *rc;
+
+    // Reference cases as a pass or fail for another project's build. Headless.
+    if (auto rc = Vestige::runReferenceCasesCli(argc, argv))
+        return *rc;
+
     // GLFW init
     glfwSetErrorCallback(glfwErrorCallback);
     if (!glfwInit())
@@ -116,7 +121,7 @@ int main(int argc, char** argv)
     workbench.initializeGui();
 
     // Main loop
-    while (!glfwWindowShouldClose(window))
+    while (!glfwWindowShouldClose(window) && !workbench.quitRequested())
     {
         glfwPollEvents();
 

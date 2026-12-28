@@ -5,9 +5,10 @@
 /// @brief PySR expression string → ExprNode parser.
 #include "pysr_parser.h"
 
+#include "parse_number.h"
+
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -286,16 +287,15 @@ private:
         DepthGuard guard(m_depth);
         if (m_current.type == TokenType::Number)
         {
-            // AUDIT M4: std::from_chars is locale-independent, unlike the
-            // previous std::strtof which would misparse "1.5" on locales
-            // using ',' as the decimal separator if setlocale changed the
-            // global C locale. Fallback to 0.0f on malformed input (the
-            // tokenizer should have already rejected it, but be defensive).
-            const std::string& text = m_current.text;
+            // The tokenizer lets ".", "1e" and "1e99" through.
             float v = 0.0f;
-            auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), v);
-            (void)ptr;
-            (void)ec;
+            if (!parseFiniteFloat(m_current.text, v))
+            {
+                throw std::runtime_error(
+                    "'" + m_current.text + "' at position "
+                    + std::to_string(m_current.pos)
+                    + " is not a number a float can hold");
+            }
             advance();
             return ExprNode::literal(v);
         }

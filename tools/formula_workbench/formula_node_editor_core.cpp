@@ -116,6 +116,8 @@ FormulaCurveSample sampleFormulaCurve(
         }
     }
 
+    out.variables = uniqVars;
+
     if (uniqVars.empty())
     {
         // Graph is a constant — sample once and fan out to a flat line so
@@ -263,6 +265,7 @@ void FormulaNodeEditorPanel::recomputePreview()
                                    m_sweepMin, m_sweepMax,
                                    static_cast<std::size_t>(m_sampleCount),
                                    bindings);
+    m_previewStale = false;
 }
 
 } // namespace Vestige

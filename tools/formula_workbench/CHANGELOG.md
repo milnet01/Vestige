@@ -21,6 +21,16 @@ All notable changes to the Formula Workbench are documented in this file.
   clicking it worked; a drop did nothing.
 - **The data table stays quick with a large data set (3D_E-1215).** It draws
   only the rows in view.
+- **The window no longer freezes while the file dialog is open (3D_E-1299).**
+  Where `kdialog` is installed, Cancel no longer opens a second dialog.
+- **Quit in the File menu closes the Workbench (3D_E-1299).** It did nothing.
+- **A number PySR's text cuts short, or one too large, is refused
+  (3D_E-1299).** `1e` and `1e99` were imported as other numbers.
+- **A reference case with a field of the wrong type is reported
+  (3D_E-1299).** It ended the program.
+- **Large data sets and the node editor cost less per frame (3D_E-1299).** The
+  plot no longer compares every data point, and the node preview no longer
+  recomputes, on frames where nothing changed.
 - **The windows open side by side (3D_E-1064).** With no saved layout,
   the Workbench docks its panels into left, right, centre and bottom
   areas instead of piling them on one spot. A saved layout is kept.
@@ -57,6 +67,11 @@ All notable changes to the Formula Workbench are documented in this file.
   the row's last cell as the observed value.
 
 ### Added
+
+- **`--run-reference-cases <dir> [--library <library.json>]`
+  (3D_E-1299).** Runs a folder of reference cases without a window and exits
+  non-zero when one fails, so another project's build can refuse a formula
+  that drifted.
 
 - **`--export-glsl --prefix P` (3D_E-0979).** `P` goes before every
   function name, safe-math helper and call, and both kinds of include

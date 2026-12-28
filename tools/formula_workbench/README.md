@@ -54,7 +54,11 @@ The export model is **commit the generated GLSL; no runtime dependency on the to
    `--prefix P` puts `P` before every function name, safe-math helper and include guard, so your export and another project's can be included in one shader. An argument the verb does not know is refused.
    This writes one self-contained `<formula_name>.glsl` per formula (safe-math prelude + provenance comment) plus a combined `formulas.glsl`. Output is **name-sorted and deterministic**, so regenerated artifacts diff cleanly — commit them.
 3. **Include + compile.** `#include "shaders/generated/formulas.glsl"` (or a single function file) in your shader and compile with `glslc` to SPIR-V. The functions are plain scalar GLSL with the safe-math guards inlined.
-4. **Gate on drift.** Wire the reference harness (the `reference_cases/*.json` regression) into your pre-commit / CI so a coefficient or expression change that drifts the look fails the build before it ships. The file banner's `library hash:` line lets you spot a regenerated-from-different-library artifact at a glance.
+4. **Gate on drift.** Write reference cases for the formulas you ship (copy the shape of `reference_cases/*.json`) and run them in your pre-commit / CI:
+   ```
+   formula_workbench --run-reference-cases my_cases/ --library formulas.library.json
+   ```
+   It prints one line per case and exits non-zero when one fails, so a coefficient or expression change that drifts the look fails the build before it ships. Without `--library` the cases run against the built-in library. The file banner's `library hash:` line lets you spot a regenerated-from-different-library artifact at a glance.
 
 Untrusted `library.json` is safe to export: it is loaded strictly (size-capped, parse errors surfaced) and formula/input names are validated, so a hostile name can neither inject GLSL tokens nor escape `--out`. Note the **scalar** scope — sample-*direction* routines (GGX-VNDF basis transform, cosine-hemisphere Malley lift) are not Workbench formulas; copy them as hand-written GLSL from the design doc.
 

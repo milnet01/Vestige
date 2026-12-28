@@ -60,40 +60,11 @@ EvaluationPoint parseEvaluationPoint(const nlohmann::json& j)
     return p;
 }
 
-} // namespace
-
-// ---------------------------------------------------------------------------
-// loadReferenceCase
-// ---------------------------------------------------------------------------
-
-std::optional<ReferenceCase>
-loadReferenceCase(const std::string& path, std::string& errorOut)
+/// Throws nlohmann::json::exception on a field of the wrong type.
+ReferenceCase parseReferenceCase(const nlohmann::json& j)
 {
-    std::ifstream in(path);
-    if (!in)
-    {
-        errorOut = "cannot open: " + path;
-        return std::nullopt;
-    }
-
-    nlohmann::json j;
-    try
-    {
-        in >> j;
-    }
-    catch (const std::exception& e)
-    {
-        errorOut = std::string("parse error: ") + e.what();
-        return std::nullopt;
-    }
-
     ReferenceCase c;
     c.formula_name = j.value("formula_name", "");
-    if (c.formula_name.empty())
-    {
-        errorOut = "missing formula_name";
-        return std::nullopt;
-    }
     c.notes = j.value("notes", "");
     c.reference_formula = j.value("reference_formula", "");
 
@@ -136,6 +107,42 @@ loadReferenceCase(const std::string& path, std::string& errorOut)
             c.evaluation_points.push_back(parseEvaluationPoint(ep));
     }
     return c;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// loadReferenceCase
+// ---------------------------------------------------------------------------
+
+std::optional<ReferenceCase>
+loadReferenceCase(const std::string& path, std::string& errorOut)
+{
+    std::ifstream in(path);
+    if (!in)
+    {
+        errorOut = "cannot open: " + path;
+        return std::nullopt;
+    }
+
+    // A field of the wrong type throws as well as text that is not JSON.
+    try
+    {
+        nlohmann::json j;
+        in >> j;
+        ReferenceCase c = parseReferenceCase(j);
+        if (c.formula_name.empty())
+        {
+            errorOut = "missing formula_name";
+            return std::nullopt;
+        }
+        return c;
+    }
+    catch (const std::exception& e)
+    {
+        errorOut = std::string("parse error: ") + e.what();
+        return std::nullopt;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -348,7 +355,17 @@ executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library)
             ExpressionEvaluator::VariableMap vars;
             for (const auto& [k, v] : formula->coefficients) vars[k] = v;
             for (const auto& [k, v] : pt.inputs) vars[k] = v;
-            const float actual = eval.evaluate(*expr, vars);
+            float actual = 0.0f;
+            try
+            {
+                actual = eval.evaluate(*expr, vars);
+            }
+            catch (const std::exception& e)
+            {
+                r.failures.push_back("evaluation point " + std::to_string(i)
+                                     + " cannot be evaluated: " + e.what());
+                continue;
+            }
             // Written as `!(diff <= tol)` so a NaN result fails rather
             // than silently passing (NaN compares false to everything).
             const float diff = std::abs(actual - pt.expected_output);

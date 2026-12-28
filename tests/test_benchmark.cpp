@@ -688,6 +688,32 @@ TEST(WorkbenchCliArgs, FlagWithoutItsValueIsAUsageError)
     EXPECT_EQ(*suggest, 2);
 }
 
+TEST(ReferenceCasesCli, ExitsNonZeroWhenACaseFails_1299)
+{
+    EXPECT_FALSE(runCli(runReferenceCasesCli, {"formula_workbench"}).has_value());
+    EXPECT_EQ(runCli(runReferenceCasesCli, {"formula_workbench", "--run-reference-cases"}), 2);
+    EXPECT_EQ(runCli(runReferenceCasesCli,
+                     {"formula_workbench", "--run-reference-cases", "x", "--libary", "y"}), 2);
+
+    const Testing::ScopedTempDir dir("reference_cases_cli");
+    const std::string cases = dir.path().string();
+    EXPECT_EQ(runCli(runReferenceCasesCli,
+                     {"formula_workbench", "--run-reference-cases", cases}), 1) << "an empty folder checks nothing";
+
+    const auto writeCase = [&](const char* name, const char* expected)
+    {
+        std::ofstream(dir.path() / name)
+            << R"({"formula_name": "ease_in_sine", "evaluation_points": [{"inputs": {"t": 0.0}, "expected_output": )"
+            << expected << "}]}";
+    };
+    writeCase("a_good.json", "0.0");
+    EXPECT_EQ(runCli(runReferenceCasesCli,
+                     {"formula_workbench", "--run-reference-cases", cases}), 0);
+    writeCase("b_drifted.json", "0.5");
+    EXPECT_EQ(runCli(runReferenceCasesCli,
+                     {"formula_workbench", "--run-reference-cases", cases}), 1);
+}
+
 TEST(WorkbenchCliArgs, NoVerbStillOpensTheGui)
 {
     EXPECT_FALSE(runCli(runBenchmarkCli, {"formula_workbench"}).has_value());

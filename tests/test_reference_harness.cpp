@@ -168,6 +168,40 @@ TEST(ReferenceCaseLoad, RejectsMalformedJson)
     std::filesystem::remove(path);
 }
 
+TEST(ReferenceCaseLoad, FieldsOfTheWrongTypeAreAnErrorNotAThrow_1299)
+{
+    const Testing::ScopedTempDir dir("reference_wrong_type");
+    const auto path = dir.path() / "case.json";
+    for (const char* text : {
+             R"([1, 2])",
+             R"({"formula_name": 5})",
+             R"({"formula_name": "beer_lambert", "canonical_coefficients": {"alpha": "one"}})",
+             R"({"formula_name": "beer_lambert", "input_sweep": {"depth": {"count": "ten"}}})",
+             R"({"formula_name": "beer_lambert", "weights": ["heavy"]})"})
+    {
+        std::ofstream(path) << text;
+        std::string err;
+        std::optional<ReferenceCase> loaded;
+        EXPECT_NO_THROW(loaded = loadReferenceCase(path.string(), err)) << text;
+        EXPECT_FALSE(loaded.has_value()) << text;
+        EXPECT_FALSE(err.empty()) << text;
+    }
+}
+
+TEST(ReferenceCaseEval, AMissingInputIsAFailureNotAThrow_1299)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    ReferenceCase c;
+    c.formula_name = "beer_lambert";
+    c.evaluation_points.push_back({{{"I0", 1.0f}}, 1.0f, 1e-4f});  // no depth
+    ReferenceResult result;
+    EXPECT_NO_THROW(result = executeReferenceCase(c, library));
+    EXPECT_FALSE(result.passed);
+    ASSERT_EQ(result.failures.size(), 1u);
+    EXPECT_NE(result.failures[0].find("cannot be evaluated"), std::string::npos);
+}
+
 TEST(ReferenceCaseExec, UnknownFormulaFailsCleanly)
 {
     ReferenceCase c;

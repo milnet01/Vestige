@@ -208,6 +208,17 @@ TEST(PySRParser, RejectsEmptyExpression)
     EXPECT_FALSE(r.error.empty());
 }
 
+TEST(PySRParser, RejectsNumbersThatAreNotWhole_1299)
+{
+    for (const char* text : {".", "1e", "1e+", "x + 1e99"})
+    {
+        const auto result = parseExpression(text);
+        EXPECT_EQ(result.tree, nullptr) << text;
+        EXPECT_NE(result.error.find("not a number"), std::string::npos) << text << ": " << result.error;
+    }
+    EXPECT_TRUE(parseExpression("1e-46 * x").error.empty());
+}
+
 TEST(PySRParser, RejectsBareOperator)
 {
     const auto r = parseExpression("*x0");

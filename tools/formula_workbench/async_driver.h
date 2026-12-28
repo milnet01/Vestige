@@ -76,6 +76,12 @@ public:
                const std::vector<std::string>& argv,
                std::string stdinContents = {});
 
+    /// @brief As start(), for any program: its name, looked up on PATH, and
+    ///        its arguments. A program that is missing ends the job with exit
+    ///        code 127.
+    bool startCommand(const std::vector<std::string>& command,
+                      std::string stdinContents = {});
+
     /// @brief Non-blocking state check. Call every frame.
     ///
     /// Transitions the internal state from ``Running`` → ``Done``
@@ -160,10 +166,12 @@ public:
 private:
     std::atomic<State> m_state{State::Idle};
 
-    // PID of the currently running child process, or -1 when idle.
-    // Stored atomically so cancel() can read it from the main
-    // thread while the worker thread is blocked on read().
-    std::atomic<int> m_childPid{-1};
+    // PID of the running child process, or -1. The worker clears it under
+    // the mutex before it reaps the child, and signalChild() sends under the
+    // same mutex, so a signal cannot reach a process that was given the
+    // number afterwards.
+    std::mutex m_childMutex;
+    int        m_childPid = -1;
 
     // Guarded by m_streamMutex — chunks read by the worker thread
     // but not yet drained by the main thread. drainStdoutChunk
@@ -200,6 +208,14 @@ private:
     float m_cancelSigkillGraceSeconds = CANCEL_SIGKILL_GRACE_SECONDS_DEFAULT;
 
     std::chrono::steady_clock::time_point m_startedAt{};
+
+    // Sets the state for a new run and starts the worker on @a proc.
+    bool launch(DriverProcess proc, std::string stdinContents);
+
+    // Sends a signal to the child. False when there is no child to signal.
+    bool signalChild(int signalNumber);
+
+    void setChildPid(int pid);
 
     // Worker body. Pumps stdin into the child, reads stdout into
     // m_pendingStdout + m_result.stdout_text, waitpids, and stores

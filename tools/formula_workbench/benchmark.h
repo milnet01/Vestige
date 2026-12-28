@@ -172,6 +172,19 @@ std::optional<int> runDumpLibraryCli(int argc, char** argv);
 /// name-sorted for deterministic git diffs.
 std::optional<int> runExportGlslCli(int argc, char** argv);
 
+/// @brief Runs a folder of reference cases (reference_harness.h) without a
+/// window, so another project's build can refuse a formula that drifted.
+///
+/// Usage:
+///   formula_workbench --run-reference-cases <dir> [--library <library.json>]
+///
+/// Every ``*.json`` in ``<dir>`` runs, in name order, against the built-in
+/// library or the one given, which is loaded strictly. Prints a line per case
+/// and why each failure failed. Returns 0 when all pass, 1 when one fails or
+/// none could be read, 2 for wrong arguments, and ``std::nullopt`` when the
+/// flag is absent.
+std::optional<int> runReferenceCasesCli(int argc, char** argv);
+
 /// @brief Serialise a FormulaLibrary's metadata (no expressions) to a JSON
 /// string. Exposed so the GUI's Suggestions
 /// panel (§3.6 GUI) can pipe it through to ``llm_rank.py`` without
@@ -239,6 +252,12 @@ DriverProcess spawnDriverProcess(
     const std::string& script,
     const std::vector<std::string>& argv,
     bool wantStdin);
+
+/// @brief As spawnDriverProcess, for any program: @a command is its name
+///        (looked up on PATH) and its arguments. A program that cannot be
+///        started shows as exit code 127.
+DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
+                                  bool wantStdin);
 
 /// @brief Locate a Python driver script (install / source / cwd).
 /// Returns an empty string when not found. Exposed so GUI paths
