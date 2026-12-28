@@ -159,6 +159,7 @@ struct ActiveSubtitle
 {
     Subtitle subtitle;
     float remainingSeconds = 0.0f;
+    bool  heldBack = false;  ///< Not on screen for want of room; see `showOnlyNewest`.
 };
 
 /// @brief FIFO queue of active captions with per-tick expiry.
@@ -224,6 +225,12 @@ public:
 
     /// @brief Current cap on concurrent captions.
     int maxConcurrent() const { return m_maxConcurrent; }
+
+    /// @brief Tells the queue that only the @a count newest captions have room
+    ///        on screen. The older ones are held back: their time stands still,
+    ///        so each is shown for the rest of it once there is room. Replaces
+    ///        the last such call. A disabled queue holds none back.
+    void showOnlyNewest(std::size_t count);
 
     /// @brief Changes the concurrent cap. If the new cap is smaller
     ///        than the current active count, the oldest entries are

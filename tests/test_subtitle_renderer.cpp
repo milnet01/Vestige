@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <map>
 #include "ui/subtitle.h"
 #include "ui/subtitle_renderer.h"
 #include "ui/ui_theme.h"
@@ -182,6 +183,62 @@ TEST(SubtitleRendererLayout, XlCaptionsKeepEveryWordOnScreenInANarrowWindow)
                 shown += (shown.empty() ? "" : " ") + row;
             }
             EXPECT_EQ(shown, text) << "a word was lost";
+        }
+    }
+}
+
+// Three XL captions are taller than a small window. The newest that fit show,
+// and the others get their whole time once there is room.
+TEST(SubtitleRendererLayout, CaptionsWithNoRoomWaitForIt_1441)
+{
+    const auto measure = [](const std::string& s)
+    {
+        return static_cast<float>(utf8::letterCount(s)) * 21.6f;
+    };
+    const std::string texts[] = {
+        "And Moses went up into the mount, and a cloud covered the mountain for six days",
+        "Και ανέβη ο Μωυσής στο όρος, και η νεφέλη σκέπασε το βουνό για έξι ημέρες",
+        "ויעל משה אל ההר ויכס הענן את ההר וישכן כבוד יהוה על הר סיני ששת ימים רצופים",
+    };
+    struct Window { int width; int height; };
+    for (const Window window : {Window{1280, 1024}, Window{800, 600}})
+    {
+        SCOPED_TRACE(window.width);
+        SubtitleQueue queue;
+        queue.setSizePreset(SubtitleSizePreset::XL);
+        for (const std::string& text : texts)
+        {
+            queue.enqueue(makeLine(text, 3.0f, SubtitleCategory::Narrator));
+        }
+        SubtitleLayoutParams params;
+        params.screenWidth  = window.width;
+        params.screenHeight = window.height;
+        params.fontTextHeightPx = 58.0f;
+
+        constexpr float kFrame = 0.125f;
+        std::map<std::string, float> secondsShown;
+        for (int frame = 0; frame < 200 && !queue.empty(); ++frame)
+        {
+            const auto lines = computeSubtitleLayout(queue, params, measure);
+            ASSERT_FALSE(lines.empty());
+            EXPECT_EQ(lines.back().fullText, queue.activeSubtitles().back().subtitle.text)
+                << "the newest must show";
+            for (const SubtitleLineLayout& line : lines)
+            {
+                EXPECT_GE(line.platePos.y, 0.0f) << line.fullText;
+                secondsShown[line.fullText] += kFrame;
+            }
+            if (frame == 0)
+            {
+                EXPECT_LT(lines.size(), 3u) << "this window has room for all three";
+            }
+            queue.showOnlyNewest(lines.size());
+            queue.tick(kFrame);
+        }
+        EXPECT_TRUE(queue.empty());
+        for (const std::string& text : texts)
+        {
+            EXPECT_FLOAT_EQ(secondsShown[text], 3.0f) << text;
         }
     }
 }

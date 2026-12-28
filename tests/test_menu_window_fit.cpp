@@ -791,6 +791,31 @@ TEST_F(MenuWindowFitGl, CaptionsWaitWhileAMenuIsOpen_1803)
     m_ui->shutdown();
 }
 
+// Drawing tells the queue which captions are off the screen, so they wait.
+TEST_F(MenuWindowFitGl, ACaptionWithNoRoomKeepsItsTime_1441)
+{
+    Engine engine;
+    ASSERT_TRUE(m_ui->initialize(engine));
+    ASSERT_TRUE(m_ui->getSpriteBatchRenderer().initialize(std::string(VESTIGE_FONT_DIR) + "/.."));
+    show(GameScreen::Playing, UIScalePreset::X1_0);
+    SubtitleQueue& queue = engine.getSubtitleQueue();
+    queue.setSizePreset(SubtitleSizePreset::XL);
+    Subtitle caption;
+    caption.text = "And Moses went up into the mount, and a cloud covered the mountain for six days";
+    caption.durationSeconds = 3.0f;
+    for (int i = 0; i < 3; ++i)
+    {
+        queue.enqueue(caption);
+    }
+
+    render({800, 600});
+    queue.tick(1.0f);
+    ASSERT_EQ(queue.size(), 3u);
+    EXPECT_FLOAT_EQ(queue.activeSubtitles().front().remainingSeconds, 3.0f);
+    EXPECT_FLOAT_EQ(queue.activeSubtitles().back().remainingSeconds, 2.0f);
+    m_ui->shutdown();
+}
+
 // Drawn with the interface font: the tails of the letters stay on the plate.
 TEST_F(MenuWindowFitGl, NothingOfACaptionHangsBelowItsPlate_1615)
 {

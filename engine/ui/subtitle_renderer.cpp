@@ -242,6 +242,13 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
         plateBottomY = it->platePos.y - params.lineSpacingPx;
     }
 
+    // Large captions may not all fit. Those that would run off the top wait;
+    // the newest always shows.
+    while (out.size() > 1 && out.front().platePos.y < 0.0f)
+    {
+        out.erase(out.begin());
+    }
+
     return out;
 }
 

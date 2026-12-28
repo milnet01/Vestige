@@ -531,6 +531,7 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
             m_engine->getSubtitleQueue(),
             params,
             [&text](const std::string& s) { return text.measureTextWidth(s); });
+        m_engine->getSubtitleQueue().showOnlyNewest(lines.size());
         renderSubtitles(lines, m_spriteBatch, text,
                         screenWidth, screenHeight);  // ends the sprite batch
         text.endBatch2D();

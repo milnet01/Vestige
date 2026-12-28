@@ -118,6 +118,10 @@ std::string composeSubtitleText(const Subtitle& s);
 ///        caption returned by `queue.activeSubtitles()`, stacked from
 ///        the bottom of the viewport upward (newest caption at bottom).
 ///
+/// Older captions with no room left above the newer ones are left out, so the
+/// result may be shorter than the queue. Pass its size to
+/// `SubtitleQueue::showOnlyNewest` so that they wait instead of running out.
+///
 /// No GL dependencies — callable from tests.
 ///
 /// `measureTextWidthPx` is a callable that returns the rendered width

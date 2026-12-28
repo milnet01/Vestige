@@ -81,12 +81,23 @@ void SubtitleQueue::tick(float deltaTime)
 {
     for (auto& entry : m_active)
     {
-        entry.remainingSeconds -= deltaTime;
+        if (!(entry.heldBack && m_enabled))
+        {
+            entry.remainingSeconds -= deltaTime;
+        }
     }
     m_active.erase(
         std::remove_if(m_active.begin(), m_active.end(),
             [](const ActiveSubtitle& e) { return e.remainingSeconds <= 0.0f; }),
         m_active.end());
+}
+
+void SubtitleQueue::showOnlyNewest(std::size_t count)
+{
+    for (std::size_t i = 0; i < m_active.size(); ++i)
+    {
+        m_active[i].heldBack = i + count < m_active.size();
+    }
 }
 
 void SubtitleQueue::setMaxConcurrent(int n)

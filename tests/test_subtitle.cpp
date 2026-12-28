@@ -27,6 +27,19 @@ TEST(SubtitleSize, PresetFactorsMatchUiScaleLadder)
 
 // -- Empty queue baseline --
 
+// While captions are off none is waiting for room, so all of them run out.
+TEST(SubtitleQueue, HeldBackCaptionsRunOutWhileCaptionsAreOff_1441)
+{
+    SubtitleQueue q;
+    q.enqueue(makeLine("older", 1.0f));
+    q.enqueue(makeLine("newer", 1.0f));
+    q.showOnlyNewest(1);
+    q.setEnabled(false);
+    q.tick(2.0f);
+    q.setEnabled(true);
+    EXPECT_TRUE(q.empty());
+}
+
 TEST(SubtitleQueue, DefaultsAreEmptyAndMedium)
 {
     SubtitleQueue q;
