@@ -2390,6 +2390,89 @@ static size_t buffersWithoutUri(const GltfFile& file)
         }));
 }
 
+/// @brief Reads one JSON string a character at a time, as JSON means it: a
+///        slash, for one, may be written with a backslash before it.
+class JsonStringReader
+{
+public:
+    /// @param at Where the string's first character is, after its quote.
+    JsonStringReader(std::string_view json, size_t at) : m_json(json), m_at(at) {}
+
+    /// @brief Gives the next character; false at the end of the string. One
+    ///        that has no place in a URI comes out as a space.
+    bool next(char& c)
+    {
+        if (m_at >= m_json.size() || m_json[m_at] == '"')
+        {
+            return false;
+        }
+        c = m_json[m_at++];
+        if (c != '\\' || m_at >= m_json.size())
+        {
+            return true;
+        }
+        c = m_json[m_at++];
+        if (c == 'u')
+        {
+            c = readCode();
+        }
+        else if (c != '/' && c != '"' && c != '\\')
+        {
+            c = ' ';  // a tab, a new line and the like
+        }
+        return true;
+    }
+
+private:
+    /// @brief The character a four-digit code stands for.
+    char readCode()
+    {
+        const std::string_view digits = m_json.substr(m_at, 4);
+        m_at += digits.size();
+        unsigned int code = 0;
+        const char* const end = digits.data() + digits.size();
+        const auto result = std::from_chars(digits.data(), end, code, 16);
+        return result.ec == std::errc() && result.ptr == end && code < 128
+            ? static_cast<char>(code) : ' ';
+    }
+
+    std::string_view m_json;
+    size_t m_at;
+};
+
+/// @brief Whether a string is a data URI in base64 that holds no bytes.
+static bool isEmptyDataUri(JsonStringReader string)
+{
+    static constexpr std::string_view START = "data:";
+    static constexpr std::string_view MARKER = ";base64,";
+    std::string uri;
+    char c = 0;
+    while (uri.size() < START.size() && string.next(c))
+    {
+        uri += c;
+    }
+    if (uri != START)
+    {
+        return false;
+    }
+    while (uri.size() < MARKER.size()
+           || uri.compare(uri.size() - MARKER.size(), MARKER.size(), MARKER) != 0)
+    {
+        if (!string.next(c))
+        {
+            return false;  // tinygltf already takes this one for a file name
+        }
+        uri += c;
+    }
+    const auto isBase64 = [](char d)
+    {
+        return (d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z') || (d >= '0' && d <= '9')
+            || d == '+' || d == '/';
+    };
+    // One byte takes two characters.
+    return !string.next(c) || !isBase64(c) || !string.next(c) || !isBase64(c);
+}
+
 /// @brief Rewrites "data:" as "Data:" for each data URI that holds no bytes.
 ///
 /// tinygltf refuses the whole file for such an image. It takes "Data:" for the
@@ -2397,29 +2480,31 @@ static size_t buffersWithoutUri(const GltfFile& file)
 /// is still refused.
 static void hideEmptyDataUris(GltfFile& file)
 {
-    static constexpr std::string_view START = "\"data:";
-    static constexpr std::string_view MARKER = ";base64,";
     char* const json = reinterpret_cast<char*>(file.bytes.data() + file.jsonOffset);
     const std::string_view text(json, file.jsonSize);
-    const auto isBase64 = [](char c)
+    for (size_t at = text.find('"'); at < text.size(); at = text.find('"', at + 1))
     {
-        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-            || c == '+' || c == '/';
-    };
-    for (size_t at = text.find(START); at != std::string_view::npos;
-         at = text.find(START, at + 1))
-    {
-        const std::string_view uri = text.substr(at + 1, text.find('"', at + 1) - (at + 1));
-        const size_t marker = uri.find(MARKER);
-        if (marker == std::string_view::npos)
+        const size_t first = at + 1;
+        if (isEmptyDataUri(JsonStringReader(text, first)))
         {
-            continue;  // tinygltf already takes this one for a file name
+            if (text[first] == '\\')
+            {
+                // The code of a 'd' is 64 and that of a 'D' is 44, after the
+                // backslash, the u and two zeros.
+                json[first + 4] = '4';
+            }
+            else
+            {
+                json[first] = 'D';
+            }
         }
-        // One byte takes two characters.
-        const std::string_view data = uri.substr(marker + MARKER.size());
-        if (data.size() < 2 || !isBase64(data[0]) || !isBase64(data[1]))
+        // On to the closing quote.
+        for (at = first; at < text.size() && text[at] != '"'; ++at)
         {
-            json[at + 1] = 'D';
+            if (text[at] == '\\')
+            {
+                ++at;  // the escaped character does not end the string
+            }
         }
     }
 }

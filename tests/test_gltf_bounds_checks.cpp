@@ -24,6 +24,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1442,6 +1443,36 @@ TEST_F(GltfIndexRangeTest, AnExrFileIsMeasuredBeforeItIsDecoded_1601)
     ASSERT_EQ(model->m_textures.size(), 1u);
     EXPECT_EQ(model->m_textures[0], rm.getDefaultTexture());
     EXPECT_EQ(Testing::countWarningsContaining(leftOut), before + 1);
+}
+
+// JSON may write any character as a code, and a slash with a backslash before it.
+TEST_F(GltfBoundsChecksTest, ADataUriWithEscapedSlashesIsNotEmpty_1757)
+{
+    // Four bytes of 255. An escaped quote in a name must not hide the URI.
+    writeGltf(R"({"asset": {"version": "2.0"}, "buffers": [{"name": "a \" b", "byteLength": 4,
+        "uri": "data:application\/octet-stream;base64,\/\/\/\/\/w=="}]})");
+    ResourceManager rm;
+    EXPECT_NE(GltfLoader::load(m_gltfPath.string(), rm), nullptr);
+}
+
+TEST_F(GltfIndexRangeTest, AnEmptyDataUriIsFoundHoweverItIsWritten_1757)
+{
+    std::string codes;
+    for (const char c : std::string("data:image/png;base64,"))
+    {
+        std::array<char, 8> code{};
+        std::snprintf(code.data(), code.size(), "\\u%04x", static_cast<unsigned int>(c));
+        codes += code.data();
+    }
+    std::ofstream{m_path} << gltfWithImages(std::string(kEmbedded)
+        + R"(, {"uri": "data:image\/png;base64,"}, {"uri": ")" + codes + R"("})", kWholePng);
+    ResourceManager rm;
+    const auto model = GltfLoader::load(m_path.string(), rm);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_textures.size(), 3u);
+    EXPECT_NE(model->m_textures[0], rm.getDefaultTexture());
+    EXPECT_EQ(model->m_textures[1], rm.getDefaultTexture());
+    EXPECT_EQ(model->m_textures[2], rm.getDefaultTexture());
 }
 
 }  // namespace Vestige::GltfBoundsChecks::Test
