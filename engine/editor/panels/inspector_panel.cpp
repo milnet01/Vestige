@@ -2109,13 +2109,16 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
     if (ImGui::TreeNodeEx("Emission", ImGuiTreeNodeFlags_DefaultOpen))
     {
         EditTracker tr;
-        tr.track(ImGui::DragFloat("Rate", &cfg.emissionRate, 1.0f, 0.0f, 10000.0f, "%.0f/s"));
+        tr.track(ImGui::DragFloat("Rate", &cfg.emissionRate, 1.0f, 0.0f, 10000.0f, "%.0f/s",
+                                  ImGuiSliderFlags_AlwaysClamp));
         tr.track(ImGui::DragInt("Max Particles", &cfg.maxParticles, 10.0f, 1,
-                                ParticleEmitterConfig::MAX_PARTICLES));
+                                ParticleEmitterConfig::MAX_PARTICLES, "%d",
+                                ImGuiSliderFlags_AlwaysClamp));
         tr.track(ImGui::Checkbox("Looping", &cfg.looping));
         if (!cfg.looping)
         {
-            tr.track(ImGui::DragFloat("Duration", &cfg.duration, 0.1f, 0.1f, 60.0f, "%.1f s"));
+            tr.track(ImGui::DragFloat("Duration", &cfg.duration, 0.1f, 0.1f, 60.0f, "%.1f s",
+                                      ImGuiSliderFlags_AlwaysClamp));
         }
 
         if (auto dragBefore = s_drag.commitBefore(tr, before, entity.getId()))
@@ -2132,11 +2135,14 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
     {
         EditTracker tr;
         tr.track(ImGui::DragFloatRange2("Lifetime", &cfg.startLifetimeMin, &cfg.startLifetimeMax,
-                                         0.05f, 0.01f, 30.0f, "%.2f s", "%.2f s"));
+                                         0.05f, 0.01f, 30.0f, "%.2f s", "%.2f s",
+                                         ImGuiSliderFlags_AlwaysClamp));
         tr.track(ImGui::DragFloatRange2("Speed", &cfg.startSpeedMin, &cfg.startSpeedMax,
-                                         0.1f, 0.0f, 100.0f, "%.1f", "%.1f"));
+                                         0.1f, 0.0f, 100.0f, "%.1f", "%.1f",
+                                         ImGuiSliderFlags_AlwaysClamp));
         tr.track(ImGui::DragFloatRange2("Size", &cfg.startSizeMin, &cfg.startSizeMax,
-                                         0.01f, 0.001f, 10.0f, "%.3f", "%.3f"));
+                                         0.01f, 0.001f, 10.0f, "%.3f", "%.3f",
+                                         ImGuiSliderFlags_AlwaysClamp));
         tr.track(ImGui::ColorEdit4("Start Color", &cfg.startColor.x));
 
         if (auto dragBefore = s_drag.commitBefore(tr, before, entity.getId()))
@@ -2166,14 +2172,18 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         switch (cfg.shape)
         {
             case ParticleEmitterConfig::Shape::SPHERE:
-                tr.track(ImGui::DragFloat("Radius", &cfg.shapeRadius, 0.1f, 0.0f, 50.0f));
+                tr.track(ImGui::DragFloat("Radius", &cfg.shapeRadius, 0.1f, 0.0f, 50.0f, "%.3f",
+                                          ImGuiSliderFlags_AlwaysClamp));
                 break;
             case ParticleEmitterConfig::Shape::CONE:
-                tr.track(ImGui::DragFloat("Radius", &cfg.shapeRadius, 0.1f, 0.0f, 50.0f));
-                tr.track(ImGui::DragFloat("Cone Angle", &cfg.shapeConeAngle, 1.0f, 1.0f, 89.0f, "%.0f deg"));
+                tr.track(ImGui::DragFloat("Radius", &cfg.shapeRadius, 0.1f, 0.0f, 50.0f, "%.3f",
+                                          ImGuiSliderFlags_AlwaysClamp));
+                tr.track(ImGui::DragFloat("Cone Angle", &cfg.shapeConeAngle, 1.0f, 1.0f, 89.0f, "%.0f deg",
+                                          ImGuiSliderFlags_AlwaysClamp));
                 break;
             case ParticleEmitterConfig::Shape::BOX:
-                tr.track(ImGui::DragFloat3("Box Size", &cfg.shapeBoxSize.x, 0.1f, 0.0f, 50.0f));
+                tr.track(ImGui::DragFloat3("Box Size", &cfg.shapeBoxSize.x, 0.1f, 0.0f, 50.0f, "%.3f",
+                                           ImGuiSliderFlags_AlwaysClamp));
                 break;
             case ParticleEmitterConfig::Shape::POINT:
             default:
@@ -2250,7 +2260,8 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
     if (ImGui::TreeNodeEx("Forces"))
     {
         EditTracker tr;
-        tr.track(ImGui::DragFloat3("Gravity", &cfg.gravity.x, 0.1f, -50.0f, 50.0f));
+        tr.track(ImGui::DragFloat3("Gravity", &cfg.gravity.x, 0.1f, -50.0f, 50.0f, "%.3f",
+                                   ImGuiSliderFlags_AlwaysClamp));
 
         if (auto dragBefore = s_drag.commitBefore(tr, before, entity.getId()))
         {
@@ -2305,9 +2316,12 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         if (cfg.emitsLight)
         {
             tr.track(ImGui::ColorEdit3("Light Color", &cfg.lightColor.x));
-            tr.track(ImGui::DragFloat("Light Range", &cfg.lightRange, 0.1f, 0.5f, 50.0f, "%.1f m"));
-            tr.track(ImGui::DragFloat("Light Intensity", &cfg.lightIntensity, 0.05f, 0.0f, 10.0f, "%.2f"));
-            tr.track(ImGui::DragFloat("Flicker Speed", &cfg.flickerSpeed, 0.5f, 1.0f, 30.0f, "%.1f"));
+            tr.track(ImGui::DragFloat("Light Range", &cfg.lightRange, 0.1f, 0.5f, 50.0f, "%.1f m",
+                                      ImGuiSliderFlags_AlwaysClamp));
+            tr.track(ImGui::DragFloat("Light Intensity", &cfg.lightIntensity, 0.05f, 0.0f, 10.0f, "%.2f",
+                                      ImGuiSliderFlags_AlwaysClamp));
+            tr.track(ImGui::DragFloat("Flicker Speed", &cfg.flickerSpeed, 0.5f, 1.0f, 30.0f, "%.1f",
+                                      ImGuiSliderFlags_AlwaysClamp));
         }
 
         if (auto dragBefore = s_drag.commitBefore(tr, before, entity.getId()))
@@ -2564,7 +2578,8 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
         if (config.reflectionMode == WaterReflectionMode::PLANAR)
         {
             float resScale = config.reflectionResolutionScale;
-            bool resChanged = ImGui::SliderFloat("Reflection Resolution", &resScale, 0.1f, 1.0f, "%.2f");
+            bool resChanged = ImGui::SliderFloat("Reflection Resolution", &resScale, 0.1f, 1.0f, "%.2f",
+                                                 ImGuiSliderFlags_AlwaysClamp);
             tr.track(resChanged);
             if (resChanged)
             {
@@ -2578,7 +2593,8 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
                               "Disabling saves a full scene render pass,\n"
                               "and removes shore foam and soft shore edges.");
 
-        tr.track(ImGui::SliderFloat("Turbidity", &config.turbidity, 0.0f, 1.0f, "%.2f"));
+        tr.track(ImGui::SliderFloat("Turbidity", &config.turbidity, 0.0f, 1.0f, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp));
         ImGui::SetItemTooltip("Suspended silt and organics.\n"
                               "0 = clear water (blue, see-through);\n"
                               "higher = green-brown and opaque within a short depth.");
@@ -2594,25 +2610,34 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
         ImGui::Separator();
 
         // --- Surface detail ---
-        tr.track(ImGui::SliderFloat("Normal Strength", &config.normalStrength, 0.0f, 3.0f));
-        tr.track(ImGui::SliderFloat("DuDv Strength", &config.dudvStrength, 0.0f, 0.1f, "%.4f"));
-        tr.track(ImGui::SliderFloat("Flow Speed", &config.flowSpeed, 0.0f, 2.0f));
-        tr.track(ImGui::SliderFloat("Specular Power", &config.specularPower, 1.0f, 512.0f));
+        tr.track(ImGui::SliderFloat("Normal Strength", &config.normalStrength, 0.0f, 3.0f, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::SliderFloat("DuDv Strength", &config.dudvStrength, 0.0f, 0.1f, "%.4f",
+                                    ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::SliderFloat("Flow Speed", &config.flowSpeed, 0.0f, 2.0f, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::SliderFloat("Specular Power", &config.specularPower, 1.0f, 512.0f, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp));
 
         ImGui::Spacing();
         ImGui::Separator();
 
         // --- Waves ---
-        tr.track(ImGui::SliderInt("Wave Count", &config.numWaves, 0, WaterSurfaceConfig::MAX_WAVES));
-        for (int i = 0; i < config.numWaves; ++i)
+        tr.track(ImGui::SliderInt("Wave Count", &config.numWaves, 0, WaterSurfaceConfig::MAX_WAVES, "%d",
+                                  ImGuiSliderFlags_AlwaysClamp));
+        for (int i = 0; i < config.numWaves && i < WaterSurfaceConfig::MAX_WAVES; ++i)
         {
             ImGui::PushID(i);
             if (ImGui::TreeNode("Wave", "Wave %d", i + 1))
             {
-                tr.track(ImGui::SliderFloat("Amplitude", &config.waves[i].amplitude, 0.0f, 0.1f, "%.4f"));
-                tr.track(ImGui::SliderFloat("Wavelength", &config.waves[i].wavelength, 0.1f, 10.0f));
-                tr.track(ImGui::SliderFloat("Speed", &config.waves[i].speed, 0.0f, 2.0f));
-                tr.track(ImGui::SliderFloat("Direction", &config.waves[i].direction, 0.0f, 360.0f, "%.0f deg"));
+                tr.track(ImGui::SliderFloat("Amplitude", &config.waves[i].amplitude, 0.0f, 0.1f, "%.4f",
+                                            ImGuiSliderFlags_AlwaysClamp));
+                tr.track(ImGui::SliderFloat("Wavelength", &config.waves[i].wavelength, 0.1f, 10.0f, "%.3f",
+                                            ImGuiSliderFlags_AlwaysClamp));
+                tr.track(ImGui::SliderFloat("Speed", &config.waves[i].speed, 0.0f, 2.0f, "%.3f",
+                                            ImGuiSliderFlags_AlwaysClamp));
+                tr.track(ImGui::SliderFloat("Direction", &config.waves[i].direction, 0.0f, 360.0f, "%.0f deg",
+                                            ImGuiSliderFlags_AlwaysClamp));
                 ImGui::TreePop();
             }
             ImGui::PopID();
@@ -2625,8 +2650,10 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
         tr.track(ImGui::Checkbox("Enable Caustics", &config.causticsEnabled));
         if (config.causticsEnabled)
         {
-            tr.track(ImGui::SliderFloat("Caustics Intensity", &config.causticsIntensity, 0.0f, 1.0f));
-            tr.track(ImGui::SliderFloat("Caustics Scale", &config.causticsScale, 0.01f, 0.5f));
+            tr.track(ImGui::SliderFloat("Caustics Intensity", &config.causticsIntensity, 0.0f, 1.0f, "%.3f",
+                                        ImGuiSliderFlags_AlwaysClamp));
+            tr.track(ImGui::SliderFloat("Caustics Scale", &config.causticsScale, 0.01f, 0.5f, "%.3f",
+                                        ImGuiSliderFlags_AlwaysClamp));
         }
 
         // --- Quality ---
@@ -2646,9 +2673,12 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
         // --- Geometry ---
         ImGui::Spacing();
         ImGui::Separator();
-        tr.track(ImGui::SliderFloat("Width", &config.width, 1.0f, 100.0f));
-        tr.track(ImGui::SliderFloat("Depth", &config.depth, 1.0f, 100.0f));
-        tr.track(ImGui::SliderInt("Grid Resolution", &config.gridResolution, 16, 256));
+        tr.track(ImGui::SliderFloat("Width", &config.width, 1.0f, 100.0f, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::SliderFloat("Depth", &config.depth, 1.0f, 100.0f, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::SliderInt("Grid Resolution", &config.gridResolution, 16, 256, "%d",
+                                  ImGuiSliderFlags_AlwaysClamp));
 
         if (auto dragBefore = s_drag.commitBefore(tr, before, entity.getId()))
         {

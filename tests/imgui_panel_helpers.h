@@ -104,6 +104,32 @@ public:
         return at.has_value();
     }
 
+    /// Ctrl+clicks a slider or drag field, which makes it a text box, types
+    /// @a text over its value and presses Enter.
+    bool type(ImGuiID id, const char* text)
+    {
+        const auto at = find(id);
+        if (at)
+        {
+            ImGuiIO& io = ImGui::GetIO();
+            io.AddKeyEvent(ImGuiMod_Ctrl, true);
+            io.AddMouseButtonEvent(0, true);
+            frames();
+            io.AddMouseButtonEvent(0, false);
+            frames();
+            io.AddKeyEvent(ImGuiKey_A, true);
+            frames();
+            io.AddKeyEvent(ImGuiKey_A, false);
+            io.AddKeyEvent(ImGuiMod_Ctrl, false);
+            frames();
+            io.AddInputCharactersUTF8(text);
+            frames();
+            press(ImGuiKey_Enter);
+            frames(30);
+        }
+        return at.has_value();
+    }
+
     void press(ImGuiKey key)
     {
         ImGui::GetIO().AddKeyEvent(key, true);

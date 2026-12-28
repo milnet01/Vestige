@@ -90,6 +90,24 @@ protected:
     }
 };
 
+TEST_F(TerrainEditUndoTest, ATypedBrushSizeStaysInsideItsLimits_1585)
+{
+    TerrainBrush brush;
+    TerrainPanel panel;
+    panel.setOpen(true);
+    PanelDriver ui([&]() { panel.draw(brush, m_terrain, m_history); });
+    ui.frames(2);
+    for (const char* tab : {"Sculpt", "Paint"})
+    {
+        const ImGuiID tabId = PanelDriver::tabId("Terrain", "TerrainTabs", tab);
+        ASSERT_TRUE(ui.click(tabId));
+        ASSERT_TRUE(ui.type(ImHashStr("Radius", 0, tabId), "9000"));
+        EXPECT_FLOAT_EQ(brush.radius, 50.0f) << tab;
+        ASSERT_TRUE(ui.type(ImHashStr("Radius", 0, tabId), "-4"));
+        EXPECT_FLOAT_EQ(brush.radius, 1.0f) << tab;
+    }
+}
+
 TEST_F(TerrainEditUndoTest, GenerateAndLoadAreUndoSteps_1596)
 {
     TerrainBrush brush;

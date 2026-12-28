@@ -106,6 +106,19 @@ TEST_F(FogPanelUndoTest, TheOtherTabsAreRecordedToo_1671)
     EXPECT_FALSE(m_history.isDirty());
 }
 
+// The fog shader loops once per octave, so a huge count typed here would stall
+// the graphics card.
+TEST_F(FogPanelUndoTest, ATypedOctaveCountStaysInsideItsLimits_1585)
+{
+    ASSERT_TRUE(m_ui->click(tab("Volumetric")));
+    if (!m_renderer->getVolumetricFogParams().noise.enabled)
+    {
+        ASSERT_TRUE(m_ui->click(item("Volumetric", "Noise enabled")));
+    }
+    ASSERT_TRUE(m_ui->type(item("Volumetric", "Octaves"), "100000"));
+    EXPECT_EQ(m_renderer->getVolumetricFogParams().noise.octaves, 5);
+}
+
 // Closed by the Window menu while a widget is held.
 TEST_F(FogPanelUndoTest, ClosingThePanelInTheMiddleOfAnEditKeepsIt_1671)
 {

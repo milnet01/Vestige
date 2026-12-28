@@ -7,6 +7,7 @@
 
 #include "imgui_panel_helpers.h"
 
+#include "audio/audio_occlusion.h"
 #include "core/settings.h"
 #include "core/settings_editor.h"
 #include "editor/panels/settings_editor_panel.h"
@@ -40,6 +41,20 @@ ImGuiWindow* childWindow(const char* part)
 }
 
 } // namespace
+
+TEST(SettingsEditorTypedLimits, OcclusionRays_1585)
+{
+    SettingsEditor editor{Settings{}, {}};
+    SettingsEditorPanel panel;
+    panel.initialize(&editor, nullptr, std::filesystem::path("unused-settings.json"));
+    panel.open();
+    Vestige::Test::PanelDriver driver([&]() { panel.draw(); }, ImVec2(800.0f, 1000.0f));
+    driver.frames(2);
+    ASSERT_TRUE(driver.click(childWindow("##settings_sidebar")->GetID("Audio")));
+    ASSERT_TRUE(driver.type(childWindow("##settings_content")->GetID("Occlusion detail (rays)"),
+                            "50000"));
+    EXPECT_EQ(editor.pending().audio.occlusionRayCount, kMaxOcclusionRayCount);
+}
 
 TEST(SettingsEditorRebind, ClickingABindingCapturesTheNextButton_1591)
 {

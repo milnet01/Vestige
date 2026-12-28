@@ -180,6 +180,7 @@ add_executable(vestige_tests
     test_renderer_window_resize.cpp
     test_material_json.cpp
     test_inspector_transform_undo.cpp
+    test_inspector_typed_limits.cpp
     test_hierarchy_delete_key.cpp
     test_terrain_panel_tabs.cpp
     test_terrain_edit_undo.cpp

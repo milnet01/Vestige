@@ -303,7 +303,8 @@ bool FogPanel::drawVolumetricTab(Renderer& renderer)
     {
         vChanged |= ImGui::DragFloat("Frequency (cyc/m)", &v.noise.frequency, 0.001f, 0.0f, 1.0f, "%.3f");
         vChanged |= ImGui::DragFloat("Strength",          &v.noise.strength,  0.01f, 0.0f, 1.0f, "%.2f");
-        vChanged |= ImGui::SliderInt("Octaves",           &v.noise.octaves,   1, 5);
+        vChanged |= ImGui::SliderInt("Octaves",           &v.noise.octaves,   1, 5, "%d",
+                                     ImGuiSliderFlags_AlwaysClamp);
         vChanged |= ImGui::DragFloat3("Wind (m/s)",       &v.noise.windVelocity.x, 0.05f, -10.0f, 10.0f, "%.2f");
     }
     if (vChanged)

@@ -109,9 +109,12 @@ void TerrainPanel::drawSculptSection(TerrainBrush& brush)
     ImGui::Spacing();
 
     // Brush parameters
-    ImGui::SliderFloat("Radius", &brush.radius, 1.0f, 50.0f, "%.1f m");
-    ImGui::SliderFloat("Strength", &brush.strength, 0.01f, 2.0f, "%.2f");
-    ImGui::SliderFloat("Falloff", &brush.falloff, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("Radius", &brush.radius, 1.0f, 50.0f, "%.1f m",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Strength", &brush.strength, 0.01f, 2.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Falloff", &brush.falloff, 0.0f, 1.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
 
     ImGui::Spacing();
 
@@ -175,9 +178,12 @@ void TerrainPanel::drawPaintSection(TerrainBrush& brush, Terrain& terrain, Comma
     ImGui::Spacing();
 
     // Brush parameters
-    ImGui::SliderFloat("Radius", &brush.radius, 1.0f, 50.0f, "%.1f m");
-    ImGui::SliderFloat("Strength", &brush.strength, 0.01f, 2.0f, "%.2f");
-    ImGui::SliderFloat("Falloff", &brush.falloff, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("Radius", &brush.radius, 1.0f, 50.0f, "%.1f m",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Strength", &brush.strength, 0.01f, 2.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Falloff", &brush.falloff, 0.0f, 1.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
 
     ImGui::Spacing();
     ImGui::TextWrapped("Hold LMB on terrain to paint. "

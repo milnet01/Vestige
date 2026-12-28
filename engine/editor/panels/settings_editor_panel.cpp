@@ -436,7 +436,8 @@ void SettingsEditorPanel::drawAudioTab()
     // Tunables only matter while occlusion is on.
     ImGui::BeginDisabled(!p.audio.occlusionEnabled);
     int rays = p.audio.occlusionRayCount;
-    if (ImGui::SliderInt("Occlusion detail (rays)", &rays, 1, kMaxOcclusionRayCount))
+    if (ImGui::SliderInt("Occlusion detail (rays)", &rays, 1, kMaxOcclusionRayCount, "%d",
+                         ImGuiSliderFlags_AlwaysClamp))
     {
         m_editor->mutate([rays](Settings& s) { s.audio.occlusionRayCount = rays; });
     }
