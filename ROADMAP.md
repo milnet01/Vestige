@@ -28207,6 +28207,21 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   Ready-made sets (Quality, Balanced, Performance) stay the normal choice; the chain is under Custom.
   User, 2026-12-28 (third message): scope settled as "all upscalers we are allowed to ship". This replaces "ideally every technique" above. An upscaler whose licence does not let us ship it is out of scope for this item, the optional user-added plug-in included.
   Vestige's own upscaler is wanted too, probably after 1.0.0: separate item.
+  Research 2026-12-28 (makers' pages and licence files; read licence wording again in the file before shipping):
+  Usable on today's OpenGL, none of them machine learning:
+  - Spatial: AMD FSR 1.1 (MIT), NVIDIA Image Scaling 1.0.3 (MIT), Qualcomm SGSR 1 (BSD-3).
+  - Temporal: Qualcomm SGSR 2 (BSD-3, GLSL, tuned for phones); AMD FSR 3.1.6 by porting the shaders its SDK lists as MIT (another project merged an OpenGL 4.6 port on 2026-12-20: github.com/demianblogan/Abomination/pull/62; its licence not checked); FSR 2.2.1 by a community OpenGL port. Arm ASR (MIT) is an FSR 2.2.2 relative for phones.
+  Needs the Vulkan backend or OpenGL-Vulkan sharing, all machine learning, all closed binaries:
+  - AMD FSR 4.1.2 (2026-10-28): now runs on the RX 6000 series, 2.18 ms at 1080p on an RX 6600, Windows only. This replaces 3D_E-0659's reason for rejecting it.
+  - Intel XeSS (SDK 3.0.2): any maker's card with the needed features, Windows only; cost on RDNA2 not published.
+  - NVIDIA DLSS 4.5 (SDK 310.9.16): Windows and Linux, RTX cards only; its licence asks for attribution and notice to NVIDIA.
+  Whether this MIT project may ship these three binaries is not settled: a licence reading per maker is part of the spec.
+  Open machine learning: Arm Neural Super Sampling publishes weights, but needs Vulkan ML extensions and its model licence is unread. A 2026 research network (Frozen History) has MIT code and no weights. No official machine-learning upscaler runs on Linux with an RX 6600.
+  Leave out: community projects that take models out of the makers' DLLs; the makers forbid it.
+  Full table with sources: docs are not written yet; the spec carries it.
+  Checked 2026-12-28 on the RX 6600, Mesa 26.2.8: the driver lists
+  GL_EXT_memory_object_fd and GL_EXT_semaphore_fd, so OpenGL-Vulkan
+  sharing is possible there on Linux (listed, not tried).
   **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
   Kind: feature.
   Source: user-request-2026-12-28.
