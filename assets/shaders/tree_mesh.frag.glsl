@@ -104,7 +104,8 @@ float calcTreeShadow()
     for (int i = 0; i < 4; i++)
     {
         vec2 offset = rot * samples[i] * 1.5 * texelSize;
-        float d = texture(u_cascadeShadowMap, vec3(proj.xy + offset, float(cascade))).r;
+        // The shadow map has one level; textureLod because main() discards first.
+        float d = textureLod(u_cascadeShadowMap, vec3(proj.xy + offset, float(cascade)), 0.0).r;
         shadow += (proj.z - bias > d) ? 1.0 : 0.0;
     }
 
@@ -130,6 +131,41 @@ float grassTranslucency(vec3 viewDir, vec3 lightDir)
 
 void main()
 {
+    // Everything that needs the neighbouring pixels (mip-mapped samples,
+    // dFdx, fwidth) comes before the first discard: once a pixel is discarded,
+    // its neighbours' derivatives are undefined.
+    vec3 base;
+    float texAlpha = 1.0;
+    float cov = 1.0;   // T10 alpha-to-coverage edge coverage (leaf cards)
+    if (u_hasTexture)
+    {
+        vec4 texel = texture(u_texture, v_texCoord);
+        base = texel.rgb;
+        texAlpha = texel.a;
+        if (u_useAlphaTest)
+        {
+            // T10 coverage-preservation: mips wash out the leaf mask with distance,
+            // thinning the canopy. Rescale by the mip level to hold density
+            // (Ben Golus, _MipScale = 0.25).
+            vec2 texSize = vec2(textureSize(u_texture, 0));
+            texAlpha *= 1.0 + calcMipLevel(v_texCoord * texSize) * 0.25;
+            // One-pixel-wide soft coverage for alpha-to-coverage (used only in MSAA_4X;
+            // in the other AA modes fragColor.a stays 1.0 → crisp opaque cutout).
+            cov = clamp((texAlpha - u_alphaCutoff) / max(fwidth(texAlpha), 1e-4) + 0.5, 0.0, 1.0);
+        }
+    }
+    else
+    {
+        base = u_albedo;
+    }
+    vec3 normalTexel = vec3(0.0);
+    if (u_hasDirectionalLight && u_hasNormalMap)
+    {
+        // Leaf cards fetch one mip coarser (+1 bias) to curb high-frequency
+        // shimmer; bark 0.
+        normalTexel = texture(u_normalMap, v_texCoord, u_useAlphaTest ? 1.0 : 0.0).xyz;
+    }
+
     // T9 — screen-door LOD crossfade
     // (phase_10_meadow_realism_c_trees_closeup_design.md §4.2). v_alpha is a
     // SIGNED dissolve: +1 = solid (never discards). During a crossfade band the two
@@ -147,33 +183,8 @@ void main()
     {
         if (dither < -v_alpha) discard;   // incoming: keep noise >= |v_alpha|
     }
-
-    vec3 base;
-    float texAlpha = 1.0;
-    float cov = 1.0;   // T10 alpha-to-coverage edge coverage (leaf cards)
-    if (u_hasTexture)
-    {
-        vec4 texel = texture(u_texture, v_texCoord);
-        base = texel.rgb;
-        texAlpha = texel.a;
-        if (u_useAlphaTest)
-        {
-            // T10 coverage-preservation: mips wash out the leaf mask with distance,
-            // thinning the canopy. Rescale by the mip level to hold density
-            // (Ben Golus, _MipScale = 0.25).
-            vec2 texSize = vec2(textureSize(u_texture, 0));
-            texAlpha *= 1.0 + calcMipLevel(v_texCoord * texSize) * 0.25;
-            if (texAlpha < u_alphaCutoff)
-                discard;
-            // One-pixel-wide soft coverage for alpha-to-coverage (used only in MSAA_4X;
-            // in the other AA modes fragColor.a stays 1.0 → crisp opaque cutout).
-            cov = clamp((texAlpha - u_alphaCutoff) / max(fwidth(texAlpha), 1e-4) + 0.5, 0.0, 1.0);
-        }
-    }
-    else
-    {
-        base = u_albedo;
-    }
+    if (u_hasTexture && u_useAlphaTest && texAlpha < u_alphaCutoff)
+        discard;
 
     vec3 finalColor;
     if (u_hasDirectionalLight)
@@ -181,13 +192,12 @@ void main()
         vec3 Ng = normalize(v_normal);
         // Per-pixel normal from the tangent-space map (T8). No viewer flip: the
         // leaf term below is abs()-based (two-sided) so a per-pixel N inherits the
-        // "backlit underside never black" guarantee by construction. Leaf cards
-        // fetch one mip coarser (+1 bias) to curb high-frequency shimmer; bark 0.
+        // "backlit underside never black" guarantee by construction.
         vec3 N;
         if (u_hasNormalMap)
         {
             mat3 TBN = mat3(normalize(v_tangent), normalize(v_bitangent), Ng);
-            vec3 nts = texture(u_normalMap, v_texCoord, u_useAlphaTest ? 1.0 : 0.0).xyz * 2.0 - 1.0;
+            vec3 nts = normalTexel * 2.0 - 1.0;
             N = normalize(TBN * nts);
         }
         else

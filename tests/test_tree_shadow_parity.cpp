@@ -3,7 +3,8 @@
 
 /// @file test_tree_shadow_parity.cpp
 /// @brief Pins the copied screen-door dissolve between the tree's visible pass
-///        and its shadow caster (3D_E-0685).
+///        and its shadow caster (3D_E-0685), and that both take their texture
+///        derivatives before it (3D_E-1632).
 ///
 /// There is no GLSL `#include`, so `tree_shadow.frag.glsl` carries its own
 /// copy of `interleavedGradientNoise` and of the signed dissolve that uses it.
@@ -103,4 +104,30 @@ TEST(TreeShadowParity, AlphaMipRescaleMatchesTheVisiblePass)
     EXPECT_NE(shadow.find(rescale.str()), std::string::npos)
         << "tree_shadow.frag.glsl does not apply the visible pass's alpha rescale \""
         << rescale.str() << "\"";
+}
+
+// 3D_E-1632: a mip-mapped sample or a derivative compares a pixel with its
+// neighbours, and is undefined once one of them has been discarded.
+TEST(TreeShadowParity, NothingAfterTheFirstDiscardNeedsNeighbouringPixels)
+{
+    const std::regex needsNeighbours("\\b(texture|dFdx|dFdy|fwidth|calcMipLevel) ?\\(");
+    for (const char* name : {"tree_mesh.frag.glsl", "tree_shadow.frag.glsl"})
+    {
+        const std::string src = readShaderFile(name);
+        const std::string body = normalise(extractGlslFunction(src, "main"));
+        const size_t firstDiscard = body.find("discard");
+        ASSERT_NE(firstDiscard, std::string::npos) << name;
+        ASSERT_TRUE(std::regex_search(body, needsNeighbours)) << name << ": nothing was tested";
+
+        const std::string after = body.substr(firstDiscard);
+        std::smatch found;
+        EXPECT_FALSE(std::regex_search(after, found, needsNeighbours))
+            << name << " calls " << found.str() << " after a discard";
+    }
+
+    // main() of the visible pass samples the shadow map after it discards.
+    const std::string shadow =
+        normalise(extractGlslFunction(readShaderFile("tree_mesh.frag.glsl"), "calcTreeShadow"));
+    ASSERT_FALSE(shadow.empty());
+    EXPECT_FALSE(std::regex_search(shadow, needsNeighbours));
 }

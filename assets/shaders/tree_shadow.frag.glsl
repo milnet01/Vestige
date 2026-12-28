@@ -59,6 +59,26 @@ vec4 giRsmFluxDirectional(vec3 albedo, vec3 radiance, vec3 normal, vec3 lightDir
 
 void main()
 {
+    // The texture work comes before the first discard: once a pixel is
+    // discarded, its neighbours' derivatives are undefined.
+    vec3 albedo = u_albedoFactor;
+    bool cutOut = false;
+    if (u_hasTexture)
+    {
+        vec4 texel = texture(u_texture, v_texCoord);
+        // Leaf cutout — drop transparent texels so only the leaf silhouette
+        // casts (bark is opaque: u_useAlphaTest false → none dropped). Alpha is
+        // rescaled by mip level as in tree_mesh.frag, so distant canopies cast
+        // as densely as they draw (Ben Golus, _MipScale = 0.25).
+        if (u_useAlphaTest)
+        {
+            vec2 texSize = vec2(textureSize(u_texture, 0));
+            float texAlpha = texel.a * (1.0 + calcMipLevel(v_texCoord * texSize) * 0.25);
+            cutOut = texAlpha < u_alphaCutoff;
+        }
+        albedo *= texel.rgb;
+    }
+
     // T9 signed screen-door dissolve — matches tree_mesh.frag so the ground shadow
     // crossfades/fades with the drawn canopy instead of snapping at tier boundaries.
     float dither = interleavedGradientNoise(gl_FragCoord.xy);
@@ -70,25 +90,9 @@ void main()
     {
         if (dither < -v_alpha) discard;   // incoming: keep noise >= |v_alpha|
     }
-
-    vec3 albedo = u_albedoFactor;
-    if (u_hasTexture)
+    if (cutOut)
     {
-        vec4 texel = texture(u_texture, v_texCoord);
-        // Leaf cutout — discard transparent texels so only the leaf silhouette
-        // casts (bark is opaque: u_useAlphaTest false → no discard). Alpha is
-        // rescaled by mip level as in tree_mesh.frag, so distant canopies cast
-        // as densely as they draw (Ben Golus, _MipScale = 0.25).
-        if (u_useAlphaTest)
-        {
-            vec2 texSize = vec2(textureSize(u_texture, 0));
-            float texAlpha = texel.a * (1.0 + calcMipLevel(v_texCoord * texSize) * 0.25);
-            if (texAlpha < u_alphaCutoff)
-            {
-                discard;
-            }
-        }
-        albedo *= texel.rgb;
+        discard;
     }
 
     fluxOut = giRsmFluxDirectional(albedo, u_lightRadiance, v_worldNormal, u_lightDir);
