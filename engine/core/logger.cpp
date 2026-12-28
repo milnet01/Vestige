@@ -187,8 +187,14 @@ void Logger::openLogFile(const std::string& directory)
     }
 #endif
 
-    s_logFile.open(filename.str(), std::ios::out | std::ios::trunc);
-    if (s_logFile.is_open())
+    bool isOpen = false;
+    {
+        // info() below takes the lock itself, so it is released first.
+        std::lock_guard<std::mutex> lock(s_logMutex);
+        s_logFile.open(filename.str(), std::ios::out | std::ios::trunc);
+        isOpen = s_logFile.is_open();
+    }
+    if (isOpen)
     {
         pruneOldLogFiles(directory);
         info("Log file opened: " + fileNameForLog(filename.str()));
@@ -201,6 +207,8 @@ void Logger::openLogFile(const std::string& directory)
 
 void Logger::closeLogFile()
 {
+    // A worker may be writing a line to the stream right now.
+    std::lock_guard<std::mutex> lock(s_logMutex);
     if (s_logFile.is_open())
     {
         s_logFile.flush();

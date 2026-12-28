@@ -8,6 +8,10 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
+#include <future>
+#include <iostream>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <vector>
@@ -156,4 +160,69 @@ TEST_F(LoggerTest, ConcurrentLoggingRespectsRingBufferCap_F9)
     });
 
     EXPECT_EQ(Logger::getEntries().size(), Logger::MAX_ENTRIES);
+}
+
+namespace
+{
+
+/// Holds up whoever writes to it until release() is called.
+class StuckOutput : public std::streambuf
+{
+public:
+    void waitForAWriter() { m_reached.get_future().wait(); }
+    void release() { m_released.set_value(); }
+
+protected:
+    std::streamsize xsputn(const char*, std::streamsize count) override
+    {
+        hold();
+        return count;
+    }
+    int_type overflow(int_type c) override
+    {
+        hold();
+        return traits_type::not_eof(c);
+    }
+
+private:
+    void hold()
+    {
+        if (!m_isHeld)
+        {
+            m_isHeld = true;
+            m_reached.set_value();
+            m_released.get_future().wait();
+        }
+    }
+
+    bool m_isHeld = false;
+    std::promise<void> m_reached;
+    std::promise<void> m_released;
+};
+
+} // namespace
+
+// A job may still be writing a line when the engine closes the file at exit.
+TEST_F(LoggerTest, ClosingTheFileWaitsForALineBeingWritten_1528)
+{
+    Logger::setLevel(LogLevel::Info);
+    StuckOutput output;
+    std::streambuf* const console = std::cout.rdbuf(&output);
+    std::thread job([]() { Logger::info("a line from a job"); });
+    output.waitForAWriter();
+
+    std::atomic<bool> isClosed{false};
+    std::thread closer([&isClosed]()
+    {
+        Logger::closeLogFile();
+        isClosed = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const bool closedMidLine = isClosed;
+    output.release();
+    job.join();
+    closer.join();
+    std::cout.rdbuf(console);
+    EXPECT_FALSE(closedMidLine) << "the file was closed under the line being written";
+    EXPECT_TRUE(isClosed);
 }
