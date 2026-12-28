@@ -77,6 +77,13 @@ std::vector<LoadedAcousticProbe> loadAcousticsIndex(const std::string& sceneSour
     {
         return probes;  // Unbaked scene — caller falls back to authored zones.
     }
+    // The echo files are held to the same rule when they are read.
+    if (PathSandbox::validateDirectlyInFolder(indexPath, sidecarDir).empty())
+    {
+        Logger::warning("[ReverbSystem] " + indexPath.string()
+                        + " is not read: it, or its folder, is a link");
+        return probes;
+    }
 
     // A bake of a large scene is well under these; more is not an index.
     constexpr std::uintmax_t MAX_INDEX_BYTES = 4ULL * 1024ULL * 1024ULL;

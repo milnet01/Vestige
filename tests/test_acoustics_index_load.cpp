@@ -55,6 +55,23 @@ std::string writeIndexBeside(const fs::path& sceneJsonPath, const nlohmann::json
 
 } // namespace
 
+TEST(AcousticsIndexLoad, AnIndexInALinkedFolderIsNotRead)
+{
+    const Testing::ScopedTempDir dirScope = uniqueDir("linked");
+    const fs::path& dir = dirScope.path();
+    fs::create_directories(dir / "real");
+    fs::create_directories(dir / "pack");
+    const nlohmann::json idx = nlohmann::json::parse(
+        R"({"version":2,"probes":[{"id":1,"position":[1,2,3],"ir":"probe_1.wav"}]})");
+    ASSERT_EQ(loadAcousticsIndex(writeIndexBeside(dir / "real" / "room.json", idx)).size(), 1u);
+
+    std::error_code noLink;
+    fs::create_directory_symlink(dir / "real" / "room_acoustics",
+                                 dir / "pack" / "room_acoustics", noLink);
+    if (noLink) GTEST_SKIP() << "cannot make a link here: " << noLink.message();
+    EXPECT_TRUE(loadAcousticsIndex((dir / "pack" / "room.json").string()).empty());
+}
+
 TEST(AcousticsIndexLoad, ParsesProbesAndResolvesIrPaths)
 {
     const Testing::ScopedTempDir dirScope = uniqueDir("parse");
