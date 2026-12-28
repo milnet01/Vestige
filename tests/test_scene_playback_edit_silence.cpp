@@ -237,6 +237,36 @@ TEST(ScenePlayback, EditStopsMusicAndPlayResumesTheSameLayers_EditSilence)
         << "PLAY started a layer that was not playing before";
 }
 
+TEST(ScenePlayback, MusicMixAndStingersDoNotOutliveTheirSceneOrPlay)
+{
+    MusicRig rig;
+    ASSERT_TRUE(rig.ready);
+    const auto script = [&rig]
+    {
+        rig.music.setIntensity(0.8f);
+        rig.music.setSilence(1.0f);
+        MusicStinger stinger;
+        stinger.clipPath = "audio/music/hit.ogg";
+        stinger.delaySeconds = 5.0f;
+        rig.music.playStinger(stinger);
+    };
+
+    script();
+    announce(rig.engine, false);
+    EXPECT_FLOAT_EQ(rig.music.getIntensity(), 0.0f) << "after Stop";
+    EXPECT_FLOAT_EQ(rig.music.getSilence(), 0.0f) << "after Stop";
+    EXPECT_EQ(rig.player.getPendingStingerCount(), 0u) << "after Stop";
+
+    announce(rig.engine, true);
+    script();
+    Scene next("next");
+    rig.music.onSceneLoad(next);
+    rig.player.clearAllLayers();  // as every scene load does
+    EXPECT_FLOAT_EQ(rig.music.getIntensity(), 0.0f) << "after a scene load";
+    EXPECT_FLOAT_EQ(rig.music.getSilence(), 0.0f) << "after a scene load";
+    EXPECT_EQ(rig.player.getPendingStingerCount(), 0u) << "after a scene load";
+}
+
 TEST(ScenePlayback, PlayRestartsMusicThatHadPlayedToItsEnd)
 {
     MusicRig rig;

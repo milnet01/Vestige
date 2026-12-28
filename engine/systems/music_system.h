@@ -44,6 +44,10 @@ public:
 
     void shutdown() override;
 
+    /// Puts intensity and silence back to 0: they belong to the scene that
+    /// set them.
+    void onSceneLoad(Scene& scene) override;
+
     void update(float deltaSeconds) override;
     bool runsInRealTime() const override { return true; }
 
@@ -54,6 +58,7 @@ public:
 
     /// Gameplay-driven mix inputs. Last write within a frame wins; the
     /// next `update(dt)` applies them via `intensityToLayerWeights`.
+    /// Both go back to 0 on a scene load and on leaving PLAY.
     void setIntensity(float intensity) { m_intensity = intensity; }
     void setSilence(float silence) { m_silence = silence; }
 
@@ -70,6 +75,9 @@ private:
     ///        plays them again.
     void silenceLayers();
     void resumeLayers();
+
+    /// @brief Puts the intensity and silence inputs back to 0.
+    void resetMix();
 
     AudioMusicPlayer& m_player;
     ScenePlaybackGate m_playbackGate;

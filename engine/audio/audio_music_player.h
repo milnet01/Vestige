@@ -174,9 +174,12 @@ public:
     void unloadLayer(MusicLayer layer);
 
     /// Stops every layer + releases every source + closes every
-    /// decoder. Called by MusicSystem / the scene-load path on
+    /// decoder + drops the queued stingers. Called by MusicSystem / the scene-load path on
     /// scene unload.
     void clearAllLayers();
+
+    /// Drops every queued stinger without playing it.
+    void clearStingers();
 
     /// Drives every loaded layer's target gain from a single intensity
     /// signal via `intensityToLayerWeights(intensity, silence)`. Caller

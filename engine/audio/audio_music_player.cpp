@@ -325,6 +325,12 @@ void AudioMusicPlayer::clearAllLayers()
     {
         unloadLayer(static_cast<MusicLayer>(i));
     }
+    clearStingers();
+}
+
+void AudioMusicPlayer::clearStingers()
+{
+    m_stingers.clear();
 }
 
 void AudioMusicPlayer::applyIntensity(float intensity, float silence)

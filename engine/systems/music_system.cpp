@@ -29,6 +29,8 @@ bool MusicSystem::initialize(Engine& engine)
             else
             {
                 silenceLayers();
+                resetMix();
+                m_player.clearStingers();
             }
         });
     return true;
@@ -39,6 +41,17 @@ void MusicSystem::shutdown()
     // Player teardown is the owner's (Engine's) job — calling
     // clearAllLayers here would race the AudioEngine shutdown order.
     m_playbackGate.detach();
+}
+
+void MusicSystem::onSceneLoad(Scene& /*scene*/)
+{
+    resetMix();
+}
+
+void MusicSystem::resetMix()
+{
+    m_intensity = 0.0f;
+    m_silence   = 0.0f;
 }
 
 void MusicSystem::silenceLayers()
