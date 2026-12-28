@@ -13,16 +13,27 @@
 namespace Vestige
 {
 
+/// @brief The colour and brightness of a light, kept apart so that a light a
+///        script makes dark keeps both. A light stores only their product,
+///        which holds neither when it is zero. Not saved with the scene.
+struct LightColorMemory
+{
+    glm::vec3 direction{0.57735027f};  ///< The colour at length 1 (white), or zero for black.
+    float brightness = 1.0f;           ///< Length of the light's diffuse colour.
+};
+
 /// @brief Attaches a directional light to an entity.
 class DirectionalLightComponent : public Component
 {
 public:
     DirectionalLight light;
+    LightColorMemory colorMemory;
 
     std::unique_ptr<Component> clone() const override
     {
         auto copy = std::make_unique<DirectionalLightComponent>();
         copy->light = light;
+        copy->colorMemory = colorMemory;
         copy->setEnabled(isEnabled());
         return copy;
     }
@@ -33,11 +44,13 @@ class PointLightComponent : public Component
 {
 public:
     PointLight light;
+    LightColorMemory colorMemory;
 
     std::unique_ptr<Component> clone() const override
     {
         auto copy = std::make_unique<PointLightComponent>();
         copy->light = light;
+        copy->colorMemory = colorMemory;
         copy->setEnabled(isEnabled());
         return copy;
     }
@@ -48,11 +61,13 @@ class SpotLightComponent : public Component
 {
 public:
     SpotLight light;
+    LightColorMemory colorMemory;
 
     std::unique_ptr<Component> clone() const override
     {
         auto copy = std::make_unique<SpotLightComponent>();
         copy->light = light;
+        copy->colorMemory = colorMemory;
         copy->setEnabled(isEnabled());
         return copy;
     }

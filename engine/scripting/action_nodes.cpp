@@ -138,6 +138,43 @@ void registerTransformTween(NodeTypeRegistry& registry, const char* typeName,
     });
 }
 
+/// @brief A diffuse colour shorter than this is dark: it has no direction.
+constexpr float MIN_LIGHT_LENGTH = 1e-6f;
+
+/// @brief Lets @a change edit the colour and brightness of the entity's point,
+///        spot or directional light (the first it has), then writes them to the
+///        light. What a lit light shows now counts; a dark one shows neither,
+///        so for that the component's memory does.
+template <typename Change>
+void changeLightColor(Entity& entity, const Change& change)
+{
+    const auto apply = [&change](auto& component)
+    {
+        LightColorMemory& memory = component.colorMemory;
+        const float length = glm::length(component.light.diffuse);
+        if (length > MIN_LIGHT_LENGTH)
+        {
+            memory.direction = component.light.diffuse / length;
+            memory.brightness = length;
+        }
+        change(memory);
+        component.light.diffuse = memory.direction * memory.brightness;
+        component.light.specular = component.light.diffuse;
+    };
+    if (auto* point = entity.getComponent<PointLightComponent>())
+    {
+        apply(*point);
+    }
+    else if (auto* spot = entity.getComponent<SpotLightComponent>())
+    {
+        apply(*spot);
+    }
+    else if (auto* directional = entity.getComponent<DirectionalLightComponent>())
+    {
+        apply(*directional);
+    }
+}
+
 } // namespace
 
 void registerActionNodeTypes(NodeTypeRegistry& registry)
@@ -701,30 +738,12 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
 
             if (Entity* e = readEntityInput(ctx, node, "entity"))
             {
-                // The Light structs encode color as diffuse/specular magnitudes.
-                // Here "color" sets both; existing brightness (diffuse length)
-                // is preserved by scaling the new color.
-                if (auto* pl = e->getComponent<PointLightComponent>())
+                // The new colour keeps the light's brightness, whatever its own length.
+                changeLightColor(*e, [&col](LightColorMemory& memory)
                 {
-                    float len = glm::length(pl->light.diffuse);
-                    if (len < 1e-6f) len = 1.0f;
-                    pl->light.diffuse = col * len;
-                    pl->light.specular = col * len;
-                }
-                else if (auto* sl = e->getComponent<SpotLightComponent>())
-                {
-                    float len = glm::length(sl->light.diffuse);
-                    if (len < 1e-6f) len = 1.0f;
-                    sl->light.diffuse = col * len;
-                    sl->light.specular = col * len;
-                }
-                else if (auto* dl = e->getComponent<DirectionalLightComponent>())
-                {
-                    float len = glm::length(dl->light.diffuse);
-                    if (len < 1e-6f) len = 1.0f;
-                    dl->light.diffuse = col * len;
-                    dl->light.specular = col * len;
-                }
+                    const float length = glm::length(col);
+                    memory.direction = length > MIN_LIGHT_LENGTH ? col / length : glm::vec3(0.0f);
+                });
             }
             ctx.triggerOutput(node, "Then");
         }
@@ -746,29 +765,12 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
             float intensity = ctx.readInputAs<float>(node, "intensity");
-            auto scaleLight = [intensity](glm::vec3& diffuse, glm::vec3& specular)
-            {
-                // Preserve hue: normalize current color direction, scale to intensity.
-                float len = glm::length(diffuse);
-                glm::vec3 dir = (len > 1e-6f) ? (diffuse / len) : glm::vec3(1.0f);
-                diffuse = dir * intensity;
-                specular = dir * intensity;
-            };
-
             if (Entity* e = readEntityInput(ctx, node, "entity"))
             {
-                if (auto* pl = e->getComponent<PointLightComponent>())
+                changeLightColor(*e, [intensity](LightColorMemory& memory)
                 {
-                    scaleLight(pl->light.diffuse, pl->light.specular);
-                }
-                else if (auto* sl = e->getComponent<SpotLightComponent>())
-                {
-                    scaleLight(sl->light.diffuse, sl->light.specular);
-                }
-                else if (auto* dl = e->getComponent<DirectionalLightComponent>())
-                {
-                    scaleLight(dl->light.diffuse, dl->light.specular);
-                }
+                    memory.brightness = intensity;
+                });
             }
             ctx.triggerOutput(node, "Then");
         }

@@ -19,6 +19,7 @@
 #include "core/system_events.h"
 #include "physics/collision_event.h"
 #include "scene/entity.h"
+#include "scene/light_component.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 
@@ -774,4 +775,106 @@ TEST(ScriptingSystemBridge, OnDestroyDoesNotFireAgainAtUnloadForAnEntityAlreadyG
     rig.scene->removeEntity(rig.owner);
     rig.sys.onSceneUnload(*rig.scene);
     EXPECT_EQ(rig.gone, 1);
+}
+
+// --- Light nodes (3D_E-1541, 3D_E-1547) -------------------------------------
+
+namespace
+{
+
+/// An entity with one light, and a script that can set its colour and
+/// intensity.
+template <typename LightT>
+struct LightRig
+{
+    Engine engine;
+    LightT* component = nullptr;
+    ScriptingSystem sys;
+    ScriptGraph graph;
+    uint32_t colorNode = 0;
+    uint32_t intensityNode = 0;
+    ScriptInstance instance;
+
+    LightRig()
+    {
+        engine.getSceneManager().createScene("s");
+        engine.getSceneManager().setActiveScene("s");
+        Entity* lamp = engine.getSceneManager().getActiveScene()->createEntity("Lamp");
+        component = lamp->addComponent<LightT>();
+        EXPECT_TRUE(sys.initialize(engine));
+        colorNode = graph.addNode("SetLightColor");
+        intensityNode = graph.addNode("SetLightIntensity");
+        instance.initialize(graph, lamp->getId());
+        sys.registerInstance(instance);
+    }
+
+    ~LightRig() { sys.shutdown(); }
+
+    void setColor(const glm::vec3& color)
+    {
+        instance.getNodeInstance(colorNode)->properties["color"] =
+            ScriptValue(glm::vec4(color, 1.0f));
+        sys.fireEvent(instance, colorNode);
+    }
+
+    void setIntensity(float intensity)
+    {
+        instance.getNodeInstance(intensityNode)->properties["intensity"] = ScriptValue(intensity);
+        sys.fireEvent(instance, intensityNode);
+    }
+
+    void expectLight(const glm::vec3& color, float brightness) const
+    {
+        const glm::vec3 expected = glm::normalize(color) * brightness;
+        EXPECT_LT(glm::distance(component->light.diffuse, expected), 1e-3f)
+            << "brightness " << glm::length(component->light.diffuse);
+        EXPECT_EQ(component->light.specular, component->light.diffuse);
+    }
+};
+
+const glm::vec3 WHITE_LIGHT(1.0f);
+const glm::vec3 AMBER_LIGHT(1.0f, 0.75f, 0.0f);
+
+template <typename LightT>
+void colorKeepsBrightness()
+{
+    LightRig<LightT> rig;
+    rig.component->light.diffuse = glm::vec3(0.0f, 0.0f, 2.0f);
+    for (int i = 0; i < 100; ++i)
+    {
+        rig.setColor(WHITE_LIGHT);
+    }
+    rig.expectLight(WHITE_LIGHT, 2.0f);
+
+    rig.setColor(glm::vec3(0.0f));
+    EXPECT_EQ(rig.component->light.diffuse, glm::vec3(0.0f));
+    rig.setColor(AMBER_LIGHT);
+    rig.expectLight(AMBER_LIGHT, 2.0f);
+}
+
+template <typename LightT>
+void intensityKeepsColor()
+{
+    LightRig<LightT> rig;
+    rig.component->light.diffuse = AMBER_LIGHT;
+    rig.setIntensity(0.0f);
+    EXPECT_EQ(rig.component->light.diffuse, glm::vec3(0.0f));
+    rig.setIntensity(1.0f);
+    rig.expectLight(AMBER_LIGHT, 1.0f);
+}
+
+}  // namespace
+
+TEST(ScriptingSystemBridge, SettingALightsColorKeepsItsBrightness_1541)
+{
+    colorKeepsBrightness<PointLightComponent>();
+    colorKeepsBrightness<SpotLightComponent>();
+    colorKeepsBrightness<DirectionalLightComponent>();
+}
+
+TEST(ScriptingSystemBridge, ALightSwitchedOffAndOnKeepsItsColor_1547)
+{
+    intensityKeepsColor<PointLightComponent>();
+    intensityKeepsColor<SpotLightComponent>();
+    intensityKeepsColor<DirectionalLightComponent>();
 }
