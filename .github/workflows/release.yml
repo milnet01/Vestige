@@ -43,11 +43,10 @@ concurrency:
   # Serialise release runs for a given tag. A manual re-run of the same
   # tag cancels the in-flight one rather than racing for the upload.
   #
-  # Key on the TAG being built. Each trigger carries it under a different
-  # name: workflow_dispatch passes inputs.version, and a tag push has it in
-  # github.ref. Both are listed so two manual builds of different tags do not
-  # cancel each other.
-  group: release-${{ inputs.version || github.ref }}
+  # Key on the TAG being built, spelled the same way by both triggers:
+  # workflow_dispatch passes inputs.version, and a tag push has the bare tag
+  # name in github.ref_name (github.ref would add refs/tags/).
+  group: release-${{ inputs.version || github.ref_name }}
   cancel-in-progress: true
 
 # Default to nothing at the workflow level; each job requests exactly what it
@@ -85,20 +84,18 @@ jobs:
           persist-credentials: false
 
       - name: Install build dependencies
-        # Plain apt-get, NOT awalsh128/cache-apt-pkgs-action: that action is
-        # broken on the current ubuntu-24.04 runner — its manifest parser errors
-        # ("substring expression < 0"), installs 0 packages, then caches the
-        # empty result (poisoning every later run). Release runs are rare (tag
-        # pushes), so the lost cache is a few seconds; correctness wins.
-        # desktop-file-utils provides desktop-file-validate for the AppImage
-        # step; patchelf rewrites the tarball rpath.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential cmake ninja-build pkg-config \
-            libgl1-mesa-dev libglu1-mesa-dev \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev libcurl4-openssl-dev \
-            libwayland-dev libxkbcommon-dev libasound2-dev \
+        # The retrying, timeout-bounded install the other workflows use; see
+        # .github/actions/apt-install/action.yml. desktop-file-utils provides
+        # desktop-file-validate for the AppImage step; patchelf rewrites the
+        # tarball rpath.
+        timeout-minutes: 12
+        uses: ./.github/actions/apt-install
+        with:
+          packages: |
+            build-essential cmake ninja-build pkg-config
+            libgl1-mesa-dev libglu1-mesa-dev
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev libcurl4-openssl-dev
+            libwayland-dev libxkbcommon-dev libasound2-dev
             patchelf desktop-file-utils
 
       # zizmor: cache-poisoning (low confidence) — REVIEWED AND KEPT, 3D_E-0635.
@@ -106,7 +103,7 @@ jobs:
       # builds hermetic and costs several minutes on every release. Kept because
       # the key is namespaced away from ci.yml's
       # (release-cmake-deps-linux-*) and this workflow only runs on
-      # maintainer-gated tag pushes or workflow_call,
+      # maintainer-gated tag pushes or workflow_dispatch,
       # so poisoning the entry needs the same write access as
       # poisoning anything else in the repo.
       # Re-open this if either premise stops holding: a shared key prefix, or a
@@ -330,7 +327,7 @@ jobs:
       # builds hermetic and costs several minutes on every release. Kept because
       # the key is namespaced away from ci.yml's
       # (release-cmake-deps-windows-*) and this workflow only runs on
-      # maintainer-gated tag pushes or workflow_call,
+      # maintainer-gated tag pushes or workflow_dispatch,
       # so poisoning the entry needs the same write access as
       # poisoning anything else in the repo.
       # Re-open this if either premise stops holding: a shared key prefix, or a
