@@ -158,7 +158,7 @@ void changeLightColor(Entity& entity, const Change& change)
             memory.brightness = length;
         }
         change(memory);
-        component.light.diffuse = memory.direction * memory.brightness.value_or(0.0f);
+        component.light.diffuse = memory.direction * memory.brightness;
         component.light.specular = component.light.diffuse;
     };
     if (auto* point = entity.getComponent<PointLightComponent>())
@@ -739,20 +739,11 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
 
             if (Entity* e = readEntityInput(ctx, node, "entity"))
             {
-                // The new colour keeps the light's brightness, whatever its own
-                // length. A light that never had one takes the colour whole.
+                // The new colour keeps the light's brightness, whatever its own length.
                 changeLightColor(*e, [&col](LightColorMemory& memory)
                 {
                     const float length = glm::length(col);
-                    if (length > MIN_LIGHT_LENGTH)
-                    {
-                        memory.direction = col / length;
-                        memory.brightness = memory.brightness.value_or(length);
-                    }
-                    else
-                    {
-                        memory.direction = glm::vec3(0.0f);
-                    }
+                    memory.direction = length > MIN_LIGHT_LENGTH ? col / length : glm::vec3(0.0f);
                 });
             }
             ctx.triggerOutput(node, "Then");

@@ -339,7 +339,8 @@ void ScriptingSystem::stopScriptsOfDestroyedEntities()
     while (!m_stoppingInstances.empty())
     {
         ScriptInstance& instance = *m_stoppingInstances.back();
-        if (const size_t waits = instance.pendingActions().size(); waits > 0)
+        const size_t waits = instance.pendingActions().size() + instance.waitsBeingTicked();
+        if (waits > 0)
         {
             Logger::warning("[ScriptingSystem] Script '" + instance.graph().name + "': its entity " +
                             std::to_string(instance.entityId()) + " is gone, so " +
@@ -449,6 +450,7 @@ void ScriptingSystem::unregisterInstance(ScriptInstance& instance)
     }
     instance.clearSubscriptions();
     instance.pendingActions().clear();
+    instance.setWaitsBeingTicked(0);
     instance.setSharedBlackboards({});
     instance.setActive(false);
     instance.setRegisteredWith(nullptr);
@@ -779,6 +781,7 @@ void ScriptingSystem::tickLatentActionsOf(ScriptInstance& instance, float deltaT
     const uint32_t generation = instance.generation();
     std::vector<PendingLatentAction> waiting = std::move(instance.pendingActions());
     instance.pendingActions().clear();
+    instance.setWaitsBeingTicked(waiting.size());
 
     std::vector<PendingLatentAction> completed;
     std::vector<PendingLatentAction> pending;
@@ -826,8 +829,11 @@ void ScriptingSystem::tickLatentActionsOf(ScriptInstance& instance, float deltaT
 
     // Fire continuations. They may schedule new latent actions, which wait for
     // the next frame.
+    size_t left = completed.size();
+    instance.setWaitsBeingTicked(left);
     for (const auto& action : completed)
     {
+        instance.setWaitsBeingTicked(--left);
         if (const ScriptNodeInstance* nodeInst = instance.getNodeInstance(action.nodeId))
         {
             triggerOutput(instance, *nodeInst, action.outputPin);

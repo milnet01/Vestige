@@ -807,6 +807,24 @@ TEST(ScriptingSystemBridge, AWaitingScriptStopsWhenItsEntityIsDestroyed_1788)
     EXPECT_EQ(rig.gone, 1) << "the wait went on after the entity was gone";
 }
 
+TEST(ScriptingSystemBridge, AWaitThatEndsWithTheOneThatDestroysTheEntityIsReported_1788)
+{
+    OnDestroyRig rig;
+    const uint32_t first = rig.graph.addNode("Delay");
+    rig.graph.addConnection(first, "Completed", rig.graph.addNode("DestroyEntity"), "Exec");
+    const uint32_t second = rig.graph.addNode("Delay");
+    rig.graph.addConnection(second, "Completed", rig.publishNode, "Exec");
+    rig.start(rig.owner);
+    rig.sys.fireEvent(rig.instance, first);
+    rig.sys.fireEvent(rig.instance, second);
+    ASSERT_EQ(rig.instance.pendingActions().size(), 2u);
+
+    Logger::clearEntries();
+    rig.sys.update(100.0f);
+    EXPECT_EQ(rig.gone, 1) << "only On Destroy; the second wait must not run";
+    EXPECT_EQ(Testing::countWarningsContaining("1 wait(s) were cancelled"), 1u);
+}
+
 TEST(ScriptingSystemBridge, AScriptThatDestroysItsEntityRunsItsChainToTheEnd_1788)
 {
     OnDestroyRig rig;
@@ -1213,6 +1231,18 @@ void aDarkLightTakesTheWholeColor()
 }
 
 template <typename LightT>
+void aDarkLightFadesInToFullWhite()
+{
+    LightRig<LightT> rig;
+    rig.component->light.diffuse = glm::vec3(0.0f);
+    for (int i = 1; i <= 100; ++i)
+    {
+        rig.setColor(glm::vec3(static_cast<float>(i) / 100.0f));
+    }
+    rig.expectLight(WHITE_LIGHT, glm::length(WHITE_LIGHT));
+}
+
+template <typename LightT>
 void intensityKeepsColor()
 {
     LightRig<LightT> rig;
@@ -1237,6 +1267,13 @@ TEST(ScriptingSystemBridge, ALightMadeBlackAndSetToWhiteIsFullyWhite_1541)
     aDarkLightTakesTheWholeColor<PointLightComponent>();
     aDarkLightTakesTheWholeColor<SpotLightComponent>();
     aDarkLightTakesTheWholeColor<DirectionalLightComponent>();
+}
+
+TEST(ScriptingSystemBridge, ALightMadeBlackAndFadedInEndsFullyWhite_1541)
+{
+    aDarkLightFadesInToFullWhite<PointLightComponent>();
+    aDarkLightFadesInToFullWhite<SpotLightComponent>();
+    aDarkLightFadesInToFullWhite<DirectionalLightComponent>();
 }
 
 TEST(ScriptingSystemBridge, ALightSwitchedOffAndOnKeepsItsColor_1547)

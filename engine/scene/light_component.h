@@ -9,7 +9,6 @@
 #include "renderer/light.h"
 
 #include <memory>
-#include <optional>
 
 namespace Vestige
 {
@@ -20,9 +19,9 @@ namespace Vestige
 struct LightColorMemory
 {
     glm::vec3 direction{0.57735027f};  ///< The colour at length 1 (white), or zero for black.
-    /// Length of the light's diffuse colour. Empty for a light that has been
-    /// dark since it was made.
-    std::optional<float> brightness;
+    /// Length of the light's diffuse colour. For a light that has been dark
+    /// since it was made, that of full white.
+    float brightness = 1.7320508f;
 };
 
 /// @brief Attaches a directional light to an entity.

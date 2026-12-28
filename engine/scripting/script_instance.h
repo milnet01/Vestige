@@ -176,6 +176,12 @@ public:
     void addLatentAction(PendingLatentAction action);
     std::vector<PendingLatentAction>& pendingActions() { return m_pendingActions; }
 
+    /// @brief How many waits ScriptingSystem took out of pendingActions() for
+    /// this frame's tick and has not run yet. They are lost, too, when the
+    /// script stops meanwhile.
+    size_t waitsBeingTicked() const { return m_waitsBeingTicked; }
+    void setWaitsBeingTicked(size_t count) { m_waitsBeingTicked = count; }
+
     // -- Generation token (AUDIT.md §H9, FIXPLAN D4) -----------------------
     //
     // Every initialize() call of any instance takes a new number, so latent-
@@ -288,6 +294,7 @@ private:
     Blackboard m_graphBlackboard;
     SharedBlackboards m_shared;
     std::vector<PendingLatentAction> m_pendingActions;
+    size_t m_waitsBeingTicked = 0;
     bool m_pendingLimitReported = false;  ///< One log line per initialize().
     bool m_noEntityStoreReported = false; ///< One log line per initialize().
     std::vector<uint32_t> m_subscriptions; ///< EventBus subscription IDs

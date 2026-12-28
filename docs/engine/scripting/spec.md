@@ -260,7 +260,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 - `FlipFlop` switches before it fires, so a chain that loops back into it takes the other branch. `IsA` reflects the latest firing: after such a loop, the outer branch reads what the inner firing took.
 - Waiting actions are capped at `ScriptInstance::MAX_PENDING_ACTIONS_PER_NODE = 1024` for one node and `MAX_PENDING_ACTIONS = 4096` for the script; past a cap a new one is dropped, and the first drop is logged. No wait lasts longer than `ScriptContext::MAX_LATENT_SECONDS = 3600` (3D_E-1135).
 - `ScriptValue` single-arg constructors are **explicit** (audit M12) — no implicit float-to-pin coercion at call sites; the variant only enters via deliberate `ScriptValue(x)` calls.
-- `ScriptGraph` deserialisation enforces hard caps (`MAX_NODES = 10'000`, etc.) so a crafted `.vscript` can't exhaust memory (Phase 9E audit C1/H6/H7). Ids or counters in the upper half of the id range are numbered again on load, with a warning, so new ids never run out.
+- `ScriptGraph` deserialisation enforces hard caps (`MAX_NODES = 10'000`, etc.) so a crafted `.vscript` can't exhaust memory (Phase 9E audit C1/H6/H7). On load, ids in the upper half of the id range get free lower ones and a counter there is set back, with a warning, so new ids never run out. Lower ids never change: the script editor remembers under a node's id where it was dragged to.
 - `SetVariable`, `GetVariable`, `HasVariable` and `WaitForCondition` take a `Scope` text input: `graph` (the default, and what a graph saved without the pin gets), `entity`, `scene`, `application` or `flow`. The compiler warns about any other text, about `saved`, which behaves as `graph` until Open Q1 is settled, and about `flow` on a node that waits (3D_E-1083).
 - `Blackboard` insertions are **capped at 1024 keys per scope** — once full, new keys are rejected; updates to existing keys still succeed.
 - `ScriptCustomEvent` carries one `ScriptValue` payload — multi-payload events compose by passing a struct via the variant's `std::string` slot encoded as JSON, or by extending `ScriptCustomEvent` (the Phase 9E design accepted the single-payload limitation).
@@ -271,8 +271,8 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 
 **Steady-state per-frame (`ScriptingSystem::update` — `engine/scripting/scripting_system.cpp`):**
 
-1. `tickUpdateNodes(dt)` — walks `m_activeInstances`, decrements `PendingLatentAction::remainingTime` / evaluates `condition`, fires `outputPin` on completion via a fresh `ScriptContext`.
-2. `tickLatentActions(dt)` — per active instance, walks the cached `updateNodes()` list (audit M9) and calls each node's execute via a fresh `ScriptContext`. The cache is rebuilt only inside `ScriptInstance::initialize`; per-frame cost is O(active instances × OnUpdate nodes), no string scan.
+1. `tickUpdateNodes(dt)` — per active instance, walks the cached `updateNodes()` list (audit M9), sets each node's `deltaTime` and fires its `Tick` output via a fresh `ScriptContext`. The cache is rebuilt only inside `ScriptInstance::initialize`; per-frame cost is O(active instances × OnUpdate nodes), no string scan.
+2. `tickLatentActions(dt)` — per active instance, decrements each `PendingLatentAction::remainingTime` or evaluates its `condition`, calls `onTick`, and fires `outputPin` on completion via a fresh `ScriptContext`.
 
 **Event dispatch (asynchronous, EventBus-driven):**
 
