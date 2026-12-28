@@ -28,7 +28,7 @@
 /// non-dialogue). `duration` is in seconds; non-positive values fall
 /// back to a sensible default so authors do not need to think about
 /// timing when writing a placeholder caption. `text` and `speaker` are each
-/// cut to `MAX_CAPTION_LETTERS`, with a warning.
+/// cut to `MAX_CAPTION_LETTERS` and `MAX_CAPTION_BYTES`, with a warning.
 #pragma once
 
 #include "ui/subtitle.h"
@@ -45,9 +45,13 @@ namespace Vestige
 constexpr float DEFAULT_CAPTION_DURATION_SECONDS = 3.0f;
 
 /// @brief The most letters kept of a caption's text or speaker. Far more than a
-///        caption shows, so only a broken file meets it; it bounds the
-///        per-frame work of laying the caption out.
+///        caption shows, so only a broken file meets it.
 constexpr std::size_t MAX_CAPTION_LETTERS = 1000;
+
+/// @brief The most bytes kept. A letter may carry any number of accents, so
+///        only this bounds the per-frame work of laying the caption out. Room
+///        for that many Hebrew letters, each with three points.
+constexpr std::size_t MAX_CAPTION_BYTES = 8 * MAX_CAPTION_LETTERS;
 
 /// @brief A lookup table from audio clip path to caption template.
 ///

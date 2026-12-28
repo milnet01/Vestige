@@ -28,18 +28,33 @@ SubtitleCategory parseSubtitleCategory(const std::string& s)
 namespace
 {
 
-// Cuts @a text to MAX_CAPTION_LETTERS, between letters. Returns true if it was
-// longer.
+// Cuts @a text to MAX_CAPTION_LETTERS and MAX_CAPTION_BYTES, between letters.
+// Returns true if it was longer.
 bool cutToCaptionLimit(std::string& text)
 {
     std::size_t end = 0;
     for (std::size_t letters = 0; end < text.size() && letters < MAX_CAPTION_LETTERS; ++letters)
     {
-        end = utf8::letterEnd(text, end);
+        const std::size_t next = utf8::letterEnd(text, end);
+        if (next > MAX_CAPTION_BYTES)
+        {
+            break;
+        }
+        end = next;
     }
     if (end == text.size())
     {
         return false;
+    }
+    if (end == 0)
+    {
+        // One letter with more accents than fit: keep those that do, cut
+        // before a whole UTF-8 character.
+        end = MAX_CAPTION_BYTES;
+        while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0u) == 0x80u)
+        {
+            --end;
+        }
     }
     text.resize(end);
     return true;
@@ -106,7 +121,8 @@ bool populateFromJson(const nlohmann::json& j,
         if (textCut || speakerCut)
         {
             Logger::warning("[CaptionMap] Entry for '" + clipPath + "' is longer than "
-                            + std::to_string(MAX_CAPTION_LETTERS) + " letters; cut.");
+                            + std::to_string(MAX_CAPTION_LETTERS) + " letters or "
+                            + std::to_string(MAX_CAPTION_BYTES) + " bytes; cut.");
         }
 
         entries.emplace(clipPath, std::move(sub));

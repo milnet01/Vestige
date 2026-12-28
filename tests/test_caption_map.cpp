@@ -400,6 +400,25 @@ TEST(CaptionMap, AnOversizeCaptionIsCutBetweenLettersWithAWarning_1618)
     }), 1);
 }
 
+// Accents belong to the letter before them, so counting letters alone lets any
+// number of them through.
+TEST(CaptionMap, AccentsWithoutEndAreCutToo_1618)
+{
+    std::string accents;
+    for (std::size_t i = 0; i < MAX_CAPTION_BYTES; ++i)
+    {
+        accents += "\xCC\x81";  // a combining acute, two bytes
+    }
+    CaptionMap map;
+    ASSERT_TRUE(map.loadFromString(R"({"a.wav": {"text": "e)" + accents + R"("},)"
+                                   + R"("b.wav": {"text": "abe)" + accents + R"("}})"));
+    ASSERT_NE(map.lookup("a.wav"), nullptr);
+    // The e and whole accents: the last byte that fits is half of one.
+    EXPECT_EQ(map.lookup("a.wav")->text.size(), MAX_CAPTION_BYTES - 1);
+    ASSERT_NE(map.lookup("b.wav"), nullptr);
+    EXPECT_EQ(map.lookup("b.wav")->text, "ab") << "the cut falls between letters";
+}
+
 // 3D_E-1535: a number no double can hold is refused, not thrown.
 TEST(CaptionMap, NumberTooLargeIsRefused_1535)
 {
