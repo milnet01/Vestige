@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import sys
+import traceback
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import NoReturn
@@ -37,12 +38,19 @@ from typing import NoReturn
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib.config import ConfigError, load_config
-from lib.runner import AuditRunner
-
 # The audit checked less than it should have, or nothing. Never a severity
 # code: the nightly job lets those pass with a warning.
 EXIT_INCOMPLETE = 3
+
+try:
+    from lib.config import ConfigError, load_config
+    from lib.runner import AuditRunner
+except Exception:  # a package that is not installed, or an error in lib/ itself
+    if __name__ != "__main__":
+        raise
+    # Python's own exit code here is 1, which a caller would read as HIGH findings.
+    traceback.print_exc()
+    sys.exit(EXIT_INCOMPLETE)
 
 
 class _Parser(argparse.ArgumentParser):

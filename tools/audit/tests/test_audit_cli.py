@@ -269,7 +269,7 @@ class TestExitCodes:
 
     @pytest.mark.parametrize("config", [
         "tiers: 2\n", "a: [\n",
-        # A cap that is not a number: it crashes outside the tiers' own guard.
+        # An excluded folder that is a number: it crashes outside the tiers' own guard.
         "project: {source_dirs: [src/], exclude_dirs: [5]}\ntiers: [2]\n"])
     def test_a_broken_config_is_not_a_severity_code(self, tmp_path, config):
         assert self._run(tmp_path, "--ci", config=config).returncode == 3
@@ -278,3 +278,10 @@ class TestExitCodes:
         assert self._run(tmp_path, "-c", str(tmp_path / "none.yaml")).returncode == 3
         wrong = self._run(tmp_path, "--no-such-option")
         assert wrong.returncode == 3 and "--no-such-option" in wrong.stderr
+
+    def test_a_crash_while_importing_is_not_a_severity_code(self, tmp_path, monkeypatch):
+        (tmp_path / "packages").mkdir()
+        (tmp_path / "packages" / "yaml.py").write_text("raise ImportError('no yaml here')")
+        monkeypatch.setenv("PYTHONPATH", str(tmp_path / "packages"))
+        done = self._run(tmp_path)
+        assert done.returncode == 3 and "no yaml here" in done.stderr

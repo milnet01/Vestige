@@ -24,7 +24,7 @@ A major version: a script that calls the web UI's `/api` routes must now send a 
 
 ### Changed
 
-- **A broken audit exits 3, never a findings code**, and `--ci` gives the same code with `--json` as without. That includes a missing Python package. (3D_E-1660)
+- **A broken audit exits 3, never a findings code**, and `--ci` gives the same code with `--json` as without. That includes a missing Python package and an error in the tool itself. (3D_E-1660)
 
 ### 2026-12-28 Changed — the project's own linters read this folder cleanly
 
