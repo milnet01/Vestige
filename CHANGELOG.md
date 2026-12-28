@@ -14,6 +14,7 @@ version that has one.
 <summary><strong>Table of Contents</strong> (versions)</summary>
 
 - [[Unreleased]](#unreleased)
+- [[0.1.78] - 2026-12-28](#0178---2026-12-28)
 - [[0.1.77] - 2026-12-27](#0177---2026-12-27)
 - [[0.1.76] - 2026-10-12](#0176---2026-10-12)
 - [[0.1.75] - 2026-09-29](#0175---2026-09-29)
@@ -28,6 +29,10 @@ version that has one.
 </details>
 
 ## [Unreleased]
+
+## [0.1.78] - 2026-12-28
+
+**Theme:** Fewer ways to lose work, menus that fit any window, and rooms with their echo
 
 ### 2026-12-28 Fixed — lost work in the editor
 
