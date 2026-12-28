@@ -313,3 +313,96 @@ TEST_F(SceneAttachmentsTest, SurfaceDrawnOverAMovingObjectTakesCameraMotion)
     EXPECT_LT(std::abs(covered.r), 0.01f)
         << "the surface in front took the motion of the cube behind it";
 }
+
+// 3D_E-1637: motion was the difference of two jittered positions, so a still
+// picture moved by the change in jitter, up to a pixel, on every frame.
+TEST_F(SceneAttachmentsTest, StillCameraAndSceneGiveNoMotionWhileJitterChanges)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    constexpr float kTolerance = 0.02f / static_cast<float>(kRes);  // 2% of a pixel
+    drawOpaqueScene();
+    drawCover(0.0f, 0.02f);
+    endFrame();  // the first frame has no previous camera to compare with
+    for (int frame = 1; frame <= 5; ++frame)
+    {
+        SCOPED_TRACE(frame);
+        drawOpaqueScene();
+        // A surface that writes no motion of its own, on the right half.
+        drawCover(0.0f, 0.06f);
+        endFrame();
+        const Image motion = readTexture(m_renderer->getMotionVectorTexture());
+        float largest = 0.0f;
+        for (const glm::vec4& m : motion)
+        {
+            largest = std::max({largest, std::abs(m.r), std::abs(m.g)});
+        }
+        EXPECT_LE(largest, kTolerance) << "largest motion, in pixels: " << largest * kRes;
+        const Image scene = readTexture(m_attachments[1]);
+        EXPECT_GT(pixelAt(scene, kRes / 2 - 20, kRes / 2).b, 0.5f) << "the cube did not draw";
+    }
+}
+
+// A moving camera still gives the full motion, for the object and for a
+// surface that writes none: both must match the camera without jitter.
+TEST_F(SceneAttachmentsTest, MovingCameraMotionMatchesTheUnjitteredCamera)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    drawOpaqueScene();
+    endFrame();
+    const glm::mat4 previous = m_camera.getProjectionMatrix(1.0f) * m_camera.getViewMatrix();
+    m_camera.setPosition(glm::vec3(0.1f, 0.0f, 2.0f));
+    const glm::mat4 current = m_camera.getProjectionMatrix(1.0f) * m_camera.getViewMatrix();
+    drawOpaqueScene();
+    constexpr float kCoverDepth = 0.1f;
+    drawCover(0.0f, kCoverDepth);
+    endFrame();
+    const Image motion = readTexture(m_renderer->getMotionVectorTexture());
+
+    // The point on the plane of clip depth `depth` that the pixel shows.
+    const auto expected = [&](int x, float depth)
+    {
+        const glm::vec2 uv((static_cast<float>(x) + 0.5f) / kRes, (kRes / 2 + 0.5f) / kRes);
+        const glm::vec4 world = glm::inverse(current) * glm::vec4(uv * 2.0f - 1.0f, depth, 1.0f);
+        return computeMotionVectorUV(glm::mat4(1.0f), glm::mat4(1.0f), current, previous,
+                                     glm::vec3(world) / world.w);
+    };
+    // The cube's front face is at z = 0.5.
+    const glm::vec4 face = current * glm::vec4(0.0f, 0.0f, 0.5f, 1.0f);
+    constexpr float kTolerance = 0.05f / static_cast<float>(kRes);
+    const glm::vec2 cube = expected(kRes / 2 - 20, face.z / face.w);
+    ASSERT_GT(std::abs(cube.x), 1.0f / kRes);
+    EXPECT_NEAR(pixelAt(motion, kRes / 2 - 20, kRes / 2).r, cube.x, kTolerance);
+    EXPECT_NEAR(pixelAt(motion, kRes / 2 + 20, kRes / 2).r, expected(kRes / 2 + 20, kCoverDepth).x,
+                kTolerance);
+}
+
+// 3D_E-1637: the sky's motion was always zero, so it smeared when the camera
+// turned. It is infinitely far: turning moves it, walking does not.
+TEST_F(SceneAttachmentsTest, SkyMovesWhenTheCameraTurnsAndNotWhenItWalks)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    m_data.renderItems.clear();
+    drawOpaqueScene();
+    endFrame();
+    m_camera.setPosition(glm::vec3(1.0f, 0.5f, 2.0f));
+    drawOpaqueScene();
+    endFrame();
+    constexpr float kTolerance = 0.05f / static_cast<float>(kRes);
+    const Image walked = readTexture(m_renderer->getMotionVectorTexture());
+    EXPECT_NEAR(pixelAt(walked, 60, 200).r, 0.0f, kTolerance);
+    EXPECT_NEAR(pixelAt(walked, 60, 200).g, 0.0f, kTolerance);
+
+    const glm::mat4 previous = m_camera.getProjectionMatrix(1.0f) * m_camera.getViewMatrix();
+    m_camera.setYaw(-88.0f);
+    const glm::mat4 current = m_camera.getProjectionMatrix(1.0f) * m_camera.getViewMatrix();
+    drawOpaqueScene();
+    endFrame();
+    const Image turned = readTexture(m_renderer->getMotionVectorTexture());
+    const glm::vec2 uv(60.5f / kRes, 200.5f / kRes);
+    const glm::vec4 direction = glm::inverse(current) * glm::vec4(uv * 2.0f - 1.0f, 0.0f, 1.0f);
+    const glm::vec4 before = previous * glm::vec4(glm::vec3(direction), 0.0f);
+    const glm::vec2 expected = uv - (glm::vec2(before) / before.w * 0.5f + 0.5f);
+    ASSERT_GT(std::abs(expected.x), 2.0f / kRes);
+    EXPECT_NEAR(pixelAt(turned, 60, 200).r, expected.x, kTolerance);
+    EXPECT_NEAR(pixelAt(turned, 60, 200).g, expected.y, kTolerance);
+}

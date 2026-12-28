@@ -1058,8 +1058,8 @@ void Renderer::endFrame(float deltaTime)
         m_taaSceneFbo->bindColorTexture(1, 1);
         m_motionVectorShader.setInt("u_sceneMotion", 1);
         m_motionVectorShader.setMat4("u_currentInvViewProjection",
-            glm::inverse(m_lastViewProjection));
-        m_motionVectorShader.setMat4("u_prevViewProjection", m_prevViewProjection);
+            glm::inverse(m_motionViewProjection));
+        m_motionVectorShader.setMat4("u_prevViewProjection", m_prevMotionViewProjection);
         m_screenQuad->draw();
 
         // 4b. TAA resolve pass
@@ -1672,6 +1672,7 @@ void Renderer::endFrame(float deltaTime)
     // frame. (In MSAA/None mode GI is off, but keeping this unconditional is a
     // one-liner and harmless.)
     m_prevViewProjection = m_lastViewProjection;
+    m_prevMotionViewProjection = m_motionViewProjection;
     m_prevView           = m_lastView;
 
     // Slice R4: ping-pong the GI cache so this frame's freshly-injected m_giTex
@@ -3223,6 +3224,7 @@ void Renderer::saveViewState()
     m_savedLastProjection = m_lastProjection;
     m_savedLastView = m_lastView;
     m_savedLastViewProjection = m_lastViewProjection;
+    m_savedMotionViewProjection = m_motionViewProjection;
 }
 
 void Renderer::restoreViewState()
@@ -3230,6 +3232,7 @@ void Renderer::restoreViewState()
     m_lastProjection = m_savedLastProjection;
     m_lastView = m_savedLastView;
     m_lastViewProjection = m_savedLastViewProjection;
+    m_motionViewProjection = m_savedMotionViewProjection;
 }
 
 void Renderer::renderScene(const SceneRenderData& renderData, const Camera& camera, float aspectRatio,
@@ -3491,13 +3494,15 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     // Use overrides if provided (non-zero), otherwise compute from camera
     glm::mat4 projection = hasOverrides ? projOverride : camera.getProjectionMatrix(aspectRatio);
 
+    m_lastView = hasOverrides ? viewOverride : camera.getViewMatrix();
+    m_motionViewProjection = projection * m_lastView;
+
     // Apply TAA jitter to projection (only for main pass, not cubemap faces)
     if (!hasOverrides && m_antiAliasMode == AntiAliasMode::TAA && m_taa)
     {
         projection = m_taa->jitterProjection(projection, m_windowWidth, m_windowHeight);
     }
     m_lastProjection = projection;
-    m_lastView = hasOverrides ? viewOverride : camera.getViewMatrix();
     m_lastViewProjection = projection * m_lastView;
 
     // Cache camera world position for the fog composite pass in endFrame().
@@ -3535,7 +3540,8 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     // the opaque block; at the end of renderScene() the masks are restored and the
     // scene target's attachments 1-3 are closed until the next frame.
     m_sceneShader.use();
-    m_sceneShader.setMat4("u_prevViewProjection", m_prevViewProjection);
+    m_sceneShader.setMat4("u_motionViewProjection", m_motionViewProjection);
+    m_sceneShader.setMat4("u_prevViewProjection", m_prevMotionViewProjection);
     m_sceneShader.setBool("u_writeMotion", m_objectMotionOverlayEnabled);
     glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glColorMaski(2, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);  // Slice R2: normal attachment, gated like motion

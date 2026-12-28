@@ -71,7 +71,10 @@ uniform mat4 u_model;
 uniform mat4 u_prevModel;          // Previous-frame model (per-entity path) — motion vectors (R1)
 uniform mat4 u_view;
 uniform mat4 u_projection;
-uniform mat4 u_prevViewProjection; // Previous-frame view-projection — motion vectors (R1)
+// View-projections for motion vectors, both without the TAA jitter: with it, motion
+// would include the change in jitter and a still picture would move.
+uniform mat4 u_motionViewProjection; // This frame's
+uniform mat4 u_prevViewProjection;   // The previous frame's
 uniform bool u_useInstancing;
 uniform bool u_useMDI;
 uniform bool u_hasBones;      // True for skinned meshes — enables bone transform
@@ -228,9 +231,9 @@ void main()
     v_viewDepth = -(u_view * worldPosition).z;
 
     // --- Motion vectors (Slice R1 + R2) ---
-    // Current term = the skinned/morphed shaded position (== gl_Position). For
-    // non-skinned, non-morph meshes this equals R1's base-position term exactly.
-    v_currentClip_motion = u_projection * u_view * worldPosition;
+    // Current term = the skinned/morphed shaded position (gl_Position without the
+    // TAA jitter). For non-skinned, non-morph meshes this equals R1's base-position term.
+    v_currentClip_motion = u_motionViewProjection * worldPosition;
 
     // Previous term = the PREVIOUS-frame skinned/morphed position, reprojected by
     // last frame's view-projection and model. Mirrors the forward morph + skin blocks

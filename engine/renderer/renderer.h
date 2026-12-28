@@ -874,6 +874,10 @@ private:
     std::unique_ptr<Framebuffer> m_prevNormalFbo; // Persistent prev-frame normal buffer (Slice R2); att2 blitted here end-of-frame
     glm::mat4 m_prevViewProjection = glm::mat4(1.0f);
     glm::mat4 m_lastViewProjection = glm::mat4(1.0f);
+    // The same two without the TAA jitter, for motion vectors. The pair above
+    // keeps it, to match the depth buffer and the light-bounce cache it drew.
+    glm::mat4 m_prevMotionViewProjection = glm::mat4(1.0f);
+    glm::mat4 m_motionViewProjection = glm::mat4(1.0f);
     // Slice R4: previous-frame view matrix, snapshotted alongside
     // m_prevViewProjection. The dynamic-GI inject reprojects a froxel centre
     // into the previous frame's cache and needs the previous *view* (for the
@@ -887,6 +891,7 @@ private:
     glm::mat4 m_savedLastProjection = glm::mat4(1.0f);
     glm::mat4 m_savedLastView = glm::mat4(1.0f);
     glm::mat4 m_savedLastViewProjection = glm::mat4(1.0f);
+    glm::mat4 m_savedMotionViewProjection = glm::mat4(1.0f);
 
     // SMAA
     std::unique_ptr<Smaa> m_smaa;

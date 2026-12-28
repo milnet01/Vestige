@@ -135,8 +135,8 @@ TEST(MotionVectorMath, CoverageFlagSelectsBranch)
     // b = 1 → object motion wins (even with non-far depth).
     EXPECT_EQ(combineMotion(1.0f, sceneMotion, 0.9f, 0.9f, cameraMotion), sceneMotion);
 
-    // b = 0, depth at far plane (reverse-Z sky) → zero.
-    EXPECT_EQ(combineMotion(0.0f, sceneMotion, 0.0f, 0.0f, cameraMotion), glm::vec2(0.0f));
+    // b = 0, depth at far plane (reverse-Z sky) → camera motion: the sky turns too.
+    EXPECT_EQ(combineMotion(0.0f, sceneMotion, 0.0f, 0.0f, cameraMotion), cameraMotion);
 
     // b = 0, depth in front of far → camera fallback.
     EXPECT_EQ(combineMotion(0.0f, sceneMotion, 0.0f, 0.5f, cameraMotion), cameraMotion);

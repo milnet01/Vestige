@@ -36,8 +36,8 @@ inline glm::vec2 safeClipDivide(const glm::vec4& clip)
 /// @param model              Current-frame model matrix.
 /// @param prevModel          Previous-frame model matrix (== model for static /
 ///                           first-frame / missing-from-cache objects → zero object motion).
-/// @param viewProjection     Current-frame view-projection (jittered, == projection * view).
-/// @param prevViewProjection Previous-frame view-projection (carries the previous jitter).
+/// @param viewProjection     Current-frame view-projection, without the TAA jitter.
+/// @param prevViewProjection Previous-frame view-projection, without the TAA jitter.
 /// @param objSpacePos        The **base** (pre-skin / pre-morph) object-space position —
 ///                           skinned/morph meshes deliberately get rigid-body motion in R1,
 ///                           matching the overlay (R2 adds animated-pose motion).
@@ -151,8 +151,8 @@ inline constexpr float MOTION_DEPTH_TOLERANCE = 0.005f;
 ///        and motion_vectors.frag.glsl).
 ///
 /// Chooses the final motion value per pixel: opaque renderItems that wrote object
-/// motion (coverage flag set) win while they are still the visible surface; sky
-/// (reverse-Z far) is zero; everything else (cloth / terrain / foliage / water /
+/// motion (coverage flag set) win while they are still the visible surface;
+/// everything else (sky / cloth / terrain / foliage / water /
 /// particles, and behind depth-write-off transparent geometry) falls back to the
 /// camera-reprojection motion.
 ///
@@ -172,11 +172,7 @@ inline glm::vec2 combineMotion(float coverageFlag,
     {
         return sceneMotion;          // opaque renderItem wrote object motion
     }
-    if (depth <= 0.0001f)
-    {
-        return glm::vec2(0.0f);      // sky (reverse-Z far plane) — unchanged
-    }
-    return cameraMotion;             // cloth / terrain / etc. + behind transparent
+    return cameraMotion;             // sky / cloth / terrain / etc. + behind transparent
 }
 
 } // namespace Vestige

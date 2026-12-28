@@ -6,8 +6,8 @@
 ///
 /// Produces the final motion buffer TAA resolve samples: object motion where the
 /// opaque scene pass wrote it (coverage flag set in the MRT attachment) and nothing
-/// nearer was drawn over it since, (0,0) on sky, and camera-reprojection motion
-/// everywhere else (cloth / terrain / foliage / water / particles, and behind
+/// nearer was drawn over it since, and camera-reprojection motion everywhere
+/// else (sky / cloth / terrain / foliage / water / particles, and behind
 /// depth-write-off transparent geometry). This replaces the
 /// old per-object overlay re-draw — the geometry pass now emits object motion via
 /// MRT, and this pass just selects between that and the camera fallback.
@@ -17,6 +17,7 @@ in vec2 v_texCoord;
 
 uniform sampler2D u_depthTexture;         // Current frame depth (resolved)
 uniform sampler2D u_sceneMotion;          // Scene-pass motion MRT (.rg motion, .b coverage, .a depth)
+// Both without the TAA jitter, so a still camera gives zero motion.
 uniform mat4 u_currentInvViewProjection;  // Inverse VP for this frame
 uniform mat4 u_prevViewProjection;        // VP matrix from previous frame
 
@@ -41,23 +42,23 @@ void main()
         return;
     }
 
-    // Reverse-Z: sky is at depth 0.0 (far plane)
-    if (depth <= 0.0001)
-    {
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
-
     // NDC position (current frame). With glClipControl [0,1], depth IS the NDC z.
     vec2 ndc = v_texCoord * 2.0 - 1.0;
     vec4 clipPos = vec4(ndc, depth, 1.0);
 
-    // Reconstruct world position
+    // World position, not divided by w: the sky is at depth 0, where w is 0 and
+    // xyz is the view direction, so it turns with the camera but does not shift
+    // when the camera walks.
     vec4 worldPos = u_currentInvViewProjection * clipPos;
-    worldPos /= worldPos.w;
 
     // Project to previous frame's clip space
     vec4 prevClip = u_prevViewProjection * worldPos;
+    if (prevClip.w <= 1e-6)
+    {
+        // Beside or behind the previous camera: no place on its screen.
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     prevClip /= prevClip.w;
 
     // Previous UV
