@@ -406,3 +406,35 @@ TEST_F(SceneEnvelopeAtomicityTest, ReadMetadataAcceptsLegacyTerrainShape_Ed11)
     EXPECT_EQ(meta.formatVersion, 1);
     EXPECT_EQ(meta.name, "LegacyScene");
 }
+
+// 3D_E-1533: "world copy.scene", made in a file manager, names the terrain
+// files of "world". Saving "world" again must leave them for it.
+TEST_F(SceneEnvelopeAtomicityTest, GcKeepsWhatACopiedSceneNames_1533)
+{
+    for (const char* name : {"world.heightmap.1-0.r32", "world.splatmap.1-0.splat",
+                             "world.heightmap.2-0.r32", "world.splatmap.2-0.splat",
+                             "world.heightmap.3-0.r32", "world.splatmap.3-0.splat"})
+    {
+        touch(name);
+    }
+    const auto writeScene = [this](const char* file, const std::string& epoch)
+    {
+        nlohmann::json j;
+        j["terrain"]["heightmap_file"] = "world.heightmap." + epoch + ".r32";
+        j["terrain"]["splatmap_file"] = "world.splatmap." + epoch + ".splat";
+        std::ofstream(m_dir / file) << j.dump(4);
+    };
+    writeScene("world copy.scene", "1-0");
+    // Its own file: what it named before the save is exactly what goes.
+    writeScene("world.scene", "2-0");
+
+    SceneSerializer::garbageCollectEpochFiles(m_dir, "world",
+                                              m_dir / "world.heightmap.3-0.r32",
+                                              m_dir / "world.splatmap.3-0.splat");
+
+    EXPECT_TRUE(exists("world.heightmap.1-0.r32")) << "the copy lost its landscape";
+    EXPECT_TRUE(exists("world.splatmap.1-0.splat"));
+    EXPECT_FALSE(exists("world.heightmap.2-0.r32"));
+    EXPECT_FALSE(exists("world.splatmap.2-0.splat"));
+    EXPECT_TRUE(exists("world.heightmap.3-0.r32"));
+}

@@ -219,7 +219,8 @@ public:
     ///     `<stem>.splatmap.splat` (pre-Ed11 layout).
     ///
     /// Files with a different stem are left untouched — two scenes can
-    /// share a directory. Failures during removal are logged but never
+    /// share a directory. So is a file that another .scene in the directory
+    /// names: a copy made in a file manager still names the original's. Failures during removal are logged but never
     /// throw; a stale file is harmless and the next save's GC will retry.
     static void garbageCollectEpochFiles(
         const std::filesystem::path& dir,

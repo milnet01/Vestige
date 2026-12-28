@@ -25,6 +25,7 @@
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <system_error>
@@ -285,6 +286,48 @@ static bool isEpochToken(const std::string& s)
     return allDigits(s.substr(0, dash)) && allDigits(s.substr(dash + 1));
 }
 
+/// @brief Takes out of @a files, all inside @a dir, each one that a .scene
+///        there other than `<stem>.scene` names. When one of those scenes
+///        cannot be read, takes out all: any may still be needed.
+static void keepFilesOfOtherScenes(const fs::path& dir, const std::string& stem,
+                                   std::vector<fs::path>& files)
+{
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end && !files.empty();
+         it.increment(ec))
+    {
+        const fs::path& scene = it->path();
+        std::error_code entryError;
+        if (scene.extension() != ".scene" || scene.stem().string() == stem
+            || !it->is_regular_file(entryError))
+        {
+            continue;
+        }
+        const std::uintmax_t size = fs::file_size(scene, entryError);
+        std::ifstream in(scene, std::ios::binary);
+        if (entryError || size > MAX_SCENE_FILE_BYTES || !in.is_open())
+        {
+            Logger::warning("Scene GC: could not read " + scene.string()
+                            + ", which may name older terrain files; they stay");
+            files.clear();
+            return;
+        }
+        // The quoted name, as a scene file holds it. Looking for that is much
+        // quicker than parsing every scene of the folder at each save.
+        const std::string content{std::istreambuf_iterator<char>(in),
+                                  std::istreambuf_iterator<char>()};
+        files.erase(std::remove_if(files.begin(), files.end(), [&content](const fs::path& file)
+        {
+            const std::string quoted = JsonDump::toText(json(file.filename().string()), -1);
+            return content.find(quoted) != std::string::npos;
+        }), files.end());
+    }
+    if (ec)
+    {
+        files.clear();
+    }
+}
+
 /// @copydoc SceneSerializer::garbageCollectEpochFiles
 void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
                                                 const std::string& stem,
@@ -301,6 +344,7 @@ void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
     const std::string heightmapSuffix = ".r32";
     const std::string splatmapSuffix  = ".splat";
 
+    std::vector<fs::path> stale;
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(dir, ec))
     {
@@ -315,13 +359,7 @@ void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
         // Legacy unsuffixed names from pre-Ed11 scene files.
         if (name == stem + ".heightmap.r32" || name == stem + ".splatmap.splat")
         {
-            std::error_code remEc;
-            fs::remove(p, remEc);
-            if (remEc)
-            {
-                Logger::warning("Scene GC: could not remove legacy "
-                                + p.string() + ": " + remEc.message());
-            }
+            stale.push_back(p);
             continue;
         }
 
@@ -347,13 +385,19 @@ void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
 
         if (isHeightmap || isSplatmap)
         {
-            std::error_code remEc;
-            fs::remove(p, remEc);
-            if (remEc)
-            {
-                Logger::warning("Scene GC: could not remove stale "
-                                + p.string() + ": " + remEc.message());
-            }
+            stale.push_back(p);
+        }
+    }
+
+    keepFilesOfOtherScenes(dir, stem, stale);
+    for (const fs::path& p : stale)
+    {
+        std::error_code remEc;
+        fs::remove(p, remEc);
+        if (remEc)
+        {
+            Logger::warning("Scene GC: could not remove stale "
+                            + p.string() + ": " + remEc.message());
         }
     }
 }
