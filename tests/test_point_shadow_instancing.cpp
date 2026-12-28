@@ -22,6 +22,7 @@
 #include "renderer/instance_buffer.h"
 #include "renderer/material.h"
 #include "renderer/mesh.h"
+#include "renderer/point_shadow_map.h"
 #include "renderer/renderer.h"
 #include "renderer/texture.h"
 #include "scene/scene.h"
@@ -30,6 +31,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -264,4 +266,31 @@ TEST_F(PointShadowInstancingTest, AReloadedCutOutTextureRedrawsTheFaceThatSeesIt
     const int reloaded = drawCalls(twoPlanes(true, light));
     EXPECT_EQ(reloaded - without, 1)
         << "the cut-out texture was reloaded; the face that sees it must be drawn again";
+}
+
+// 3D_E-1612: a two-sided plane casts whichever side faces the lamp, and
+// ticking or unticking the setting must redraw a lamp's kept shadow.
+TEST_F(PointShadowInstancingTest, TickingTwoSidedAddsAndRemovesALampsShadow)
+{
+    // Below the planes, so the lamp sees only their backs, in its +Y face.
+    const SceneRenderData scene = twoPlanes(true, glm::vec3(0.0f, -4.0f, 0.0f));
+    const auto shadowTexels = [&]()
+    {
+        drawCalls(scene);
+        const PointShadowMap* map = m_renderer->getPointShadowMap(0);
+        const int size = map->getConfig().resolution;
+        std::vector<float> depth(static_cast<size_t>(size) * static_cast<size_t>(size), 1.0f);
+        constexpr int plusY = 2;
+        glGetTextureSubImage(map->depthCubemap(), 0, 0, 0, plusY, size, size, 1,
+                             GL_DEPTH_COMPONENT, GL_FLOAT,
+                             static_cast<GLsizei>(depth.size() * sizeof(float)), depth.data());
+        return std::count_if(depth.begin(), depth.end(), [](float d) { return d < 0.999f; });
+    };
+
+    ASSERT_NE(m_renderer->getPointShadowMap(0), nullptr);
+    ASSERT_EQ(shadowTexels(), 0) << "a one-sided plane's back cast, so nothing was tested";
+    m_material.setDoubleSided(true);
+    EXPECT_GT(shadowTexels(), 0) << "ticking two-sided left the lamp's old, empty shadow";
+    m_material.setDoubleSided(false);
+    EXPECT_EQ(shadowTexels(), 0) << "unticking two-sided left the shadow behind";
 }

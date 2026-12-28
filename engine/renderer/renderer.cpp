@@ -4324,6 +4324,7 @@ uint64_t Renderer::pointShadowBatchSignature(const InstanceBatch& batch)
         hash.addWord(static_cast<uint64_t>(material->getType()));
         hash.addVec3(material->getAlbedo());
         hash.addVec3(material->getDiffuseColor());
+        hash.addWord(material->isDoubleSided());  // drawShadowBatch culls by it
         hash.addWord(static_cast<uint64_t>(material->getAlphaMode()));
         hash.addFloat(material->getAlphaCutoff());
         hash.addFloat(material->getBaseColorAlpha());

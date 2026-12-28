@@ -585,6 +585,13 @@ public:
     /// @return Pointer to the CSM, or nullptr if not initialized.
     CascadedShadowMap* getCascadedShadowMap() const;
 
+    /// @brief The shadow map of the @p slot-th shadow-casting point light, or
+    ///        nullptr when there is none; tests read what its faces hold.
+    const PointShadowMap* getPointShadowMap(size_t slot) const
+    {
+        return slot < m_pointShadowMaps.size() ? m_pointShadowMaps[slot].get() : nullptr;
+    }
+
     /// @brief SMAA's targets and lookup textures, nullptr until SMAA is first
     ///        selected; tests read what its passes wrote.
     Smaa* getSmaa() const { return m_smaa.get(); }
@@ -721,8 +728,8 @@ private:
     ///        buffer; read only when drawsShadowInstanced(batch).
     void drawShadowBatch(Shader& shader, const InstanceBatch& batch, GLintptr instanceOffset);
     /// Hash of everything a point-shadow draw of @p batch reads: geometry,
-    /// the material values bindShadowFluxAlbedo binds, matrices and bone
-    /// poses (3D_E-1209). Keep it in step with what that draw reads.
+    /// the material values bindShadowFluxAlbedo binds, whether it is
+    /// two-sided, matrices and bone poses (3D_E-1209). Keep it in step with what that draw reads.
     static uint64_t pointShadowBatchSignature(const InstanceBatch& batch);
     /// @brief Copies the scene's lights into the renderer and picks the
     ///        shadow-casting point lights.

@@ -103,6 +103,10 @@ public:
     ///        0 unless PointShadowConfig::writeFlux is set.
     GLuint fluxCubemap() const { return m_fluxCubemap; }
 
+    /// @brief Raw depth cubemap handle; a texel no caster covers holds 1.
+    ///        Tests read which texels a face's casters cover.
+    GLuint depthCubemap() const { return m_depthCubemap; }
+
 private:
     PointShadowConfig m_config;
     GLuint m_fbo = 0;
