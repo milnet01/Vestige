@@ -654,7 +654,8 @@ protected:
     template <typename T>
     std::unique_ptr<Model> loadChannel(const std::vector<T>& values, const std::string& accessor,
                                        const std::string& target,
-                                       const std::string& interpolation, int meshTargets = 0)
+                                       const std::string& interpolation, int meshTargets = 0,
+                                       const GltfLoadLimits& limits = {})
     {
         const fs::path bin = fs::path(m_path).replace_extension(".bin");
         const std::array<float, 3> times = {0.0f, 1.0f, 2.0f};
@@ -696,7 +697,7 @@ protected:
             "scene": 0
         })";
         ResourceManager rm;
-        return GltfLoader::load(m_path.string(), rm);
+        return GltfLoader::load(m_path.string(), rm, limits);
     }
 
     std::unique_ptr<Model> loadWeights(const std::vector<float>& weights,
@@ -1366,6 +1367,40 @@ TEST_F(GltfBoundsChecksTest, AFileOfTooManyListsIsRefusedBeforeItIsParsed_1601)
     EXPECT_NE(GltfLoader::load(m_gltfPath.string(), rm, limits), nullptr);
     limits.maxJsonLists = 14;
     EXPECT_EQ(GltfLoader::load(m_gltfPath.string(), rm, limits), nullptr);
+}
+
+TEST_F(GltfIndexRangeTest, IndicesOfSkippedPartsCountTowardsTheLimit_1601)
+{
+    // Three primitives share the indices 0, 1, 7 of a mesh of three vertices.
+    std::string gltf = gltfTriangleWithIndices(
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAcAAAA=");
+    const std::string part = R"({"attributes": {"POSITION": 0}, "indices": 1})";
+    ASSERT_NE(gltf.find(part), std::string::npos);
+    gltf.insert(gltf.find(part), part + "," + part + ",");
+    std::ofstream{m_path} << gltf;
+    ResourceManager rm;
+    GltfLoadLimits limits;
+    limits.maxTotalIndices = 9;
+    EXPECT_NE(GltfLoader::load(m_path.string(), rm, limits), nullptr);
+    limits.maxTotalIndices = 8;
+    EXPECT_EQ(GltfLoader::load(m_path.string(), rm, limits), nullptr);
+}
+
+TEST_F(GltfClipValuesTest, AnimationsPastTheLimitDoNotPlay_1601)
+{
+    const std::string warning = "1 channel(s) do not play";
+    const auto before = Testing::countWarningsContaining(warning);
+    for (const bool fits : {true, false})
+    {
+        GltfLoadLimits limits;
+        limits.maxTotalAnimationNumbers = fits ? 12 : 11;  // three key times, three moves
+        const auto model = loadChannel(std::vector<float>(9, 1.0f),
+            R"("componentType": 5126, "type": "VEC3", "count": 3)",
+            R"("node": 1, "path": "translation")", "LINEAR", 0, limits);
+        ASSERT_NE(model, nullptr);
+        EXPECT_EQ(model->m_animationClips.size(), fits ? 1u : 0u);
+    }
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
 }
 
 }  // namespace Vestige::GltfBoundsChecks::Test

@@ -1090,6 +1090,20 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
     std::size_t totalVertices = 0;
     std::size_t totalIndices = 0;
     std::size_t totalMorphDeltas = 0;
+    // Counted before the memory is taken, and for a primitive that is then
+    // skipped as well: reading its indices has cost as much.
+    const auto takeIndices = [&](size_t count)
+    {
+        if (count > limits.maxTotalIndices - totalIndices)
+        {
+            Logger::error("glTF: model has more than "
+                + std::to_string(limits.maxTotalIndices) + " indices, refusing it");
+            overBudget = true;
+            return false;
+        }
+        totalIndices += count;
+        return true;
+    };
 
     const int jointLimit = gltfModel.skins.empty() ? 0
         : std::min(static_cast<int>(gltfModel.skins[0].joints.size()), Skeleton::MAX_JOINTS);
@@ -1404,6 +1418,10 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 {
                     const auto& accessor = gltfModel.accessors[static_cast<size_t>(primitive.indices)];
 
+                    if (!takeIndices(data.count))
+                    {
+                        return ranges;
+                    }
                     indices.resize(data.count);
 
                     if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)
@@ -1444,21 +1462,16 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
             else
             {
                 // No indices — generate sequential indices
+                if (!takeIndices(vertices.size()))
+                {
+                    return ranges;
+                }
                 indices.resize(vertices.size());
                 for (size_t i = 0; i < vertices.size(); i++)
                 {
                     indices[i] = static_cast<uint32_t>(i);
                 }
             }
-
-            if (indices.size() > limits.maxTotalIndices - totalIndices)
-            {
-                Logger::error("glTF: model has more than "
-                    + std::to_string(limits.maxTotalIndices) + " indices, refusing it");
-                overBudget = true;
-                return ranges;
-            }
-            totalIndices += indices.size();
 
             // glTF shades a mesh without normals flat. That takes a vertex for
             // each corner, which must fit the limits like any other vertex.
@@ -2028,8 +2041,29 @@ static bool dropLeftoverWeights(AnimationChannel& channel, size_t targetCount,
     return false;
 }
 
+/// @brief How many numbers reading one animation channel takes: its key times,
+///        its values and the rest weights of its mesh.
+/// @param components Numbers in one value.
+static size_t channelNumberCount(const tinygltf::Model& gltfModel,
+                                 const tinygltf::AnimationChannel& channel,
+                                 const tinygltf::AnimationSampler& sampler, size_t components)
+{
+    const auto elements = [&gltfModel](int accessor)
+    {
+        // Kept small enough that the sum below cannot wrap.
+        return accessor >= 0 && static_cast<size_t>(accessor) < gltfModel.accessors.size()
+            ? std::min(gltfModel.accessors[static_cast<size_t>(accessor)].count, SIZE_MAX / 16)
+            : size_t{0};
+    };
+    const tinygltf::Mesh* mesh =
+        channel.target_path == "weights" ? meshOfNode(gltfModel, channel.target_node) : nullptr;
+    return elements(sampler.input) + elements(sampler.output) * components
+        + (mesh ? mesh->weights.size() : 0);
+}
+
 /// @brief Loads animation clips from glTF.
-static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
+static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
+                           const GltfLoadLimits& limits)
 {
     if (gltfModel.animations.empty())
     {
@@ -2052,6 +2086,10 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
         }
     }
 
+    // Channels may share one large accessor, so the file's size does not bound
+    // what they hold together.
+    size_t numbersLeft = limits.maxTotalAnimationNumbers;
+    size_t overLimit = 0;
     size_t notJoints = 0;
     for (size_t animIdx = 0; animIdx < gltfModel.animations.size(); animIdx++)
     {
@@ -2082,6 +2120,25 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
                 continue;
             }
             const auto& sampler = gltfAnim.samplers[static_cast<size_t>(channel.sampler)];
+
+            // Blend shape weights are single numbers, one for each key and target.
+            int components = 3;  // translation, scale
+            if (channel.target_path == "rotation")
+            {
+                components = 4;  // quaternion xyzw
+            }
+            else if (isWeightsChannel)
+            {
+                components = 1;
+            }
+            const size_t numbers = channelNumberCount(gltfModel, channel, sampler,
+                                                      static_cast<size_t>(components));
+            if (numbers > numbersLeft)
+            {
+                ++overLimit;
+                continue;
+            }
+            numbersLeft -= numbers;
 
             AnimationChannel animChannel;
             animChannel.jointIndex = (it != nodeToJoint.end()) ? it->second : -1;
@@ -2127,17 +2184,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
             animChannel.timestamps = readFloatAccessor(
                 gltfModel, sampler.input, 1, "animation timestamps");
 
-            // Read values (output accessor). Blend shape weights are single
-            // numbers, one for each key and target.
-            int components = 3;  // translation, scale
-            if (channel.target_path == "rotation")
-            {
-                components = 4;  // quaternion xyzw
-            }
-            else if (isWeightsChannel)
-            {
-                components = 1;
-            }
+            // Read values (output accessor).
             animChannel.values = readFloatAccessor(
                 gltfModel, sampler.output, components, "animation values");
 
@@ -2176,6 +2223,12 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
                 + "' (" + std::to_string(clip->m_channels.size()) + " channels, "
                 + std::to_string(clip->getDuration()) + "s)");
         }
+    }
+    if (overLimit > 0)
+    {
+        Logger::warning("glTF: the model's animations hold more than "
+            + std::to_string(limits.maxTotalAnimationNumbers) + " numbers; "
+            + std::to_string(overLimit) + " channel(s) do not play");
     }
     if (notJoints > 0)
     {
@@ -2645,7 +2698,7 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
         return nullptr;
     }
     loadSkin(gltfModel, *model);
-    loadAnimations(gltfModel, *model);
+    loadAnimations(gltfModel, *model, limits);
     buildNodeHierarchy(gltfModel, meshRanges, *model);
 
     Logger::info("glTF loaded: " + filePath + " ("

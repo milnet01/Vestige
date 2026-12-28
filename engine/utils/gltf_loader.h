@@ -33,6 +33,10 @@ struct GltfLoadLimits
     /// Lists and objects in the JSON text. Two bytes of text can stand for
     /// hundreds in memory. The largest model tried has 73,436.
     std::size_t maxJsonLists = std::size_t{2} * 1024 * 1024;
+    /// Numbers read for animations: key times, values and rest weights. A
+    /// channel that would pass it does not play. The model tried with the most
+    /// has 184,608.
+    std::size_t maxTotalAnimationNumbers = std::size_t{16} * 1024 * 1024;
     /// Decoded image bytes, across all images. An image that would pass it
     /// gets the default texture.
     std::size_t maxTotalImageBytes = std::size_t{4} * 1024 * 1024 * 1024;
