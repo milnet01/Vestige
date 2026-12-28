@@ -196,6 +196,53 @@ TEST_F(PathSandboxLinkTest, LinksOutsideTheRootAreNotTrusted)
     EXPECT_EQ(targets[0], fs::weakly_canonical(m_root / "library" / "trees"));
 }
 
+namespace
+{
+/// Makes @a link lead to the folder @a target: a symlink, or on Windows, where
+/// that needs a privilege, a junction. False when neither can be made.
+bool linkFolder(const fs::path& target, const fs::path& link)
+{
+    std::error_code ec;
+    fs::create_directory_symlink(target, link, ec);
+#ifdef _WIN32
+    if (ec)
+    {
+        const std::string command = "cmd /c mklink /J \"" + link.string() + "\" \""
+                                  + target.string() + "\" >NUL 2>&1";
+        return std::system(command.c_str()) == 0;
+    }
+#endif
+    return !ec;
+}
+}  // namespace
+
+TEST_F(PathSandboxTest, OnlyAFileDirectlyInTheFolderIsAccepted)
+{
+    EXPECT_NE(validateDirectlyInFolder(m_root / "sibling" / "out.png", m_root / "sibling"), "");
+    EXPECT_NE(validateDirectlyInFolder(m_root / "assets" / ".." / "sibling" / "out.png",
+                                       m_root / "sibling"), "");
+    EXPECT_EQ(validateDirectlyInFolder(m_root / "assets" / "ok" / "in.png", m_root / "assets"), "")
+        << "a file further down was accepted";
+    EXPECT_EQ(validateDirectlyInFolder(m_root / "assets" / "ok" / "in.png", m_root / "sibling"), "");
+    EXPECT_EQ(validateDirectlyInFolder(m_root / "sibling" / "out.png", {}), "");
+}
+
+TEST_F(PathSandboxTest, AFolderThatIsALinkIsNotTrusted)
+{
+    if (!linkFolder(m_root / "sibling", m_root / "assets" / "linked"))
+    {
+        GTEST_SKIP() << "cannot link a folder here";
+    }
+    const fs::path linked = m_root / "assets" / "linked";
+    EXPECT_EQ(validateDirectlyInFolder(linked / "out.png", linked), "");
+    EXPECT_EQ(validateDirectlyInFolder(m_root / "sibling" / "out.png", linked), "");
+
+    // A link higher up is how the user reached the place, not a way out of it.
+    ASSERT_TRUE(linkFolder(m_root / "assets", m_root / "shortcut"));
+    EXPECT_NE(validateDirectlyInFolder(m_root / "shortcut" / "ok" / "in.png",
+                                       m_root / "shortcut" / "ok"), "");
+}
+
 // Only the asset root and the targets of links inside it are roots: a path
 // under the folder the program was started from is not an asset (C-340).
 TEST_F(PathSandboxTest, AssetSandboxRootsLeaveOutTheWorkingDirectory)

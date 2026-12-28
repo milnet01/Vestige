@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#ifdef _WIN32
+#include <cwctype>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -53,6 +56,20 @@ bool insideOrEqual(const std::string& canon, const std::string& base)
         baseWithSep.push_back(static_cast<char>(fs::path::preferred_separator));
     }
     return canon.compare(0, baseWithSep.size(), baseWithSep) == 0;
+}
+
+/// @brief Whether two file names name the same file in one folder. Windows
+///        ignores case, and a canonical path there has the case on disk.
+bool isSameFileName(const fs::path& a, const fs::path& b)
+{
+#ifdef _WIN32
+    const std::wstring& left = a.native();
+    const std::wstring& right = b.native();
+    return std::equal(left.begin(), left.end(), right.begin(), right.end(),
+                      [](wchar_t x, wchar_t y) { return std::towlower(x) == std::towlower(y); });
+#else
+    return a == b;
+#endif
 }
 
 /// @brief True when trusting @a target would cover far more than an asset
@@ -143,6 +160,28 @@ std::string validateInsideRoots(const fs::path& absPath,
             return canonStr;
     }
     return {};
+}
+
+std::string validateDirectlyInFolder(const fs::path& file, const fs::path& folder)
+{
+    if (folder.empty())
+        return {};
+    std::error_code ec;
+    const fs::path named = fs::absolute(folder, ec);
+    if (ec)
+        return {};
+    const fs::path canonFolder = fs::weakly_canonical(named, ec);
+    if (ec)
+        return {};
+    const fs::path canonParent = fs::weakly_canonical(named.parent_path(), ec);
+    if (ec || canonFolder.parent_path() != canonParent
+        || !isSameFileName(canonFolder.filename(), named.filename()))
+        return {};  // the folder is a link
+
+    const fs::path canonFile = fs::weakly_canonical(file, ec);
+    if (ec || canonFile.parent_path() != canonFolder)
+        return {};
+    return canonFile.string();
 }
 
 std::vector<fs::path> linkedTargets(const fs::path& root)

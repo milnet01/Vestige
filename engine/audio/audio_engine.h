@@ -797,7 +797,8 @@ public:
     }
     /// @brief The folder the loaded scene's own bake lies in. IRs directly in
     ///        it may be read although it is outside the sandbox roots: a scene
-    ///        opened from elsewhere brings its bake with it. Empty for none.
+    ///        opened from elsewhere brings its bake with it. Not when the
+    ///        folder is a link: it could lead anywhere. Empty for none.
     void setSceneAcousticsDir(std::filesystem::path dir)
     {
         m_sceneAcousticsDir = std::move(dir);

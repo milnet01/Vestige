@@ -74,6 +74,18 @@ std::string resolveUriIntoBase(const std::filesystem::path& base,
 std::string validateInsideRoots(const std::filesystem::path& absPath,
                                 const std::vector<std::filesystem::path>& roots);
 
+/// @brief Validates that @a file lies directly in @a folder, and that
+///        @a folder really is where its path says: neither the folder nor the
+///        file may be a link that leads elsewhere.
+///
+/// For a folder that is trusted for its place, such as the one beside a scene:
+/// `validateInsideRoots` would follow a linked root and trust its target. A
+/// link further up, in the path to the folder's parent, is allowed.
+///
+/// @return Canonical path of the file; empty string when it does not.
+std::string validateDirectlyInFolder(const std::filesystem::path& file,
+                                     const std::filesystem::path& folder);
+
 /// @brief Returns the canonical target of every symlink inside @a root.
 ///
 /// A link placed inside the asset tree is a deliberate choice by whoever can

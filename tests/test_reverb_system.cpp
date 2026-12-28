@@ -287,6 +287,34 @@ TEST(ReverbSystemProbes, ASceneOutsideTheSandboxPlaysItsOwnBake)
     // Only that folder is let in, not the rest of the scene's.
     const auto beside = TestAudio::writeTestWavAt(elsewhere.path() / "beside.wav", 0.2f);
     EXPECT_EQ(rig.device().loadReverbIr(beside.string()), 0u);
+    const auto below = elsewhere.path() / "room_acoustics" / "below";
+    std::filesystem::create_directories(below);
+    TestAudio::writeTestWavAt(below / "deep.wav", 0.2f);
+    EXPECT_EQ(rig.device().loadReverbIr((below / "deep.wav").string()), 0u);
+    reverb.shutdown();
+}
+
+// A scene pack could ship its bake folder as a link to any folder of the user's.
+TEST(ReverbSystemProbes, ABakeFolderThatIsALinkIsRefused)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const Testing::ScopedTempDir assets("reverb_link_assets");
+    const Testing::ScopedTempDir target("reverb_link_private");
+    const Testing::ScopedTempDir pack("reverb_link_pack");
+    rig.device().setSandboxRoots({assets.path()});
+    addBake(rig, target.path(), 0.0f, true);
+    std::error_code noLink;
+    std::filesystem::create_directory_symlink(target.path() / "room_acoustics",
+                                              pack.path() / "room_acoustics", noLink);
+    if (noLink) GTEST_SKIP() << "cannot make a link here: " << noLink.message();
+    rig.scene->setSourcePath((pack.path() / "room.json").string());
+
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 60; ++i) frame(rig, reverb);
+    EXPECT_EQ(rig.device().reverbIrCount(), 0u) << "a file behind the link was read";
+    EXPECT_FLOAT_EQ(reverb.currentWetGain(), 0.0f);
     reverb.shutdown();
 }
 
