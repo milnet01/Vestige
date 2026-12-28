@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1784 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1785 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -10216,7 +10216,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1094] **A corrupt Workbench fit-history file is kept, not replaced by a single new entry.**
+- ✅ [3D_E-1094] **A corrupt Workbench fit-history file is kept, not replaced by a single new entry.**
   Review type: Codebase. Finding C-046 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/formula_workbench/workbench.cpp:1574.
@@ -10230,6 +10230,8 @@ until every batch is done.
   Fix: If load() returns false, skip the history write (or copy the file
   to .bak first) and say so in the status bar.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-28 in 77eeb6f0. Test:
+  WorkbenchActions.ExportLeavesAHistoryItCannotReadAsItIs.
   **Layman:** A damaged fit-history file makes the next export silently erase your whole fit history.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -22885,7 +22887,7 @@ until every batch is done.
   Priority: 3 — destroys template or loaded tiles, no undo.
   Lanes: editor, 2d.
 
-- 📋 [3D_E-1677] **The Config builder saves what its controls show. The raw config editor shows an error instead of saving it as settings. Detection runs only when the root changes and keeps a typed config path.**
+- ✅ [3D_E-1677] **The Config builder saves what its controls show. The raw config editor shows an error instead of saving it as settings. Detection runs only when the root changes and keeps a typed config path.**
   Part 1. The Config builder saves what its controls show.
   Where: tools/audit/web/templates/index.html.
   What: No control value is sent.
@@ -22902,6 +22904,8 @@ until every batch is done.
   Fix: Detect on change only; do not overwrite a user-edited path.
   Done when: Tabbing through keeps the typed path.
   Review ref: 34-1, 34-17, 34-18.
+  Shipped 2026-12-28 in 38f3e2c9. Tests:
+  tools/audit/tests/test_config_builder.py.
   **Layman:** Edits in the Config builder are thrown away and the hand-tuned settings file is replaced, while it says saved. Opening a missing settings file and pressing Save stores the error message as settings. A typed settings path can be replaced just before Run or Save.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23383,7 +23387,7 @@ until every batch is done.
   Priority: 4 — latent: nothing loads tables yet.
   Lanes: formula.
 
-- 📋 [3D_E-1705] **A fit that could not run shows its reason and leaves the Workbench open. Undo only restores coefficients of the selected formula.**
+- ✅ [3D_E-1705] **A fit that could not run shows its reason and leaves the Workbench open. Undo only restores coefficients of the selected formula.**
   Part 1. A fit that could not run shows its reason and leaves the Workbench open.
   Where: tools/formula_workbench/workbench.cpp runFit, runValidation.
   What: Empty coefficients treated as a fit. 3D_E-1119’s catch in the fitter would not cover this.
@@ -23395,6 +23399,8 @@ until every batch is done.
   Fix: Clear both stacks on change.
   Done when: Fit A, select B, Undo does nothing.
   Review ref: 36-1, 36-3.
+  Shipped 2026-12-28 in 77eeb6f0. Tests: test_workbench_actions.cpp,
+  test_benchmark.cpp.
   **Layman:** Fitting with too few data points closes the Formula Workbench. Undo after switching formulas can load the wrong values and crash on the next fit.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23419,7 +23425,7 @@ until every batch is done.
   Priority: 3 — fitted work silently left out.
   Lanes: tools, formula.
 
-- 📋 [3D_E-1707] **A fit history save never destroys the old file and never crashes. Export writes the coefficients shown on screen.**
+- ✅ [3D_E-1707] **A fit history save never destroys the old file and never crashes. Export writes the coefficients shown on screen.**
   Part 1. A fit history save never destroys the old file and never crashes.
   Where: tools/formula_workbench/fit_history.cpp save.
   What: Truncate, then a throwing dump.
@@ -23431,6 +23437,8 @@ until every batch is done.
   Fix: Fall back to m_coefficients.
   Done when: Edit, export, reload: edited value present.
   Review ref: 36-8, 36-11.
+  Shipped 2026-12-28 in 77eeb6f0. Tests: test_workbench_actions.cpp,
+  test_fit_history.cpp. Also covers C-592, C-600 and C-601 of 3D_E-1300.
   **Layman:** Importing a file with an unusual column name can crash the Workbench on export and empty the fit history. Exporting without fitting ignores the values you edited but reports success.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24829,6 +24837,19 @@ until every batch is done.
   Source: fixer-2026-12-28.
   Priority: 4 — no measured cost.
   Lanes: renderer, 2d.
+
+- 📋 [3D_E-1785] **The audit tool's Config tab can be opened before an audit has run.**
+  Where: tools/audit/web/templates/index.html, the results area that holds the
+  tabs.
+  What: the area is hidden until a run has results, and the Config and History
+  tabs are inside it.
+  Done when: on a fresh page the Config tab opens and saves, and the tabs that
+  need results say there are none yet.
+  **Layman:** You cannot change the audit settings until you have run an audit once.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 2 — the settings page cannot be reached before a first run.
+  Lanes: tools, audit.
 
 ## 0.3.0 — An editor a builder can use
 

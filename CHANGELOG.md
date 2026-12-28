@@ -26,6 +26,20 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — audit tool settings and the Formula Workbench
+
+- **Fixed**: the audit tool's Config page saves the settings you change and
+  leaves the rest of the file, comments included, as it was. It shows an error
+  for a file it cannot open, keeps a settings path you typed, and asks before
+  Init Config replaces a file (3D_E-1677).
+- **Fixed**: fitting or validating with too few data points in the Formula
+  Workbench says why instead of closing the program, and Undo no longer brings
+  back values from a different formula (3D_E-1705).
+- **Fixed**: an unusual column name in a data file no longer crashes the
+  Workbench's export or empties the fit history, and a damaged history file is
+  left as it is. Exporting before a fit saves the values you typed
+  (3D_E-1707, 3D_E-1094).
+
 ### 2026-12-28 Fixed — 2D games, the ground grid and script lookups
 
 - **Fixed**: sprites and tiles show their pictures, the right way up and also
