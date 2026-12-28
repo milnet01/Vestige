@@ -417,7 +417,8 @@ struct AccessibilitySettings
 /// (written by `WelcomePanel::markAsShown`). `Settings::loadFromDisk`
 /// detects that file after parsing (`promoteLegacyOnboardingFlag`) and
 /// promotes it to `hasCompletedFirstRun = true`, so upgraders aren't
-/// ambushed with an unexpected wizard. The v1 → v2 migration only adds
+/// ambushed with an unexpected wizard; the next successful
+/// `saveAtomic` deletes the file. The v1 → v2 migration only adds
 /// the empty `onboarding` block.
 struct OnboardingSettings
 {

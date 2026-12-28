@@ -8,6 +8,7 @@
 #include "core/accessibility_wire_strings.h"
 #include "core/logger.h"
 #include "core/settings.h"
+#include "utils/json_field.h"
 
 #include <nlohmann/json.hpp>
 
@@ -194,8 +195,10 @@ void migrate_v6_to_v7(nlohmann::json& j)
     if (j.contains("display") && j["display"].is_object()
         && !j["display"].contains("graphics"))
     {
+        // A value of the wrong type counts as missing, as it does in fromJson.
         const QualityPreset preset = qualityPresetFromString(
-            j["display"].value("qualityPreset", std::string("high")), QualityPreset::High);
+            JsonField::readOr(j["display"], "qualityPreset", std::string("high")),
+            QualityPreset::High);
         nlohmann::json graphics;
         graphicsToJson(qualityRowFor(preset).graphics, graphics);
         j["display"]["graphics"] = graphics;

@@ -1021,6 +1021,12 @@ bool Settings::fromJsonInto(const json& jIn)
 namespace
 {
 
+/// @brief Where builds before settings schema v2 marked the welcome as seen.
+fs::path legacyOnboardingFlagPath(const fs::path& settingsPath)
+{
+    return settingsPath.parent_path() / "welcome_shown";
+}
+
 /// @brief Detect and promote the pre-v2 `welcome_shown` flag file.
 ///
 /// Phase 10.5 slice 14.1 moves the first-run-completion signal from
@@ -1036,13 +1042,10 @@ namespace
 ///      the struct already says we're done, trust it.
 ///   2. If `<path.parent>/welcome_shown` exists, set
 ///      `onboarding.hasCompletedFirstRun = true`.
-///   3. Delete the legacy file (best-effort). Failure is logged but
-///      non-fatal; the promoted in-memory flag will survive the
-///      next Settings save and a stale flag file is harmless.
 ///
-/// Lossless: the signal is only cleared after the in-memory struct
-/// carries it. A crash between step 2 and step 3 just means the
-/// next launch re-runs the promotion — which is idempotent.
+/// The flag file stays until `saveAtomic` has written the promoted
+/// value (`removeLegacyOnboardingFlag`), so a run that never saves
+/// leaves it for the next launch to promote again.
 void promoteLegacyOnboardingFlag(Settings& s, const fs::path& settingsPath)
 {
     if (s.onboarding.hasCompletedFirstRun)
@@ -1050,9 +1053,8 @@ void promoteLegacyOnboardingFlag(Settings& s, const fs::path& settingsPath)
         return;
     }
 
-    const fs::path flagPath = settingsPath.parent_path() / "welcome_shown";
     std::error_code ec;
-    if (!fs::exists(flagPath, ec) || ec)
+    if (!fs::exists(legacyOnboardingFlagPath(settingsPath), ec) || ec)
     {
         return;
     }
@@ -1062,20 +1064,21 @@ void promoteLegacyOnboardingFlag(Settings& s, const fs::path& settingsPath)
     // when the user saw the legacy welcome panel. A future UI can
     // display "completed previously" when the field is empty but the
     // flag is true.
+    Logger::info("Settings: promoted legacy welcome_shown flag to "
+                 "onboarding.hasCompletedFirstRun.");
+}
 
-    std::error_code rmec;
-    fs::remove(flagPath, rmec);
-    if (rmec)
+/// @brief Deletes the pre-v2 flag file once a settings file on disk records
+///        what it said. A file that cannot be deleted is harmless: the
+///        settings file is read first.
+void removeLegacyOnboardingFlag(const fs::path& settingsPath)
+{
+    const fs::path flagPath = legacyOnboardingFlagPath(settingsPath);
+    std::error_code ec;
+    fs::remove(flagPath, ec);
+    if (ec)
     {
-        Logger::warning(
-            "Settings: promoted legacy welcome_shown flag but could not "
-            "delete " + flagPath.string() + ": " + rmec.message()
-            + " (in-memory promotion stands; next launch will retry deletion).");
-    }
-    else
-    {
-        Logger::info("Settings: promoted legacy welcome_shown flag to "
-                     "onboarding.hasCompletedFirstRun.");
+        Logger::warning("Settings: could not delete " + flagPath.string() + ": " + ec.message());
     }
 }
 
@@ -1198,6 +1201,10 @@ SaveStatus Settings::saveAtomic(const fs::path& path) const
         Logger::warning(std::string("Settings: atomic write to ") + path.string()
                         + " failed: " + AtomicWrite::describe(s));
         return SaveStatus::WriteError;
+    }
+    if (onboarding.hasCompletedFirstRun)
+    {
+        removeLegacyOnboardingFlag(path);
     }
     return SaveStatus::Ok;
 }

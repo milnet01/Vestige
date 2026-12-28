@@ -981,6 +981,24 @@ TEST(SettingsMigration, V4ToV5AddsReverbDefaults)
     EXPECT_TRUE(restored.audio.reverbConvolutionEnabled);
 }
 
+TEST(SettingsMigration, AWrongTypedPresetCostsOnlyThePreset_1563)
+{
+    json j = Settings{}.toJson();
+    j["schemaVersion"] = 6;
+    j["display"].erase("graphics");
+    j["display"]["qualityPreset"] = 2;
+    j["display"]["vsync"] = false;
+    j["controls"]["mouseSensitivity"] = 0.25;
+
+    Settings loaded;
+    bool isLoaded = false;
+    EXPECT_NO_THROW(isLoaded = loaded.fromJson(j));
+    EXPECT_TRUE(isLoaded);
+    EXPECT_FALSE(loaded.display.vsync);
+    EXPECT_FLOAT_EQ(loaded.controls.mouseSensitivity, 0.25f);
+    EXPECT_EQ(loaded.display.qualityPreset, DisplaySettings{}.qualityPreset);
+}
+
 TEST(SettingsOnboarding, LegacyFlagPromotesWhenFileExistsAndStructIsDefault)
 {
     // Upgrader scenario: settings.json was never written (WelcomePanel
@@ -999,10 +1017,9 @@ TEST(SettingsOnboarding, LegacyFlagPromotesWhenFileExistsAndStructIsDefault)
     EXPECT_TRUE(s.onboarding.hasCompletedFirstRun);
 }
 
-TEST(SettingsOnboarding, LegacyFlagPromotionDeletesFlagFile)
+TEST(SettingsOnboarding, LegacyFlagStaysUntilItsValueIsSaved_1563)
 {
-    // Promotion is lossless: the legacy signal is removed only after
-    // the in-memory struct carries it.
+    // Nothing else on disk says the welcome was seen until a save succeeds.
     TmpDir tmp;
     fs::path settingsPath = tmp.path() / "settings.json";
     fs::path flagPath     = tmp.path() / "welcome_shown";
@@ -1014,7 +1031,13 @@ TEST(SettingsOnboarding, LegacyFlagPromotionDeletesFlagFile)
     auto [s, status] = Settings::loadFromDisk(settingsPath);
     EXPECT_EQ(status, LoadStatus::FileMissing);
     EXPECT_TRUE(s.onboarding.hasCompletedFirstRun);
+    EXPECT_TRUE(fs::exists(flagPath)) << "deleted before anything saved it";
+    EXPECT_TRUE(Settings::loadFromDisk(settingsPath).first.onboarding.hasCompletedFirstRun)
+        << "a second start shows the wizard";
+
+    ASSERT_EQ(s.saveAtomic(settingsPath), SaveStatus::Ok);
     EXPECT_FALSE(fs::exists(flagPath));
+    EXPECT_TRUE(Settings::loadFromDisk(settingsPath).first.onboarding.hasCompletedFirstRun);
 }
 
 TEST(SettingsOnboarding, LegacyFlagPromotedWhenSettingsFileIsCorrupt)
