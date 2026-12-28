@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .findings import Finding
+from .findings import CREDENTIALS_CATEGORY, HIDDEN_TEXT, Finding
 
 log = logging.getLogger("audit")
 
@@ -89,10 +89,16 @@ def compute_diff(
     Returns a :class:`ReportDiff` describing new, resolved, and persistent
     findings.
     """
+    # A results file from an older version quotes the lines that hold a secret.
+    secret_lines = {(entry.get("file"), entry.get("line")) for entry in previous
+                    if entry.get("category") == CREDENTIALS_CATEGORY}
+
     prev_by_key: dict[str, dict] = {}
     for entry in previous:
         key = entry.get("dedup_key", "")
         if key:
+            if entry.get("detail") and (entry.get("file"), entry.get("line")) in secret_lines:
+                entry = {**entry, "detail": HIDDEN_TEXT}
             prev_by_key[key] = entry
 
     curr_by_key: dict[str, dict] = {}

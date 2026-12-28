@@ -38,6 +38,13 @@ class Severity(IntEnum):
         return mapping.get(s.lower(), cls.INFO)
 
 
+# A rule in this category matches passwords and keys. The report, the JSON and
+# the web page are shared more widely than the code, so its findings say where
+# the secret is and never quote the line.
+CREDENTIALS_CATEGORY = "secrets"
+HIDDEN_TEXT = "[text hidden: this line holds a secret]"
+
+
 @dataclass
 class Finding:
     """A single audit finding from any tier."""
@@ -63,6 +70,8 @@ class Finding:
     _dedup_key: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
+        if self.category == CREDENTIALS_CATEGORY and self.detail:
+            self.detail = HIDDEN_TEXT
         if not self._dedup_key:
             raw = f"{self.file}:{self.line}:{self.category}:{self.title}"
             self._dedup_key = hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -122,6 +131,15 @@ class Finding:
         if self.verified:
             d["verified"] = True
         return d
+
+
+def hide_secret_lines(findings: list[Finding]) -> None:
+    """Hide the text of other findings on a line that holds a secret: a
+    pattern or changed-line finding (tiers 2 and 3) quotes the whole line."""
+    secret_lines = {(f.file, f.line) for f in findings if f.category == CREDENTIALS_CATEGORY}
+    for f in findings:
+        if f.source_tier in (2, 3) and f.detail and (f.file, f.line) in secret_lines:
+            f.detail = HIDDEN_TEXT
 
 
 def deduplicate(findings: list[Finding]) -> list[Finding]:

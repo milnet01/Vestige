@@ -179,6 +179,8 @@ tiers: [1, 2, 3, 4, 5]
 | `skip_comments` | Skip comments (`//`, `/* */`) AND string literals (`"..."`) |
 | `multiline` | Enable cross-line matching with `re.DOTALL` (1MB file cap) |
 
+A finding from a category named `secrets` gives the file and line and never quotes the line, and neither does any other pattern finding on that line.
+
 ## CLI Reference
 
 ```

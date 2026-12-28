@@ -127,6 +127,7 @@ class AuditRunner:
 
         # Pipeline ordering:
         #   1. deduplicate    — collapse same-dedup_key entries
+        #      (then the text of any line that holds a secret is hidden)
         #   2. corroborate    — tag/promote/demote based on multi-source signal (D2, 2.4.0)
         #   3. overrides      — user's explicit severity choices
         #   4. auto-demotion  — lowers severity of noisy rules; runs after the
@@ -136,9 +137,10 @@ class AuditRunner:
         # Dedup is idempotent; ReportBuilder.build() calling it again is
         # harmless but avoids regressions if future callers bypass the
         # runner pipeline.
-        from .findings import apply_severity_overrides, deduplicate
+        from .findings import apply_severity_overrides, deduplicate, hide_secret_lines
         from .corroboration import corroborate
         results.findings = deduplicate(results.findings)
+        hide_secret_lines(results.findings)
         corr_cfg = self.config.get("corroboration", default={}) or {}
         results.findings = corroborate(results.findings, corr_cfg)
 

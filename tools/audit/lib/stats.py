@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .findings import Finding
+from .findings import HIDDEN_TEXT, Finding
 from .utils import atomic_write_text
 
 log = logging.getLogger("audit")
@@ -669,6 +669,8 @@ def compute_proposals(
     for f in findings:
         if f.dedup_key not in suppressed_keys:
             continue
+        if f.detail == HIDDEN_TEXT:
+            continue  # nothing of the matched text to mine
         rid = _rule_id(f)
         if rid not in rule_category:
             continue
