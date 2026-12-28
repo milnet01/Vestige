@@ -56,6 +56,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 using namespace Vestige;
 using Vestige::Test::GLTestFixture;
@@ -651,6 +652,16 @@ TEST(DamagedFile, PresetWithAWrongTypeLeavesTheMaterialAlone_1457)
         EXPECT_FALSE(loaded) << name;
         EXPECT_EQ(material.getAlbedo(), glm::vec3(0.1f, 0.2f, 0.3f)) << name;
     }
+}
+
+TEST(DamagedFile, UnreadableMaterialsFolderListsNoPresets_1141)
+{
+    const ScopedConfig config;
+    writeText(config.root / "materials", "a file where the folder should be");
+
+    std::vector<std::string> presets = {"stale"};
+    EXPECT_NO_THROW(presets = MaterialLibrary::listPresets(config.root.string()));
+    EXPECT_TRUE(presets.empty());
 }
 
 TEST(DamagedFile, UntexturedPresetClearsTheTextures_1457)

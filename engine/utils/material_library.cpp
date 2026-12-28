@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <system_error>
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
@@ -108,18 +109,24 @@ bool loadMaterial(const std::string& name, Material& target,
 std::vector<std::string> listPresets(const std::string& assetPath)
 {
     std::vector<std::string> names;
-    std::string dir = materialsDir(assetPath);
-    if (!fs::exists(dir))
-    {
-        return names;
-    }
+    const std::string dir = materialsDir(assetPath);
 
-    for (const auto& entry : fs::directory_iterator(dir))
+    // The error_code forms throughout: the editor calls this while it draws,
+    // where an exception would end the program.
+    std::error_code ec;
+    const fs::directory_iterator end;
+    for (fs::directory_iterator it(dir, ec); !ec && it != end; it.increment(ec))
     {
-        if (entry.is_regular_file() && entry.path().extension() == ".json")
+        std::error_code entryError;
+        if (it->is_regular_file(entryError) && it->path().extension() == ".json")
         {
-            names.push_back(entry.path().stem().string());
+            names.push_back(it->path().stem().string());
         }
+    }
+    // No folder yet only means that no preset has been saved.
+    if (ec && ec != std::errc::no_such_file_or_directory)
+    {
+        Logger::warning("MaterialLibrary: Cannot list the presets in " + dir + ": " + ec.message());
     }
     std::sort(names.begin(), names.end());
     return names;
