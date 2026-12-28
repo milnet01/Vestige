@@ -468,6 +468,49 @@ TEST_F(GltfBoundsChecksTest, ASkinTheFirstCannotStandInForIsNamed_1603)
     EXPECT_EQ(Testing::countWarningsContaining(warning), before);
     ASSERT_TRUE(load(R"({"joints": [0, 1]}, {"joints": [1, 0]})"));
     EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
+
+    // The same joints, bound with matrices that differ in one number.
+    std::array<float, 32> matrices{};
+    matrices[16] = 1.0f;
+    {
+        std::ofstream out{m_root / "bind.bin", std::ios::binary};
+        out.write(reinterpret_cast<const char*>(matrices.data()), sizeof(matrices));
+    }
+    const auto loadBound = [this](int second)
+    {
+        writeGltf(R"({"asset": {"version": "2.0"}, "nodes": [{"name": "a"}],
+            "buffers": [{"uri": "bind.bin", "byteLength": 128}],
+            "bufferViews": [{"buffer": 0, "byteLength": 128}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "type": "MAT4", "count": 1},
+                          {"bufferView": 0, "byteOffset": 64, "componentType": 5126,
+                           "type": "MAT4", "count": 1}],
+            "skins": [{"joints": [0], "inverseBindMatrices": 0},
+                      {"joints": [0], "inverseBindMatrices": )" + std::to_string(second) + R"(}],
+            "scenes": [{"nodes": [0]}], "scene": 0})");
+        ResourceManager rm;
+        return GltfLoader::load(m_gltfPath.string(), rm) != nullptr;
+    };
+    ASSERT_TRUE(loadBound(0));
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
+    ASSERT_TRUE(loadBound(1));
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before + 2);
+}
+
+TEST_F(GltfBoundsChecksTest, AnimationsWithoutASkeletonAreNamed_1369)
+{
+    const std::string warning = "the model has animations and no skeleton";
+    const auto before = Testing::countWarningsContaining(warning);
+    const auto load = [this](const std::string& more)
+    {
+        writeGltf(R"({"asset": {"version": "2.0"}, "nodes": [{"name": "door"}])" + more + "}");
+        ResourceManager rm;
+        return GltfLoader::load(m_gltfPath.string(), rm) != nullptr;
+    };
+    ASSERT_TRUE(load(""));
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before);
+    ASSERT_TRUE(load(R"(, "animations": [{"channels": [{"sampler": 0,
+        "target": {"node": 0, "path": "translation"}}], "samplers": [{"input": 0, "output": 0}]}])"));
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
 }
 
 // -- 3D_E-1037: three primitives share one 3-vertex accessor, so per-accessor
