@@ -82,3 +82,15 @@ TEST_F(MeshEmptyUploadTest, DynamicMeshEmptyUpdateKeepsEmptyBounds)
     EXPECT_EQ(mesh.getLocalBounds().max, glm::vec3(0.0f)) << "an empty update set inverted bounds";
     drainGlErrors();
 }
+
+// 3D_E-1381: a draw would have read a vertex buffer with no storage.
+TEST_F(MeshEmptyUploadTest, IndicesWithoutVerticesDrawNothing)
+{
+    Mesh mesh;
+    mesh.upload({}, {0, 1, 2});
+    EXPECT_EQ(mesh.getIndexCount(), 0u);
+
+    DynamicMesh dynamicMesh;
+    dynamicMesh.create({}, {0, 1, 2});
+    EXPECT_EQ(dynamicMesh.getIndexCount(), 0u);
+}

@@ -59,7 +59,8 @@ void DynamicMesh::create(const std::vector<Vertex>& vertices, const std::vector<
     cleanup();
 
     m_vertexCount = static_cast<uint32_t>(vertices.size());
-    m_indexCount = static_cast<uint32_t>(indices.size());
+    // Indices without vertices would draw from a buffer with no storage.
+    m_indexCount = vertices.empty() ? 0 : static_cast<uint32_t>(indices.size());
 
     // VBO with GL_DYNAMIC_STORAGE_BIT — allows glNamedBufferSubData updates.
     // An empty array gets no storage (a size of 0 is GL_INVALID_VALUE), as in Mesh.

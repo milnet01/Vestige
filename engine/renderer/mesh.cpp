@@ -188,7 +188,8 @@ void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_
 
     static std::atomic<uint64_t> s_nextContentId{1};
     m_contentId = s_nextContentId.fetch_add(1, std::memory_order_relaxed);
-    m_indexCount = static_cast<uint32_t>(indices.size());
+    // Indices without vertices would draw from a buffer with no storage.
+    m_indexCount = vertices.empty() ? 0 : static_cast<uint32_t>(indices.size());
 
     // Create buffers with DSA (immutable storage for static geometry). An empty
     // array keeps its buffer object but gets no storage: a size of 0 is
