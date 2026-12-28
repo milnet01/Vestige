@@ -1754,35 +1754,33 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
             animChannel.timestamps = readFloatAccessor(
                 gltfModel, sampler.input, 1, "animation timestamps");
 
-            // Read values (output accessor)
+            // Read values (output accessor). Blend shape weights are single
+            // numbers, one for each key and target.
             int components = 3;  // translation, scale
             if (channel.target_path == "rotation")
             {
                 components = 4;  // quaternion xyzw
             }
-            else if (channel.target_path == "weights")
+            else if (isWeightsChannel)
             {
-                // For morph targets, components = number of morph targets
-                // The accessor count = timestamps * morphTargetCount
-                // We read all floats and let the consumer interpret them
-                // sampler.output defaults to -1 in tinygltf; unchecked that is
-                // SIZE_MAX after the cast. channel.sampler is bounds-checked
-                // sixty lines above; this one was not.
-                if (sampler.output < 0 ||
-                    static_cast<size_t>(sampler.output) >= gltfModel.accessors.size())
-                {
-                    Logger::warning("glTF: animation sampler output index out of range");
-                    continue;
-                }
-                const auto& outAcc = gltfModel.accessors[static_cast<size_t>(sampler.output)];
-                if (!animChannel.timestamps.empty())
-                {
-                    components = static_cast<int>(outAcc.count / animChannel.timestamps.size());
-                    if (components < 1) components = 1;
-                }
+                components = 1;
             }
             animChannel.values = readFloatAccessor(
                 gltfModel, sampler.output, components, "animation values");
+
+            // Playback works out the number of targets by dividing, so a
+            // leftover weight would shift every later key.
+            const size_t weightsPerTarget = animChannel.timestamps.size()
+                * (animChannel.interpolation == AnimInterpolation::CUBICSPLINE ? 3 : 1);
+            if (isWeightsChannel && weightsPerTarget > 0
+                && animChannel.values.size() % weightsPerTarget != 0)
+            {
+                Logger::warning("glTF: animation \"" + clip->m_name
+                    + "\" does not move the blend shapes: its "
+                    + std::to_string(animChannel.values.size()) + " weights do not share out over "
+                    + std::to_string(animChannel.timestamps.size()) + " keys");
+                continue;
+            }
 
             if (!animChannel.hasUsableKeys())
             {

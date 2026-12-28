@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "gl_test_fixture.h"
 #include "test_helpers.h"
@@ -567,6 +568,80 @@ TEST_F(GltfIndexRangeTest, MalformedSparseMorphDataIsIgnored)
         ASSERT_EQ(morphs.targets.size(), 1u) << sparse;
         EXPECT_TRUE(morphs.targets[0].positionDeltas.empty()) << sparse;
     }
+}
+
+// -- 3D_E-1126: blend shape weights are single numbers, one per key and target.
+// A model with one joint whose clip has three keys. The file beside it holds the
+// key times and then the weights.
+
+class GltfBlendShapeClipTest : public GltfSkinIndexTest
+{
+protected:
+    /// Loads a clip with these weights. Null when the model does not load.
+    std::unique_ptr<Model> loadClip(const std::vector<float>& weights,
+                                    const std::string& interpolation)
+    {
+        std::vector<float> data = {0.0f, 1.0f, 2.0f};
+        data.insert(data.end(), weights.begin(), weights.end());
+        const fs::path bin = fs::path(m_path).replace_extension(".bin");
+        const auto byteCount = static_cast<std::streamsize>(data.size() * sizeof(float));
+        std::ofstream{bin, std::ios::binary}
+            .write(reinterpret_cast<const char*>(data.data()), byteCount);
+        const Testing::ScopedTempFiles cleanup({bin.string()});
+
+        std::ofstream{m_path} << R"({
+            "asset": {"version": "2.0"},
+            "buffers": [{"byteLength": )" << byteCount << R"(, "uri": ")"
+                << bin.filename().string() << R"("}],
+            "bufferViews": [{"buffer": 0, "byteLength": 12},
+                            {"buffer": 0, "byteOffset": 12, "byteLength": )"
+                << byteCount - 12 << R"(}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "type": "SCALAR", "count": 3},
+                          {"bufferView": 1, "componentType": 5126, "type": "SCALAR", "count": )"
+                << weights.size() << R"(}],
+            "nodes": [{"name": "face"}, {"name": "joint"}],
+            "skins": [{"joints": [1]}],
+            "animations": [{"name": "talk",
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}],
+                "samplers": [{"input": 0, "output": 1, "interpolation": ")"
+                << interpolation << R"("}]}],
+            "scenes": [{"nodes": [0, 1]}],
+            "scene": 0
+        })";
+        ResourceManager rm;
+        return GltfLoader::load(m_path.string(), rm);
+    }
+};
+
+TEST_F(GltfBlendShapeClipTest, WeightsOfSeveralTargetsAreReadWhole)
+{
+    const std::vector<float> twoTargets = {0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f};
+    auto model = loadClip(twoTargets, "LINEAR");
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_animationClips.size(), 1u);
+    ASSERT_EQ(model->m_animationClips[0]->m_channels.size(), 1u);
+    EXPECT_EQ(model->m_animationClips[0]->m_channels[0].values, twoTargets);
+
+    // A cubic key holds three numbers for each target.
+    const std::vector<float> cubic(3 * 3 * 2, 0.25f);
+    model = loadClip(cubic, "CUBICSPLINE");
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_animationClips.size(), 1u);
+    EXPECT_EQ(model->m_animationClips[0]->m_channels[0].values, cubic);
+}
+
+TEST_F(GltfBlendShapeClipTest, WeightsThatDoNotShareOutOverTheKeysAreLeftOut)
+{
+    const auto before = Testing::countWarningsContaining("do not share out");
+    auto model = loadClip(std::vector<float>(5, 0.25f), "LINEAR");
+    ASSERT_NE(model, nullptr);
+    EXPECT_TRUE(model->m_animationClips.empty());
+
+    // Enough for a linear clip of two targets, too few for a cubic one.
+    model = loadClip(std::vector<float>(6, 0.25f), "CUBICSPLINE");
+    ASSERT_NE(model, nullptr);
+    EXPECT_TRUE(model->m_animationClips.empty());
+    EXPECT_EQ(Testing::countWarningsContaining("do not share out"), before + 2);
 }
 
 // -- Images. Buffer 1 is a 4 x 4 RGBA PNG (75 bytes), and buffer view 2 is the
