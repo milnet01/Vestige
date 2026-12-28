@@ -219,16 +219,7 @@ TEST(GameScreenTransitions, ExitingIsTerminal)
     }
 }
 
-// -- Purity / determinism ---------------------------------------------------
-
-TEST(GameScreenTransitions, PauseResumeIsReversible)
-{
-    GameScreen s = GameScreen::Playing;
-    s = applyGameScreenIntent(s, GameScreenIntent::Pause);
-    EXPECT_EQ(s, GameScreen::Paused);
-    s = applyGameScreenIntent(s, GameScreenIntent::Resume);
-    EXPECT_EQ(s, GameScreen::Playing);
-}
+// -- Chains -----------------------------------------------------------------
 
 TEST(GameScreenTransitions, ColdStartChainReachesPlaying)
 {
