@@ -90,6 +90,26 @@ TEST(AudioDeviceQuestion, AYesThatFailsAsksAgain)
     EXPECT_TRUE(rig.question.answer(true));
 }
 
+// 3D_E-1793: when the sound server restarts nothing may ask, and the key was
+// dead then.
+TEST(AudioDeviceQuestion, SoundCanBeMovedWithoutBeingAsked)
+{
+    Rig rig;
+    ASSERT_FALSE(rig.question.isAsking());
+    EXPECT_TRUE(rig.question.switchToDefault());
+    EXPECT_EQ(rig.reopens, 1);
+    EXPECT_FALSE(rig.question.isAsking());
+
+    rig.reopenWorks = false;
+    EXPECT_FALSE(rig.question.switchToDefault());
+    EXPECT_TRUE(rig.question.isAsking()) << "the user is told that it did not work";
+    EXPECT_TRUE(rig.question.lastTryFailed());
+
+    rig.reopenWorks = true;
+    EXPECT_TRUE(rig.question.switchToDefault());
+    EXPECT_FALSE(rig.question.isAsking()) << "it settles the question";
+}
+
 TEST(AudioDeviceQuestion, ALostDeviceStaysTheSubject)
 {
     Rig rig;

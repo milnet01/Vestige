@@ -739,7 +739,13 @@ void buildDefaultHud(UICanvas& canvas, const UITheme& theme,
     promptSlot->backgroundColor = glm::vec4(0.0f);  // Fully transparent.
     canvas.addElement(std::move(promptSlot));
 
-    // (4) Notification stack — three pre-created toast slots at TOP_RIGHT,
+    // (4) Notification stack.
+    buildNotificationStack(canvas, theme);
+}
+
+void buildNotificationStack(UICanvas& canvas, const UITheme& theme)
+{
+    // Three pre-created toast slots at TOP_RIGHT,
     // stacked vertically with a small gap. Each slot starts at alpha 0;
     // game code pushes notifications into the queue, and UISystem::update
     // copies them into these widgets each frame. The container panel itself is an

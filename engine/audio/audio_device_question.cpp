@@ -40,10 +40,16 @@ bool AudioDeviceQuestion::answer(bool yes)
         return false;
     }
     m_asking = false;
-    if (!yes || m_audio == nullptr)
+    return yes && switchToDefault();
+}
+
+bool AudioDeviceQuestion::switchToDefault()
+{
+    if (m_audio == nullptr)
     {
         return false;
     }
+    m_asking = false;
     if (m_audio->reopenToDefaultDevice())
     {
         return true;

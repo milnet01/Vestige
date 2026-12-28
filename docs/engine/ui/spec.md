@@ -201,6 +201,7 @@ void buildSettingsMenu (UICanvas&, const UITheme&, TextRenderer*);
 void buildSettingsMenu (UICanvas&, const UITheme&, TextRenderer*, UISystem&);
 void buildSettingsMenu (UICanvas&, const UITheme&, TextRenderer*, UISystem&, const SettingsMenuActions&);
 void buildDefaultHud   (UICanvas&, const UITheme&, TextRenderer*, UISystem&);
+void buildNotificationStack(UICanvas&, const UITheme&);  // its toasts alone; play without game screens uses it
 ```
 
 ```cpp

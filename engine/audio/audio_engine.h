@@ -869,10 +869,10 @@ public:
     ///        headphones. No name is passed: the driver knows its default, and
     ///        the change event carries none. The `Notify` confirm path
     ///        calls this directly; a success also brings back a lost device.
-    ///        A no-op returning false when no device is open or the reopen
-    ///        extension is absent — but HRTF
-    ///        re-eval (and its status listener) still fires so the Settings
-    ///        UI reflects the change.
+    ///        A no-op returning false when no device is open, the reopen
+    ///        extension is absent or the system has no device to offer. The
+    ///        HRTF status listener fires either way, so the Settings UI
+    ///        reflects the change.
     bool reopenToDefaultDevice();
 
     /// @brief Replaces the `alcReopenDeviceSOFT` call with @a reopen, which
@@ -1090,6 +1090,15 @@ private:
     ///        Called from `initialize()` and whenever the settings
     ///        change. Silent no-op if the extension is unavailable.
     void applyHrtfSettings();
+
+    /// @brief Tells the HRTF status listener, if any, what is in force.
+    void notifyHrtfStatus();
+
+    /// @brief Whether the system's default device can be opened now.
+    ///        `alcReopenDeviceSOFT` must not be tried without: when it fails it
+    ///        restarts the old stream, and with a sound server that has gone
+    ///        that waits for ever.
+    static bool defaultDeviceOpens();
 
     // Source pool. Using uint8_t rather than bool because std::vector<bool>
     // is a specialized proxy-reference container (not a true std::vector)

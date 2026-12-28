@@ -49,6 +49,12 @@ public:
     /// @return True when sound moved.
     bool answer(bool yes);
 
+    /// @brief Moves sound to the system's default device now, asked or not:
+    ///        the way back for a user whose sound went without a word. Settles
+    ///        an open question; asks when it fails. Blocks as answer() does.
+    /// @return True when sound moved.
+    bool switchToDefault();
+
 private:
     AudioEngine* m_audio = nullptr;
     ShowFn m_show;

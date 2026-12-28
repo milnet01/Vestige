@@ -50,6 +50,7 @@
 #include "systems/ui_system.h"
 #include "ui/game_screen.h"
 #include "ui/graphics_settings_page.h"
+#include "ui/menu_prefabs.h"
 #include "systems/navigation_system.h"
 #include "systems/scene_2d_runtime.h"
 #include "systems/sprite_system.h"
@@ -113,11 +114,12 @@ namespace
 /// so probes behind a wall do not leak light through it.
 constexpr float kSHNormalBiasMetres = 0.3f;
 
-/// The key that says yes to AudioDeviceQuestion outside the editor.
+/// The key that moves sound to the system's current output outside the editor,
+/// asked for by AudioDeviceQuestion or not.
 constexpr const char* kSwitchAudioDeviceAction = "SwitchAudioDevice";
 
 /// Shows a toast that a screenshot was written (3D_E-1059). Nothing shows when
-/// the capture failed (an empty path) or the game UI is off.
+/// the capture failed (an empty path).
 void notifyScreenshotSaved(UISystem* ui, const std::string& path)
 {
     if (ui == nullptr || path.empty())
@@ -1589,6 +1591,16 @@ bool Engine::initialize(const EngineConfig& config)
             Logger::info("Game screens on (--player): Esc opens the pause menu");
         }
     }
+    else if (m_uiSystem)
+    {
+        // `--play` has no game screens, but the engine still has things to say.
+        m_uiSystem->setScreenBuilder(GameScreen::None,
+            [](UICanvas& canvas, const UITheme& theme, TextRenderer*, UISystem&)
+            {
+                buildNotificationStack(canvas, theme);
+            });
+        m_uiSystem->setRootScreen(GameScreen::None);
+    }
 
     m_isRunning = true;
     Logger::info("Engine initialized successfully");
@@ -1660,7 +1672,7 @@ void Engine::runEngineHotkey(const std::string& actionId)
         // The editor asks in a dialog, and typing Ctrl+O there is no answer.
         if (!isEditorEditing())
         {
-            m_audioDeviceQuestion.answer(true);
+            m_audioDeviceQuestion.switchToDefault();
         }
     }
     else if (actionId != "TogglePerformancePanel")

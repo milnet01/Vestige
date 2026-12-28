@@ -221,6 +221,28 @@ TEST(UISystemNotifications, PushedNotificationShowsInTheHudToast)
     EXPECT_FLOAT_EQ(first->alpha, 0.0f);
 }
 
+// 3D_E-1793: play mode without game screens (`--play`) shows notices too.
+TEST(UISystemNotifications, ANoticeShowsWithoutGameScreens)
+{
+    UISystem ui;
+    ui.setScreenBuilder(GameScreen::None, [](UICanvas& canvas, const UITheme& theme, TextRenderer*, UISystem&)
+                        { buildNotificationStack(canvas, theme); });
+    ui.setRootScreen(GameScreen::None);
+    Notification n;
+    n.title = "Sound output changed";
+    n.durationSeconds = 4.0f;
+    ui.getNotifications().push(n);
+    ui.update(1.0f);
+
+    ASSERT_EQ(ui.getCanvas().getElementCount(), 1u);
+    auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(0));
+    ASSERT_NE(stack, nullptr);
+    auto* toast = dynamic_cast<UINotificationToast*>(stack->getChildAt(0));
+    ASSERT_NE(toast, nullptr);
+    EXPECT_GT(toast->alpha, 0.0f);
+    EXPECT_FALSE(ui.wantsCaptureInput()) << "a notice must not take the player's input";
+}
+
 TEST(UISystemNotifications, ReducedMotionShowsAToastAtOnceWithoutAFade)
 {
     UISystem ui;

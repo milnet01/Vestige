@@ -499,7 +499,9 @@ explicitly documented as running on an internal thread).
 **Policy:** a Settings toggle `deviceHotSwap { Off, Notify, Auto }` (default
 `Notify`): `Auto` swaps silently; `Notify` asks and swaps on yes
 (`AudioDeviceQuestion`: a dialog in the editor, a toast that names the
-`SwitchAudioDevice` key in play); `Off` ignores. After a swap,
+`SwitchAudioDevice` key in play); `Off` ignores. In play the key moves sound to the
+default device whether or not anything asked: a sound server that stops may say
+nothing. After a swap,
 re-run `applyHrtfSettings()` so HRTF Auto re-detects headphones (the Phase 10 HRTF
 Auto path already exists — audio_engine.h:374/445).
 
@@ -519,7 +521,8 @@ accessibility win (spatial cues for HL players). `Notify` default avoids yanking
 output from under a user mid-action.
 
 **Risk:** a device reopen can transiently glitch audio. Acceptable (it's a
-device change). Test the swap *decision* logic headlessly; the actual
+device change). `alcReopenDeviceSOFT` waits for ever when the sound server has
+gone, so `reopenToDefaultDevice` first makes sure that the default device opens. Test the swap *decision* logic headlessly; the actual
 `alcReopenDeviceSOFT` call is gated by `isAvailable()` and exercised manually.
 
 **Tests** (`tests/test_audio_device_swap.cpp`): the poll state machine

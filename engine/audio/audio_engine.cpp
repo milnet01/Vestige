@@ -1611,6 +1611,11 @@ void AudioEngine::applyHrtfSettings()
         }
     }
 
+    notifyHrtfStatus();
+}
+
+void AudioEngine::notifyHrtfStatus()
+{
     if (m_hrtfStatusListener)
     {
         m_hrtfStatusListener(composeHrtfStatusEvent(m_hrtf, getHrtfStatus()));
@@ -1692,6 +1697,17 @@ bool AudioEngine::onDeviceDisconnected()
     return false;
 }
 
+bool AudioEngine::defaultDeviceOpens()
+{
+    ALCdevice* const device = alcOpenDevice(nullptr);
+    if (device == nullptr)
+    {
+        return false;
+    }
+    alcCloseDevice(device);
+    return true;
+}
+
 bool AudioEngine::reopenToDefaultDevice()
 {
     constexpr const ALCchar* DRIVER_DEFAULT = nullptr;
@@ -1700,6 +1716,10 @@ bool AudioEngine::reopenToDefaultDevice()
     if (m_deviceReopenCall)
     {
         swapped = m_deviceReopenCall(DRIVER_DEFAULT);
+    }
+    else if (m_alcReopenDeviceSOFT != nullptr && m_device != nullptr && !defaultDeviceOpens())
+    {
+        Logger::warning("[AudioEngine] The system offers no sound device — device unchanged");
     }
     else if (m_alcReopenDeviceSOFT != nullptr && m_device != nullptr)
     {
@@ -1719,10 +1739,16 @@ bool AudioEngine::reopenToDefaultDevice()
 
     // Re-evaluate HRTF after the change so `Auto` re-detects headphones and
     // the surround layout is re-applied on the (possibly new) device.
-    // applyHrtfSettings fires the HRTF status listener unconditionally — even
-    // with no live device — so the re-eval is observable headlessly; the
-    // actual device reset inside it is gated on the extension being present.
-    applyHrtfSettings();
+    // A device that could not be left is not reset, since it may be dead and a
+    // reset waits for its stream; the status listener is told all the same.
+    if (swapped)
+    {
+        applyHrtfSettings();
+    }
+    else
+    {
+        notifyHrtfStatus();
+    }
     return swapped;
 }
 

@@ -192,4 +192,8 @@ void buildDefaultHud(UICanvas& canvas,
                       TextRenderer* textRenderer,
                       UISystem& uiSystem);
 
+/// @brief The notification stack of `buildDefaultHud` by itself, for a screen
+///        that shows nothing else.
+void buildNotificationStack(UICanvas& canvas, const UITheme& theme);
+
 } // namespace Vestige
