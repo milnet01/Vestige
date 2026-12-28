@@ -352,6 +352,7 @@ private:
     FrameLedgerSize m_frameSize;         ///< This frame's, set where the render target is sized.
     int m_askedWindowWidth = 0;          ///< --window-size, until it has been checked; or 0.
     int m_askedWindowHeight = 0;
+    bool m_isWindowSizeFromCommandLine = false;  ///< --window-size: not kept for the next run.
     double m_firstFrameSec = -1.0;       ///< When the first frame started; negative before it.
     int m_openingFrames = 0;             ///< Frames checked while isWindowOpening().
     double m_profileElapsedSec = 0.0;    ///< Cumulative time_s passed to sample().

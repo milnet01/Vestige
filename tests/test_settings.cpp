@@ -788,6 +788,8 @@ public:
         vsync      = vs;
         ++callCount;
     }
+    void setVsync(bool enabled) override { vsync = enabled; }
+    void leaveFullscreen() override { fullscreen = false; }
 };
 
 } // namespace
@@ -2541,6 +2543,10 @@ public:
     {
         w = ww; h = hh; fs = ffs; vs = vvs; ++calls;
     }
+    int vsyncCalls = 0;
+    int leaveCalls = 0;
+    void setVsync(bool enabled) override { vs = enabled; ++vsyncCalls; }
+    void leaveFullscreen() override { fs = false; ++leaveCalls; }
 };
 
 class Record13_5Audio final : public AudioApplySink
@@ -2638,7 +2644,7 @@ TEST(SettingsEditor, MutatePushesLiveThroughEveryConfiguredSink)
 }
 
 // 3D_E-0865: the video mode is sent only when it changes, since setting
-// it can resize or flash the window; forceLiveApply always sends it.
+// it can resize or flash the window; forceLiveApply sends it again.
 TEST(SettingsEditor, VideoModeIsSentOnlyWhenItChanges)
 {
     Record13_5Display display;
@@ -2658,11 +2664,63 @@ TEST(SettingsEditor, VideoModeIsSentOnlyWhenItChanges)
     EXPECT_EQ(display.calls, 2);
     EXPECT_EQ(display.w, 2560);
 
-    editor.mutate([](Settings& p) { p.display.vsync = !p.display.vsync; });
-    EXPECT_EQ(display.calls, 3);
-
     editor.forceLiveApply();
-    EXPECT_EQ(display.calls, 4);  // forced, though unchanged
+    EXPECT_EQ(display.calls, 3);  // forced, though unchanged
+}
+
+// The window may have been dragged to a size the settings do not know.
+TEST(SettingsEditor, VsyncAloneLeavesTheWindowSize_1560)
+{
+    Record13_5Display display;
+    SettingsEditor::ApplyTargets t{};
+    t.display = &display;
+    Settings settings;
+    settings.display.vsync = true;
+    SettingsEditor editor(settings, t);
+    editor.forceLiveApply();
+    ASSERT_EQ(display.calls, 1);
+
+    editor.mutate([](Settings& p) { p.display.vsync = false; });
+    EXPECT_EQ(display.calls, 1) << "the size was sent again";
+    EXPECT_EQ(display.vsyncCalls, 1);
+    EXPECT_FALSE(display.vs);
+}
+
+TEST(SettingsEditor, AWindowBackAtItsSavedSizeKeepsIt_1560)
+{
+    Record13_5Display display;
+    SettingsEditor::ApplyTargets t{};
+    t.display = &display;
+    t.isWindowSizeRestored = true;
+    Settings settings;
+    settings.display.vsync = false;
+    SettingsEditor editor(settings, t);
+    display.vs = true;
+    editor.forceLiveApply();
+    EXPECT_EQ(display.calls, 0) << "the settings replaced the saved size";
+    EXPECT_FALSE(display.vs) << "vertical sync was not applied";
+
+    editor.mutate([](Settings& p) { p.display.windowWidth = 1600; });
+    EXPECT_EQ(display.w, 1600) << "a size chosen in Settings must still apply";
+}
+
+TEST(SettingsEditor, FullscreenAppliesOverASavedSizeAndGoesBackToTheWindow_1560)
+{
+    Record13_5Display display;
+    SettingsEditor::ApplyTargets t{};
+    t.display = &display;
+    t.isWindowSizeRestored = true;
+    Settings settings;
+    settings.display.fullscreen = true;
+    SettingsEditor editor(settings, t);
+    editor.forceLiveApply();
+    EXPECT_EQ(display.calls, 1);
+    EXPECT_TRUE(display.fs);
+
+    editor.mutate([](Settings& p) { p.display.fullscreen = false; });
+    EXPECT_EQ(display.leaveCalls, 1) << "the window must come back as it was";
+    EXPECT_EQ(display.calls, 1) << "the settings' size was sent instead";
+    EXPECT_FALSE(display.fs);
 }
 
 TEST(SettingsEditor, ApplyCommitsPendingToAppliedAndPersists)

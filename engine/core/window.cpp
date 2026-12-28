@@ -207,6 +207,15 @@ void Window::framebufferSizeCallback(GLFWwindow* /*window*/, int width, int heig
 // Window state persistence
 // ---------------------------------------------------------------------------
 
+WindowState Window::currentState() const
+{
+    WindowState state;
+    glfwGetWindowPos(m_handle, &state.x, &state.y);
+    glfwGetWindowSize(m_handle, &state.width, &state.height);
+    state.maximized = glfwGetWindowAttrib(m_handle, GLFW_MAXIMIZED) != 0;
+    return state;
+}
+
 void Window::saveWindowState() const
 {
     namespace fs = std::filesystem;
@@ -222,22 +231,16 @@ void Window::saveWindowState() const
         return;
     }
 
-    int posX = 0;
-    int posY = 0;
-    glfwGetWindowPos(m_handle, &posX, &posY);
-
-    int sizeW = 0;
-    int sizeH = 0;
-    glfwGetWindowSize(m_handle, &sizeW, &sizeH);
-
-    bool maximized = glfwGetWindowAttrib(m_handle, GLFW_MAXIMIZED) != 0;
+    // In fullscreen the window covers the monitor; what comes back next time is
+    // the window it was before.
+    const WindowState windowed = isFullscreen() ? m_windowedState : currentState();
 
     nlohmann::json state;
-    state["x"] = posX;
-    state["y"] = posY;
-    state["width"] = sizeW;
-    state["height"] = sizeH;
-    state["maximized"] = maximized;
+    state["x"] = windowed.x;
+    state["y"] = windowed.y;
+    state["width"] = windowed.width;
+    state["height"] = windowed.height;
+    state["maximized"] = windowed.maximized;
 
     const fs::path statePath = windowStatePath();
 
@@ -275,6 +278,7 @@ void Window::restoreWindowState()
 
     // Apply size first
     glfwSetWindowSize(m_handle, state->width, state->height);
+    m_isSizeRestored = true;
 
     // Restore the position when the title bar would land on a connected
     // monitor. Negative coordinates are normal for a monitor left of or above
@@ -313,6 +317,11 @@ void Window::restoreWindowState()
                   + std::to_string(state->height) + " at (" + std::to_string(state->x) + ", "
                   + std::to_string(state->y) + ")"
                   + (state->maximized ? " [maximized]" : ""));
+}
+
+bool Window::isSizeRestored() const
+{
+    return m_isSizeRestored;
 }
 
 void Window::setVsync(bool enabled)
@@ -369,17 +378,9 @@ void Window::setVideoMode(int width, int height, bool fullscreen, bool vsync)
 
     if (fullscreen && !wasFullscreen)
     {
-        // Remember current windowed rectangle so the reverse toggle can
-        // restore it. glfwGetWindowPos returns screen coords in
-        // screen-units, not framebuffer pixels — fine for glfwSetWindowMonitor's
-        // xpos/ypos which also take screen-units.
-        int x = 0;
-        int y = 0;
-        glfwGetWindowPos(m_handle, &x, &y);
-        m_savedWindowedX      = x;
-        m_savedWindowedY      = y;
-        m_savedWindowedWidth  = m_width;
-        m_savedWindowedHeight = m_height;
+        // Remember the window so leaving fullscreen can restore it. Its
+        // position and size are in screen units, as glfwSetWindowMonitor's are.
+        m_windowedState = currentState();
 
         // Use the monitor's native refresh rate (GLFW_DONT_CARE lets GLFW
         // pick the closest match to the current mode).
@@ -390,8 +391,8 @@ void Window::setVideoMode(int width, int height, bool fullscreen, bool vsync)
         glfwSetWindowMonitor(
             m_handle,
             nullptr,
-            m_savedWindowedX,
-            m_savedWindowedY,
+            m_windowedState.x,
+            m_windowedState.y,
             width,
             height,
             // Refresh rate is ignored when monitor is null; GLFW requires
@@ -412,6 +413,15 @@ void Window::setVideoMode(int width, int height, bool fullscreen, bool vsync)
     // The framebuffer-size callback fires on any of the paths above and
     // publishes WindowResizeEvent; the engine resizes the render targets on
     // the next frame. Nothing more to do here.
+}
+
+void Window::leaveFullscreen()
+{
+    if (isFullscreen())
+    {
+        setVideoMode(m_windowedState.width, m_windowedState.height,
+                     /*fullscreen=*/false, m_vsyncEnabled);
+    }
 }
 
 } // namespace Vestige

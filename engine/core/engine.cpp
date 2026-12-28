@@ -830,6 +830,7 @@ bool Engine::initialize(const EngineConfig& config)
             targets.audioReverb = m_reverbSink.get();
         }
 
+        targets.isWindowSizeRestored = m_window && m_window->isSizeRestored();
         targets.inputMap = &m_inputActionMap;
 
         // 3D_E-0628 — point the controller at the action map so movement
@@ -881,6 +882,7 @@ bool Engine::initialize(const EngineConfig& config)
                                    /*fullscreen=*/false, m_window->isVsyncEnabled());
             m_askedWindowWidth = config.window.width;
             m_askedWindowHeight = config.window.height;
+            m_isWindowSizeFromCommandLine = true;
         }
 
         // Self-update UI (3D_E-0729). A developer build parses as 0.0.0 only if
@@ -3025,8 +3027,9 @@ void Engine::shutdown()
     m_updateCleanup.reset();  // stops it; the next start finishes the work
     m_sceneEnvironmentReset.reset();
 
-    // Save window position/size before destroying anything
-    if (m_window)
+    // Save window position/size before destroying anything. A size asked for
+    // with --window-size was for this run only.
+    if (m_window && !m_isWindowSizeFromCommandLine)
     {
         m_window->saveWindowState();
     }

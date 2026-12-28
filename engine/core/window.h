@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/event_bus.h"
+#include "core/window_state.h"
 
 #include <string>
 
@@ -69,9 +70,13 @@ public:
     /// @param isEnabled True to show the cursor, false to capture it.
     void setCursorEnabled(bool isEnabled);
 
-    /// @brief Saves the current window position and size to a config file.
+    /// @brief Saves the window's position and size to a config file; in
+    ///        fullscreen, those it had before.
     /// Call on shutdown so the window restores its state next launch.
     void saveWindowState() const;
+
+    /// @brief True when this window opened at the size the last run saved.
+    bool isSizeRestored() const;
 
     /// @brief Enables or disables vertical sync.
     void setVsync(bool enabled);
@@ -95,6 +100,10 @@ public:
     /// @param vsync      True = wait for vblank on swap; false = unlimited.
     void setVideoMode(int width, int height, bool fullscreen, bool vsync);
 
+    /// @brief Goes from fullscreen back to the window it was before, at its
+    ///        position and size. Does nothing in a window.
+    void leaveFullscreen();
+
     /// @brief Returns whether the window is currently fullscreen.
     bool isFullscreen() const;
 
@@ -102,6 +111,9 @@ private:
     /// @brief Restores window position and size from the config file.
     /// Called during construction after the window is created.
     void restoreWindowState();
+
+    /// @brief The window's position, size and maximised state as they are now.
+    WindowState currentState() const;
     static void framebufferSizeCallback(GLFWwindow* window, int width, int height);
 
     /// @brief Static instance pointer for GLFW callbacks.
@@ -113,13 +125,8 @@ private:
     int m_width;
     int m_height;
     bool m_vsyncEnabled = true;
-    // Windowed-mode geometry remembered while fullscreen, so a toggle
-    // back to windowed restores the previous window rectangle instead
-    // of falling back to GLFW's default (top-left 0,0).
-    int m_savedWindowedX = 100;
-    int m_savedWindowedY = 100;
-    int m_savedWindowedWidth  = 1280;
-    int m_savedWindowedHeight = 720;
+    bool m_isSizeRestored = false;
+    WindowState m_windowedState;  ///< The window before it went fullscreen; unset until then.
     EventBus& m_eventBus;
 };
 

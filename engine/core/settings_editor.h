@@ -77,6 +77,10 @@ public:
         InputActionMap*                 inputMap        = nullptr;
         ControlsApplySink*              controls        = nullptr;     // 3D_E-0628a
         LocalizationApplySink*          localization    = nullptr;
+
+        /// The window opened at the size the last run saved, so the first
+        /// push leaves that size alone.
+        bool                            isWindowSizeRestored = false;
     };
 
     /// @brief Constructs with a starting `Settings` value + apply
@@ -136,8 +140,8 @@ public:
     /// @brief Discard pending edits: `m_pending` ← `m_applied`, and
     ///        re-push `m_applied` through every sink so subsystems
     ///        roll back from whatever live-preview state they were
-    ///        left in. The display sink is called only when the
-    ///        video mode differs from the last one sent.
+    ///        left in. The display sink is told only what differs
+    ///        from the last video mode sent.
     void revert();
 
     /// @brief What `restorePending` goes back to; take one with
@@ -191,7 +195,8 @@ public:
     void restoreAllDefaults();
 
     /// @brief Re-push `m_pending` through every sink, the video mode
-    ///        included even when unchanged. Useful after construction if
+    ///        included even when unchanged; only a window size the last run
+    ///        saved stays (`ApplyTargets::isWindowSizeRestored`). Useful after construction if
     ///        the caller wants the editor to drive subsystems from scratch
     ///        rather than assuming they already reflect the starting Settings.
     void forceLiveApply();
@@ -204,18 +209,14 @@ private:
         int  height = 0;
         bool fullscreen = false;
         bool vsync = false;
-        bool operator==(const VideoMode& o) const
-        {
-            return width == o.width && height == o.height
-                && fullscreen == o.fullscreen && vsync == o.vsync;
-        }
     };
 
-    /// Push `m_pending` through every configured non-null sink. The
-    /// display sink is called only when the video mode differs from the
-    /// last one sent, since setting it can resize or flash the window
-    /// (3D_E-0865).
+    /// Push `m_pending` through every configured non-null sink.
     void pushPendingToSinks();
+
+    /// Sends @a sink only what differs from the last video mode sent, since
+    /// setting a mode can resize or flash the window (3D_E-0865).
+    void pushDisplay(DisplayApplySink& sink);
 
     Settings      m_applied;
     Settings      m_pending;

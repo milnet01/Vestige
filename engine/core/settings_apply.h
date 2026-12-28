@@ -74,6 +74,12 @@ public:
     ///        framebuffer-resize event, call the GLFW APIs, etc.).
     virtual void setVideoMode(int width, int height,
                               bool fullscreen, bool vsync) = 0;
+
+    /// @brief Vertical sync alone; the window keeps its size.
+    virtual void setVsync(bool enabled) = 0;
+
+    /// @brief Back from fullscreen to the window as it was before.
+    virtual void leaveFullscreen() = 0;
 };
 
 /// @brief Concrete sink that forwards to a `Window`. Thin wrapper —
@@ -85,6 +91,8 @@ public:
 
     void setVideoMode(int width, int height,
                       bool fullscreen, bool vsync) override;
+    void setVsync(bool enabled) override;
+    void leaveFullscreen() override;
 
 private:
     Window& m_window;

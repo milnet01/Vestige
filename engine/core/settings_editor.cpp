@@ -226,21 +226,42 @@ void SettingsEditor::restoreAllDefaults()
 
 void SettingsEditor::forceLiveApply()
 {
-    m_lastVideoMode.reset();  // send the video mode even if unchanged
+    m_lastVideoMode.reset();  // send the display settings even if unchanged
     pushPendingToSinks();
+}
+
+void SettingsEditor::pushDisplay(DisplayApplySink& sink)
+{
+    const DisplaySettings& d = m_pending.display;
+    const VideoMode mode{d.windowWidth, d.windowHeight, d.fullscreen, d.vsync};
+    const std::optional<VideoMode> last = m_lastVideoMode;
+    m_lastVideoMode = mode;
+
+    // The user may have dragged the window to another size since the settings
+    // were written, so a size is sent only when the settings change it.
+    const bool keepsSize = last ? last->width == mode.width && last->height == mode.height
+                                : m_targets.isWindowSizeRestored;
+    const bool wasFullscreen = last && last->fullscreen;
+    if (!keepsSize || (mode.fullscreen && !wasFullscreen))
+    {
+        applyDisplay(d, sink);
+        return;
+    }
+    if (wasFullscreen && !mode.fullscreen)
+    {
+        sink.leaveFullscreen();
+    }
+    if (!last || last->vsync != mode.vsync)
+    {
+        sink.setVsync(mode.vsync);
+    }
 }
 
 void SettingsEditor::pushPendingToSinks()
 {
     if (m_targets.display)
     {
-        const DisplaySettings& d = m_pending.display;
-        const VideoMode mode{d.windowWidth, d.windowHeight, d.fullscreen, d.vsync};
-        if (!m_lastVideoMode || !(*m_lastVideoMode == mode))
-        {
-            applyDisplay(d, *m_targets.display);
-            m_lastVideoMode = mode;
-        }
+        pushDisplay(*m_targets.display);
     }
     if (m_targets.audio)
     {

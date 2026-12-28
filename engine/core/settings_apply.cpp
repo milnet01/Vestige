@@ -37,6 +37,16 @@ void WindowDisplaySink::setVideoMode(int width, int height,
     m_window.setVideoMode(width, height, fullscreen, vsync);
 }
 
+void WindowDisplaySink::setVsync(bool enabled)
+{
+    m_window.setVsync(enabled);
+}
+
+void WindowDisplaySink::leaveFullscreen()
+{
+    m_window.leaveFullscreen();
+}
+
 void applyDisplay(const DisplaySettings& display, DisplayApplySink& sink)
 {
     sink.setVideoMode(display.windowWidth,
