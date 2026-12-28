@@ -23,12 +23,13 @@ struct MirrorConfig
 
 /// @brief Utilities for generating mirrored bone pair mappings from skeletons.
 ///
-/// Automatically detects left/right bone pairs by name convention
-/// (e.g., "LeftFoot" <-> "RightFoot", "Left_Hand" <-> "Right_Hand").
+/// A humanoid's arms and legs are paired by the parts HumanoidRig finds in them,
+/// other joints by name ("LeftToe" <-> "RightToe", "toe.L" <-> "toe.R",
+/// "Bip01 L Toe0" <-> "Bip01 R Toe0").
 class MirrorGenerator
 {
 public:
-    /// @brief Automatically detects left/right bone pairs from joint names.
+    /// @brief Finds the left/right bone pairs of a skeleton.
     /// @param skeleton The skeleton to analyze.
     /// @return Mirror configuration with detected bone pairs.
     static MirrorConfig autoDetect(const Skeleton& skeleton);

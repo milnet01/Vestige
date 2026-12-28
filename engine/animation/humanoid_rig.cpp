@@ -11,6 +11,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <string>
+#include <utility>
 
 namespace Vestige
 {
@@ -47,32 +48,15 @@ struct NamedJoint
     bool isNeck = false;
 };
 
-/// The words of a joint name, in lower case: "LeftForeArm" gives left, fore,
-/// arm and "arm_joint_L__4_" gives arm, joint, l, 4.
+/// The words of splitJointName(), without their places.
 std::vector<std::string> wordsOf(const std::string& name)
 {
-    std::vector<std::string> words;
-    char previous = '\0';
-    for (const char c : name)
+    std::vector<std::string> texts;
+    for (JointNameWord& word : splitJointName(name))
     {
-        const auto code = static_cast<unsigned char>(c);
-        if (std::isalnum(code) == 0)
-        {
-            previous = '\0';
-            continue;
-        }
-        const auto before = static_cast<unsigned char>(previous);
-        const bool startsWord = previous == '\0'
-            || (std::isupper(code) != 0 && std::islower(before) != 0)
-            || ((std::isdigit(code) != 0) != (std::isdigit(before) != 0));
-        if (startsWord)
-        {
-            words.emplace_back();
-        }
-        words.back().push_back(static_cast<char>(std::tolower(code)));
-        previous = c;
+        texts.push_back(std::move(word.text));
     }
-    return words;
+    return texts;
 }
 
 bool hasAny(const std::vector<std::string>& words, std::initializer_list<const char*> wanted)
@@ -94,13 +78,10 @@ NamedJoint readName(const std::string& name)
     {
         return result;
     }
-    if (hasAny(words, {"l", "left"}))
+    const std::vector<JointNameWord> placedWords = splitJointName(name);
+    if (const JointNameWord* side = findSideWord(placedWords))
     {
-        result.side = Side::LEFT;
-    }
-    else if (hasAny(words, {"r", "right"}))
-    {
-        result.side = Side::RIGHT;
+        result.side = side->text.front() == 'l' ? Side::LEFT : Side::RIGHT;
     }
 
     if (result.side != Side::NONE)
@@ -248,6 +229,47 @@ int toeOf(const Skeleton& skeleton, int foot)
 }
 
 } // namespace
+
+std::vector<JointNameWord> splitJointName(const std::string& name)
+{
+    std::vector<JointNameWord> words;
+    char previous = '\0';
+    for (std::size_t i = 0; i < name.size(); ++i)
+    {
+        const char c = name[i];
+        const auto code = static_cast<unsigned char>(c);
+        if (std::isalnum(code) == 0)
+        {
+            previous = '\0';
+            continue;
+        }
+        const auto before = static_cast<unsigned char>(previous);
+        const bool startsWord = previous == '\0'
+            || (std::isupper(code) != 0 && std::islower(before) != 0)
+            || ((std::isdigit(code) != 0) != (std::isdigit(before) != 0));
+        if (startsWord)
+        {
+            words.push_back({"", i});
+        }
+        words.back().text.push_back(static_cast<char>(std::tolower(code)));
+        previous = c;
+    }
+    return words;
+}
+
+const JointNameWord* findSideWord(const std::vector<JointNameWord>& words)
+{
+    const auto find = [&words](const char* letter, const char* whole) -> const JointNameWord*
+    {
+        const auto found = std::find_if(words.begin(), words.end(), [&](const JointNameWord& word)
+        {
+            return word.text == letter || word.text == whole;
+        });
+        return found != words.end() ? &*found : nullptr;
+    };
+    const JointNameWord* left = find("l", "left");
+    return left ? left : find("r", "right");
+}
 
 int jointDepth(const Skeleton& skeleton, int joint)
 {

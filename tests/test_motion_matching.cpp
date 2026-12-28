@@ -29,6 +29,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -881,6 +882,103 @@ TEST(MirrorGeneratorTest, NoMirrorForCenterBones)
 
     MirrorConfig config = MirrorGenerator::autoDetect(skeleton);
     EXPECT_TRUE(config.bonePairs.empty());
+}
+
+namespace
+{
+
+/// The joints of a standing figure, named @a names: the trunk's four, then the
+/// left arm, right arm, left leg and right leg, three each, then a finger on
+/// each hand.
+Skeleton makeNamedFigure(const std::array<std::string, 18>& names)
+{
+    const std::array<int, 18> parents = {-1, 0, 1, 2, 2, 4, 5, 2, 7, 8, 0, 10, 11, 0, 13, 14, 6, 9};
+    const std::array<glm::vec3, 18> places = {{
+        {0, 1, 0}, {0, 1.2f, 0}, {0, 1.4f, 0}, {0, 1.6f, 0},
+        {0.2f, 1.4f, 0}, {0.45f, 1.4f, 0}, {0.7f, 1.4f, 0},
+        {-0.2f, 1.4f, 0}, {-0.45f, 1.4f, 0}, {-0.7f, 1.4f, 0},
+        {0.1f, 0.9f, 0}, {0.1f, 0.5f, 0}, {0.1f, 0.1f, 0},
+        {-0.1f, 0.9f, 0}, {-0.1f, 0.5f, 0}, {-0.1f, 0.1f, 0},
+        {0.8f, 1.4f, 0}, {-0.8f, 1.4f, 0}}};
+    Skeleton skeleton;
+    for (std::size_t i = 0; i < names.size(); ++i)
+    {
+        Joint joint;
+        joint.name = names[i];
+        joint.parentIndex = parents[i];
+        const glm::vec3 above =
+            parents[i] >= 0 ? places[static_cast<std::size_t>(parents[i])] : glm::vec3(0.0f);
+        joint.localBindTransform = glm::translate(glm::mat4(1.0f), places[i] - above);
+        joint.inverseBindMatrix = glm::translate(glm::mat4(1.0f), -places[i]);
+        skeleton.m_joints.push_back(joint);
+    }
+    skeleton.m_rootJoints = {0};
+    skeleton.buildUpdateOrder();
+    return skeleton;
+}
+
+} // namespace
+
+// 3D_E-1487: every way of naming a side that makes a humanoid pairs its limbs.
+TEST(MirrorGeneratorTest, EveryNamingStylePairsLeftWithRight_1487)
+{
+    const std::array<std::string, 18> styles[] = {
+        {"pelvis", "spine_01", "spine_02", "head", "upperarm_l", "lowerarm_l", "hand_l",
+         "upperarm_r", "lowerarm_r", "hand_r", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r",
+         "foot_r", "index_01_l", "index_01_r"},
+        {"hips", "spine", "chest", "head", "upper_arm.L", "forearm.L", "hand.L", "upper_arm.R",
+         "forearm.R", "hand.R", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R",
+         "thumb.L", "thumb.R"},
+        {"Bip01 Pelvis", "Bip01 Spine", "Bip01 Spine1", "Bip01 Head", "Bip01 L UpperArm",
+         "Bip01 L Forearm", "Bip01 L Hand", "Bip01 R UpperArm", "Bip01 R Forearm", "Bip01 R Hand",
+         "Bip01 L Thigh", "Bip01 L Calf", "Bip01 L Foot", "Bip01 R Thigh", "Bip01 R Calf",
+         "Bip01 R Foot", "Bip01 L Finger0", "Bip01 R Finger0"},
+        {"mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Head",
+         "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand", "mixamorig:RightArm",
+         "mixamorig:RightForeArm", "mixamorig:RightHand", "mixamorig:LeftUpLeg",
+         "mixamorig:LeftLeg", "mixamorig:LeftFoot", "mixamorig:RightUpLeg", "mixamorig:RightLeg",
+         "mixamorig:RightFoot", "mixamorig:LeftHandThumb1", "mixamorig:RightHandThumb1"},
+        // Numbered through the file: the left upper arm shares its number with
+        // no joint of its own kind.
+        {"torso_1", "torso_2", "torso_3", "head_4", "arm_L_5", "arm_L_6", "arm_L_7", "arm_R_6",
+         "arm_R_7", "arm_R_8", "leg_L_1", "leg_L_2", "leg_L_3", "leg_R_2", "leg_R_3", "leg_R_4",
+         "finger_L_1", "finger_R_1"},
+    };
+    const std::vector<std::pair<int, int>> expected = {
+        {4, 7}, {5, 8}, {6, 9}, {10, 13}, {11, 14}, {12, 15}, {16, 17}};
+    for (const auto& names : styles)
+    {
+        std::vector<std::pair<int, int>> pairs =
+            MirrorGenerator::autoDetect(makeNamedFigure(names)).bonePairs;
+        std::sort(pairs.begin(), pairs.end());
+        EXPECT_EQ(pairs, expected) << names[4];
+    }
+}
+
+// 3D_E-1487: a name's pair must hang from the mirror of its own limb.
+TEST(MirrorGeneratorTest, NamesOnTheSameLimbAreNoPair_1487)
+{
+    const Skeleton skeleton = makeNamedFigure(
+        {"hips", "spine", "chest", "head", "upper_arm.L", "forearm.L", "hand.L", "upper_arm.R",
+         "forearm.R", "hand.R", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R",
+         "strap.L", "belt"});
+    Skeleton strapped = skeleton;
+    strapped.m_joints[17].name = "strap.R";
+    strapped.m_joints[17].parentIndex = 6;  // on the left hand too
+    strapped.buildUpdateOrder();
+    EXPECT_EQ(MirrorGenerator::autoDetect(strapped).bonePairs.size(), 6u);
+}
+
+TEST(MirrorGeneratorTest, ANameKeepsItsLetterCaseWhenItsSideIsSwapped_1487)
+{
+    const std::pair<const char*, const char*> names[] = {
+        {"footstep_l", "footstep_r"}, {"footstep_R", "footstep_L"}, {"LEFT_ARM", "RIGHT_ARM"},
+        {"RightFoot", "LeftFoot"}, {"leftfoot", "rightfoot"}, {"lThigh", "rThigh"},
+        {"Bright_L", "Bright_R"}, {"Spine", ""}, {"L", ""}, {"", ""}};
+    for (const auto& [name, mirrored] : names)
+    {
+        EXPECT_EQ(MirrorGenerator::mirroredName(name), mirrored) << name;
+    }
 }
 
 // ---------------------------------------------------------------------------

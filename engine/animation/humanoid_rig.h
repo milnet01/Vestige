@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 namespace Vestige
@@ -64,6 +65,21 @@ struct HumanoidRig
 ///         its legs do not carry on the line of its trunk (a four-legged animal).
 bool findHumanoidRig(const Skeleton& skeleton, const std::vector<glm::mat4>& jointTransforms,
                      HumanoidRig& outRig);
+
+/// @brief One word of a joint name.
+struct JointNameWord
+{
+    std::string text;       ///< In lower case.
+    std::size_t start = 0;  ///< Where it starts in the name; it is as long there.
+};
+
+/// @brief The words of a joint name: "LeftForeArm" gives left, fore, arm and
+///        "arm_joint_L__4_" gives arm, joint, l, 4.
+std::vector<JointNameWord> splitJointName(const std::string& name);
+
+/// @brief The word that says which side of the body a joint is on: l, left, r or
+///        right. Null when there is none.
+const JointNameWord* findSideWord(const std::vector<JointNameWord>& words);
 
 /// @brief How many joints a joint is below its root.
 int jointDepth(const Skeleton& skeleton, int joint);
