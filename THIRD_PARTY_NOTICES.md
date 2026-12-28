@@ -93,9 +93,10 @@ the individual files for the canonical license text.
 the reference lookup tables (`AreaTex.h`, `SearchTex.h`), and its shaders copy
 functions from the reference `SMAA.hlsl`. The four files are byte-identical to
 upstream; `tests/test_smaa.cpp` compares the shader copies with `SMAA.hlsl`.
-Upstream publishes no release tags, so the pin is the latest `master` commit,
-`71c806a8` (2013-11-06). Project rule 8 case (B): re-evaluate if upstream
-publishes a release or a newer commit changes `SMAA.hlsl` or the tables.
+The pin is `71c806a8`, the head of `master` (2013-11-06), not the newest
+release tag, `v2.8`: `master` has the MIT licence and changed lookup tables
+after it. Project rule 8 case (B): re-evaluate if upstream tags a release that
+contains this commit, or a newer commit changes `SMAA.hlsl` or the tables.
 `LICENSE.txt` is the upstream licence; it waives the notice in binaries.
 
 **Why `tl::expected` is vendored:** the engine compiles at the C++17
