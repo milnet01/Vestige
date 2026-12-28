@@ -226,6 +226,10 @@ public:
         return m_modalStack.empty() ? m_rootScreen : m_modalStack.back();
     }
 
+    /// @brief True while a menu covers the game: the main or pause menu, or
+    ///        any modal. No caption is drawn then.
+    bool isMenuOpen() const;
+
     /// @brief Applies an intent via the pure state machine, then reconciles
     ///        the canvas to match. This is the call site game code should
     ///        use — buttons, hotkeys, engine events all funnel through it.

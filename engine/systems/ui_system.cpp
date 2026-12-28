@@ -374,14 +374,16 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
     fitMenusToWindow(screenWidth, screenHeight);
 
     // Phase 10.7 slice B2 — subtitles share the overlay pass. They
-    // always run when the engine has captions active, even if the
+    // run when the engine has captions active, even if the
     // canvas is empty (accessibility baseline must not depend on
     // game code populating a UICanvas first).
     const bool rootHasElements  = m_canvas.getElementCount() > 0;
     const bool modalHasElements = m_modalCanvas.getElementCount() > 0;
     const bool worldHasVisible  = hasVisibleElement(m_worldCanvas);
+    // Not over a menu: they would hide its buttons, and their time stands
+    // still with the game's, so they are back when it closes.
     const bool hasSubtitles =
-        m_engine != nullptr &&
+        m_engine != nullptr && !isMenuOpen() &&
         !m_engine->getSubtitleQueue().activeSubtitles().empty();
     if (!m_spriteBatch.isInitialized() ||
         (!rootHasElements && !modalHasElements && !worldHasVisible && !hasSubtitles))
@@ -426,7 +428,7 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
                   { m_openDropdown->renderOpenList(m_spriteBatch, width, height); });
     }
 
-    // Subtitles last so they sit on top of modal UI. Layout is computed
+    // Subtitles last so they sit on top of the HUD. Layout is computed
     // against the text renderer's actual font pixel size so plate
     // width matches rendered glyph width byte-for-byte.
     if (hasSubtitles && textPtrForBatch != nullptr && textPtrForBatch->isInitialized())
@@ -601,6 +603,12 @@ void UISystem::popModalScreen()
     }
 
     onModalPopped.emit(popped);
+}
+
+bool UISystem::isMenuOpen() const
+{
+    return !m_modalStack.empty() || m_rootScreen == GameScreen::MainMenu
+        || m_rootScreen == GameScreen::Paused || m_rootScreen == GameScreen::Settings;
 }
 
 void UISystem::applyIntent(GameScreenIntent intent)

@@ -349,7 +349,7 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
    b. `m_spriteBatch.begin(w, h)` → ortho projection from `(0,0)` top-left to `(w,h)` bottom-right.
    c. `m_worldCanvas.render(...)` when one of its labels is visible — world-anchored prompts, under everything else — then `m_canvas.render(m_spriteBatch, w, h)` — root walks every `UIElement` in insertion order; widgets emit `drawQuad` / `drawTexturedQuad` calls and recurse into children.
    d. If `!m_modalStack.empty()` → `m_modalCanvas.render(m_spriteBatch, w, h)` — modal draws on top.
-   e. Subtitle pass: `computeSubtitleLayout(queue, params, &TextRenderer::measureTextWidth)` → `renderSubtitles(layout, batch, textRenderer, w, h)` — plates batch with everything else, then a flush, then the text-renderer dispatch.
+   e. Subtitle pass, skipped while a menu is open (`UISystem::isMenuOpen`): `computeSubtitleLayout(queue, params, &TextRenderer::measureTextWidth)` → `renderSubtitles(layout, batch, textRenderer, w, h)` — plates batch with everything else, then a flush, then the text-renderer dispatch.
    f. `m_spriteBatch.end()` — flushes any pending draw, restores nothing (caller's job).
 7. `engine/core/Window::swapBuffers` (next frame).
 
@@ -358,7 +358,7 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 1. Game / audio code resolves a clip path string (e.g. `"audio/dialogue/moses_01.wav"`).
 2. `engine/audio/AudioSystem` (or the playback site) calls `Engine::getCaptionMap().enqueueFor(clipPath, Engine::getSubtitleQueue())` — no-op if the clip has no mapped caption.
 3. Per-frame: `Engine::update` calls `Engine::getSubtitleQueue().tick(dt)` (driven from the engine loop, not `UISystem`, because the queue is engine-owned per the Phase 10.7 design — `UISystem::renderUI` only reads the queue).
-4. `UISystem::renderUI` runs the layout → render path described above. Hidden when `setEnabled(false)`.
+4. `UISystem::renderUI` runs the layout → render path described above. Hidden when `setEnabled(false)`, and while a menu is open; the engine ticks the queue with world time, which stands still then, so the caption is back when the menu closes.
 
 **Screen-stack flow (intent → canvas rebuild):**
 

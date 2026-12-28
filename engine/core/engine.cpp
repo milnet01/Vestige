@@ -1671,15 +1671,7 @@ void Engine::runEngineHotkey(const std::string& actionId)
 
 bool Engine::isMenuScreenActive() const
 {
-    if (!m_enableGameScreens || m_uiSystem == nullptr)
-    {
-        return false;
-    }
-    const GameScreen current = m_uiSystem->getCurrentScreen();
-    return current == GameScreen::MainMenu ||
-           current == GameScreen::Paused   ||
-           current == GameScreen::Settings ||
-           m_uiSystem->getTopModalScreen() != GameScreen::None;
+    return m_enableGameScreens && m_uiSystem != nullptr && m_uiSystem->isMenuOpen();
 }
 
 void Engine::syncCursorToGameScreen()

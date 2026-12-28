@@ -10,6 +10,7 @@
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
 
+#include "core/engine.h"
 #include "core/settings.h"
 #include "core/settings_editor.h"
 #include "localization/localization_service.h"
@@ -18,6 +19,7 @@
 #include "systems/ui_system.h"
 #include "ui/graphics_settings_page.h"
 #include "ui/menu_prefabs.h"
+#include "ui/subtitle.h"
 #include "ui/ui_button.h"
 #include "ui/ui_canvas.h"
 #include "ui/ui_design_canvas.h"
@@ -634,4 +636,37 @@ TEST_F(MenuWindowFitGl, TextOnTheGamePictureIsReadableOverWhite_1804)
     prompt->camera = &camera;
     prompt->textRenderer = s_text.get();
     expectReadable(std::move(prompt), "a prompt");
+}
+
+// 3D_E-1803: captions were drawn over the menus and hid their buttons.
+TEST_F(MenuWindowFitGl, CaptionsWaitWhileAMenuIsOpen_1803)
+{
+    Engine engine;
+    ASSERT_TRUE(m_ui->initialize(engine));
+    ASSERT_TRUE(m_ui->getSpriteBatchRenderer().initialize(std::string(VESTIGE_FONT_DIR) + "/.."));
+    const WindowSize window{1280, 720};
+    Subtitle caption;
+    caption.text = "The gate of the court";
+    caption.durationSeconds = 60.0f;
+
+    for (const GameScreen screen : {GameScreen::Playing, GameScreen::MainMenu, GameScreen::Paused,
+                                    GameScreen::Settings, GameScreen::Playing})
+    {
+        SCOPED_TRACE(gameScreenLabel(screen));
+        show(screen, UIScalePreset::X1_0);
+        engine.getSubtitleQueue().clear();
+        const std::vector<unsigned char> without = render(window);
+        engine.getSubtitleQueue().enqueue(caption);
+        const std::vector<unsigned char> with = render(window);
+        if (screen == GameScreen::Playing)
+        {
+            EXPECT_NE(with, without) << "no caption in play";
+        }
+        else
+        {
+            EXPECT_EQ(with, without) << "a caption covers the menu";
+        }
+        EXPECT_EQ(engine.getSubtitleQueue().size(), 1u) << "the caption must be there afterwards";
+    }
+    m_ui->shutdown();
 }
