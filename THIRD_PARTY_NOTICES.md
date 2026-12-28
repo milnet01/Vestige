@@ -30,7 +30,7 @@ publishes no suitable release tag — see "Branch-commit pins" below.
 | ImPlot           | commit `1351ab2c` (master branch, see below)    | MIT                                               | <https://github.com/epezent/implot> |
 | FreeType         | VER-2-15-0                                      | FreeType Project License (BSD-style) — chosen over GPLv2 | <https://github.com/freetype/freetype> (official mirror; build fetches this) |
 | tinyexr          | v3.4.0                                          | BSD 3-Clause                                      | <https://github.com/syoyo/tinyexr> |
-| tinygltf         | v2.9.4                                          | MIT                                               | <https://github.com/syoyo/tinygltf> |
+| tinygltf         | v3.0.0 (held; see DEPENDENCY_STANDARDS §4)      | MIT                                               | <https://github.com/syoyo/tinygltf> |
 | nlohmann/json    | v3.12.0 (URL tarball; see `external/CMakeLists.txt`)     | MIT                                      | <https://github.com/nlohmann/json> |
 | Jolt Physics     | v5.7.0                                          | MIT                                               | <https://github.com/jrouwe/JoltPhysics> |
 | OpenAL Soft      | 1.25.2                                          | LGPL v2.1 (dynamic linking)                       | <https://github.com/kcat/openal-soft> |

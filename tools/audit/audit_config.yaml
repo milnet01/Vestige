@@ -406,7 +406,7 @@ research:
       - { name: "nlohmann json",  version: "3.12.0" }
       - { name: "JoltPhysics",    version: "5.7.0" }
       - { name: "Recast",         version: "1.6.0" }     # recastnavigation
-      - { name: "tinygltf",       version: "2.9.4" }
+      - { name: "tinygltf",       version: "3.0.0" }
       - { name: "googletest",     version: "1.18.0" }
       - { name: "ImGuizmo",       version: "1.10" }      # CedricGuillemet/ImGuizmo
       - { name: "GLM",            version: "1.0.3" }     # g-truc/glm

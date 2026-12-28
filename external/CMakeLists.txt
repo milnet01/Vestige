@@ -137,10 +137,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
 endif()
 
 # tinygltf — glTF 2.0 model loading
+# HELD at v3.0.0 below the latest release (v3.1.0): v3.0.0 is the last release
+# with the C++ header tiny_gltf.h that engine/utils/gltf_loader.cpp is written
+# against. v3.0.1 leaves only a new C interface, so moving on means rewriting
+# the loader. Rule-8 row and re-test trigger: DEPENDENCY_STANDARDS.md §4.
 FetchContent_Declare(
     tinygltf
     GIT_REPOSITORY https://github.com/syoyo/tinygltf.git
-    GIT_TAG        v2.9.4
+    GIT_TAG        v3.0.0
     GIT_SHALLOW    TRUE
     # Skip add_subdirectory — the engine defines its own INTERFACE
     # target below using the populated source tree. SOURCE_SUBDIR
