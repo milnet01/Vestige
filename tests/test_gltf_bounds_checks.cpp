@@ -1026,4 +1026,35 @@ TEST_F(GltfIndexRangeTest, ImageFilesPastTheSizeLimitsGetTheDefaultTexture_1601)
     }
 }
 
+
+// 3D_E-1757: tinygltf refuses the whole file for an image whose data URI is empty.
+TEST_F(GltfIndexRangeTest, UnreadableDataUriImagesGetTheDefaultTexture_1757)
+{
+    const std::string images = std::string(kEmbedded)
+        + R"(, {"uri": "data:image/png;base64,"})"
+        + R"(, {"uri": "data:image/png;base64,A"})"
+        + R"(, {"uri": "data:image/webp;base64,UklGRgAAAABXRUJQ"})"
+        + R"(, {"uri": "data:image/png,plain"})";
+    std::ofstream{m_path} << gltfWithImages(images, kWholePng);
+    ResourceManager rm;
+    const auto before = Testing::countWarningsContaining("");
+    const auto model = GltfLoader::load(m_path.string(), rm);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(Testing::countWarningsContaining(""), before + 4);
+    ASSERT_EQ(model->m_textures.size(), 5u);
+    EXPECT_EQ(model->m_textures[0]->getWidth(), 4);
+    for (std::size_t i = 1; i < 5; ++i)
+    {
+        EXPECT_EQ(model->m_textures[i], rm.getDefaultTexture()) << i;
+    }
+}
+
+TEST_F(GltfBoundsChecksTest, AnEmptyDataUriBufferStillRefusesTheModel_1757)
+{
+    writeGltf(R"({"asset": {"version": "2.0"}, "buffers": [
+        {"uri": "data:application/octet-stream;base64,", "byteLength": 4}]})");
+    ResourceManager rm;
+    EXPECT_EQ(GltfLoader::load(m_gltfPath.string(), rm), nullptr);
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test

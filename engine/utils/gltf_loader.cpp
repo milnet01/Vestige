@@ -27,6 +27,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 
 namespace Vestige
@@ -402,6 +403,14 @@ static std::shared_ptr<Texture> decodeImage(const unsigned char* data, size_t si
     return texture;
 }
 
+/// @brief Whether an image's URI holds the image itself. Those tinygltf can
+///        decode never reach here: it leaves no URI for them.
+static bool isDataUri(const std::string& uri)
+{
+    // "Data:" is what hideEmptyDataUris leaves.
+    return uri.compare(0, 5, "data:") == 0 || uri.compare(0, 5, "Data:") == 0;
+}
+
 /// @brief Loads all textures from a glTF model with correct sRGB/linear format.
 ///        An image that cannot be used gets the default texture, so the rest of
 ///        the model still loads.
@@ -428,6 +437,13 @@ static void loadTextures(const tinygltf::Model& gltfModel,
             {
                 texture = decodeImage(data, size, linear, image.name, budget);
             }
+        }
+        else if (isDataUri(image.uri))
+        {
+            // Name its type only: the rest of the URI can be megabytes long.
+            Logger::warning("glTF: image " + std::to_string(imgIdx)
+                + " is written in the file as text that is empty or of a kind that cannot be read ("
+                + image.uri.substr(0, std::min<size_t>(image.uri.find(','), 40)) + ")");
         }
         else if (!image.uri.empty())
         {
@@ -2105,6 +2121,40 @@ static bool isNestedTooDeep(const GltfFile& file)
     return false;
 }
 
+/// @brief Rewrites "data:" as "Data:" for each data URI that holds no bytes.
+///
+/// tinygltf refuses the whole file for such an image. It takes "Data:" for the
+/// name of a file: an image keeps it, for loadTextures to report, and a buffer
+/// is still refused.
+static void hideEmptyDataUris(GltfFile& file)
+{
+    static constexpr std::string_view START = "\"data:";
+    static constexpr std::string_view MARKER = ";base64,";
+    char* const json = reinterpret_cast<char*>(file.bytes.data() + file.jsonOffset);
+    const std::string_view text(json, file.jsonSize);
+    const auto isBase64 = [](char c)
+    {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+            || c == '+' || c == '/';
+    };
+    for (size_t at = text.find(START); at != std::string_view::npos;
+         at = text.find(START, at + 1))
+    {
+        const std::string_view uri = text.substr(at + 1, text.find('"', at + 1) - (at + 1));
+        const size_t marker = uri.find(MARKER);
+        if (marker == std::string_view::npos)
+        {
+            continue;  // tinygltf already takes this one for a file name
+        }
+        // One byte takes two characters.
+        const std::string_view data = uri.substr(marker + MARKER.size());
+        if (data.size() < 2 || !isBase64(data[0]) || !isBase64(data[1]))
+        {
+            json[at + 1] = 'D';
+        }
+    }
+}
+
 std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
                                          ResourceManager& resourceManager)
 {
@@ -2275,6 +2325,7 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
                 + Logger::fileNameForLog(filePath));
             return nullptr;
         }
+        hideEmptyDataUris(file);
         // The file is at most MAX_GLTF_SIZE long, so its size fits.
         const auto size = static_cast<unsigned int>(file.bytes.size());
         success = binary
