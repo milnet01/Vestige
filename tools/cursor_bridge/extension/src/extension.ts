@@ -22,9 +22,12 @@ import * as net from 'net';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
+import { listenWithRetry } from './listen';
 import { BridgeRequest, LineConnection, Reply, tokenFilePath } from './protocol';
 
 const PORT = 39801;
+/** How often a window without the port tries for it again. */
+const RETRY_MS = 5000;
 
 type CommandHandler = (args: any) => Promise<any>;
 
@@ -75,6 +78,15 @@ async function showFile(path: string): Promise<void> {
   await vscode.window.showTextDocument(doc, { preview: false, viewColumn: groupShowing(path) });
 }
 
+/** Every file-backed tab whose pathKey is not in `keep`. Non-file tabs are
+ *  left alone. */
+function tabsOutside(keep: Set<string>): vscode.Tab[] {
+  return vscode.window.tabGroups.all.flatMap((group) => group.tabs.filter((tab) => {
+    const p = tabPath(tab);
+    return p !== undefined && !keep.has(pathKey(p));
+  }));
+}
+
 export const commands: Record<string, CommandHandler> = {
   /** Open or focus a file in a new/existing tab. */
   async ide_open_file(args: { path: string }) {
@@ -108,20 +120,12 @@ export const commands: Record<string, CommandHandler> = {
       throw new Error('keep required: an array of absolute paths');
     }
     const keep = new Set(args.keep.map(pathKey));
-    const toClose: vscode.Tab[] = [];
-    for (const group of vscode.window.tabGroups.all) {
-      for (const tab of group.tabs) {
-        const p = tabPath(tab);
-        if (!p) {
-          continue;  // leave non-file tabs alone
-        }
-        if (!keep.has(pathKey(p))) {
-          toClose.push(tab);
-        }
-      }
-    }
-    if (toClose.length > 0) {
-      await vscode.window.tabGroups.close(toClose);
+    const toClose = tabsOutside(keep);
+    // close() answers false when a tab stayed open, as when the user cancels
+    // the save prompt, so count what is really left.
+    if (toClose.length > 0 && !(await vscode.window.tabGroups.close(toClose))) {
+      const stillOpen = tabsOutside(keep).length;
+      return { closed: toClose.length - stillOpen, stillOpen };
     }
     return { closed: toClose.length };
   },
@@ -147,7 +151,7 @@ export const commands: Record<string, CommandHandler> = {
 
   /** Reveal a file in the sidebar explorer (scrolls to it, highlights it). */
   async ide_reveal_in_explorer(args: { path: string }) {
-    if (!args?.path) {
+    if (!args?.path || typeof args.path !== 'string') {
       throw new Error('path required');
     }
     const uri = vscode.Uri.file(args.path);
@@ -156,7 +160,11 @@ export const commands: Record<string, CommandHandler> = {
   },
 };
 
-function dispatch(req: BridgeRequest, reply: Reply): void {
+/**
+ * Runs one request. Each result names this window's workspace folders: with
+ * several windows open only one holds the port, and this says which answered.
+ */
+export function dispatch(req: BridgeRequest, reply: Reply): void {
   const { id, command: cmd } = req;
   // Own keys only: a plain object also answers to inherited names such as
   // `toString`, which are not command handlers.
@@ -167,7 +175,10 @@ function dispatch(req: BridgeRequest, reply: Reply): void {
   }
 
   handler(req.args).then(
-    (result) => reply({ id, ok: true, result }),
+    (result) => {
+      const workspace = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+      reply({ id, ok: true, result: { ...result, workspace } });
+    },
     (err: any) => reply({ id, ok: false, error: err?.message ?? String(err) })
   );
 }
@@ -184,6 +195,7 @@ function writeToken(token: string): void {
 let server: net.Server | undefined;
 /** True only while this window's server holds the port. */
 let listening = false;
+let stopRetrying: (() => void) | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const token = randomBytes(32).toString('hex');
@@ -195,25 +207,22 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   });
 
-  // Bind to loopback only — no remote exposure.
-  server.listen(PORT, '127.0.0.1', () => {
-    writeToken(token);
-    listening = true;
-    console.log(`[vestige-cursor-bridge] listening on 127.0.0.1:${PORT}`);
-  });
-
   server.on('close', () => {
     listening = false;
   });
 
-  server.on('error', (err: any) => {
-    if (err?.code === 'EADDRINUSE') {
+  stopRetrying = listenWithRetry(server, PORT, RETRY_MS, {
+    listening: () => {
+      writeToken(token);
+      listening = true;
+      console.log(`[vestige-cursor-bridge] listening on 127.0.0.1:${PORT}`);
+    },
+    busy: () => {
       vscode.window.showWarningMessage(
-        `Vestige Cursor Bridge: port ${PORT} in use — another Cursor window may already be listening. Only one bridge is needed per port.`
+        `Vestige Cursor Bridge: port ${PORT} in use — another Cursor window is probably answering commands. This window takes over when the port is free.`
       );
-    } else {
-      console.error('[vestige-cursor-bridge] server error', err);
-    }
+    },
+    error: (err) => console.error('[vestige-cursor-bridge] server error', err),
   });
 
   const statusCmd = vscode.commands.registerCommand('vestigeCursorBridge.status', () => {
@@ -227,6 +236,8 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {
+  stopRetrying?.();
+  stopRetrying = undefined;
   if (server) {
     server.close();
     server = undefined;

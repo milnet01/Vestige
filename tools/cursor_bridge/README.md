@@ -86,6 +86,9 @@ reachable.
 ## Config
 
 The extension auto-starts on Cursor launch and listens on port 39801.
+With several windows open, one holds the port and answers every command; each
+result names that window's `workspace` folders. Close it and another window
+takes over within a few seconds.
 The port is fixed in the source. To change it (e.g. if it clashes with
 something local), set the same number in both halves and rebuild both:
 `extension/src/extension.ts` → `const PORT`, and

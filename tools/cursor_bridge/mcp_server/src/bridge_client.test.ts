@@ -89,6 +89,15 @@ test('the secret itself is never written to the socket', async () => {
   }
 });
 
+test('a call that times out says its outcome is unknown', async () => {
+  const s = await listen(() => {});
+  try {
+    await assert.rejects(callBridge({ ...endpoint(s.port), timeoutMs: 50 }, 'ide_open_file', {}), /outcome is unknown/);
+  } finally {
+    s.close();
+  }
+});
+
 test('the proof functions agree with the extension on a fixed vector', () => {
   // Same vector is asserted in extension/src/protocol.test.ts.
   const nonce = '0123456789abcdef0123456789abcdef';

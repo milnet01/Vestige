@@ -21,7 +21,9 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   CallToolRequestSchema,
+  ErrorCode,
   ListToolsRequestSchema,
+  McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { callBridge as callBridgeTo } from './bridge_client.js';
@@ -123,10 +125,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const args = (request.params.arguments ?? {}) as Record<string, unknown>;
   const known = TOOLS.find((t) => t.name === name);
   if (!known) {
-    return {
-      isError: true,
-      content: [{ type: 'text', text: `unknown tool: ${name}` }],
-    };
+    // A protocol error, not a tool result: no tool ran.
+    throw new McpError(ErrorCode.InvalidParams, `unknown tool: ${name}`);
   }
   try {
     const result = await callBridge(name, args);

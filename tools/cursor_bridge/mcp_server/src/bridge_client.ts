@@ -43,7 +43,10 @@ export function callBridge(ep: BridgeEndpoint, command: string, args: Record<str
       if (!settled) {
         settled = true;
         socket.destroy();
-        reject(new Error(`cursor-bridge: timeout after ${ep.timeoutMs}ms waiting for '${command}'`));
+        // The request was sent: the editor may be waiting on a dialog and
+        // still carry it out, so this is not a failure to report as one.
+        reject(new Error(`cursor-bridge: no answer to '${command}' within ${ep.timeoutMs}ms; `
+          + 'the outcome is unknown, the editor may still complete it'));
       }
     }, ep.timeoutMs);
 
