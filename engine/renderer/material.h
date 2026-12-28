@@ -94,6 +94,7 @@ public:
     bool hasNormalMap() const;
 
     /// @brief Sets the height map texture for parallax occlusion mapping.
+    ///        White is raised: 1 is the surface itself, 0 the deepest point.
     void setHeightMap(std::shared_ptr<Texture> texture);
 
     /// @brief Gets the height map texture (may be nullptr).

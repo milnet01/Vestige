@@ -1029,10 +1029,12 @@ vec2 parallaxOcclusionMap(vec2 texCoords, vec3 viewDirTS)
     vec2 deltaTexCoords = p / numLayers;
 
     vec2 currentTexCoords = texCoords;
-    float currentDepthMapValue = texture(u_heightMap, currentTexCoords).r;
+    // Height 1 is the surface plane and height 0 the deepest point, so the ray
+    // compares its depth with 1 - height. pomSelfShadow reads the same map as height.
+    float currentDepthMapValue = 1.0 - texture(u_heightMap, currentTexCoords).r;
     float previousDepthMapValue = currentDepthMapValue;
 
-    // March through layers until ray depth exceeds sampled height
+    // March through layers until the ray is below the surface
     for (int i = 0; i < 32; i++)
     {
         if (currentLayerDepth >= currentDepthMapValue)
@@ -1041,7 +1043,7 @@ vec2 parallaxOcclusionMap(vec2 texCoords, vec3 viewDirTS)
         }
         previousDepthMapValue = currentDepthMapValue;
         currentTexCoords -= deltaTexCoords;
-        currentDepthMapValue = texture(u_heightMap, currentTexCoords).r;
+        currentDepthMapValue = 1.0 - texture(u_heightMap, currentTexCoords).r;
         currentLayerDepth += layerDepth;
     }
 
