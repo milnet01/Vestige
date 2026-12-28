@@ -45,9 +45,8 @@ carries what the project needs, so the pin is an **exact commit** (a
 reproducible, byte-stable pin — not a moving branch ref). This covers both
 directions: pinning *forward* to a commit for a fix/feature that lives only on a
 branch, and pinning *back* to an older commit because a newer commit breaks.
-Recorded in `THIRD_PARTY_NOTICES.md`'s "Branch-commit pins" section. Examples:
-Dear ImGui's docking branch (`master` lacks it); ImPlot whose last tag predates
-the ImGui API it needs.
+Recorded in `THIRD_PARTY_NOTICES.md`'s "Branch-commit pins" section. Example:
+imgui-filebrowser, whose upstream publishes no tags.
 
 Not valid reasons (each is an instruction to bump, not to pin):
 "we haven't tested it yet", "it's newer so it might break", "it works today",

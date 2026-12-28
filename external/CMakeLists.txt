@@ -371,14 +371,11 @@ if(_jolt_iface_defs MATCHES "_HAS_EXCEPTIONS=0")
 endif()
 
 # ImPlot — 2D plotting extension for ImGui (MIT)
-# Pinned to 1351ab2 (master, 2026-05-10), four commits past the latest release
-# tag v1.0. One of them is "fix: ImDrawList::AddRect() signature change in 19276
-# (#703)": v1.0 predates Dear ImGui 1.92.8's AddRect(…, thickness, flags) order
-# that we build against. Move to the first tag that contains that fix.
+# v1.1 is the first release that builds against Dear ImGui 1.93.
 FetchContent_Declare(
     implot
     GIT_REPOSITORY https://github.com/epezent/implot.git
-    GIT_TAG        1351ab2c46d7a05a60f3533047bfba8a953520a1
+    GIT_TAG        819f200639455a58b6b3d4156b70e4271aeb2d00  # v1.1
 )
 FetchContent_MakeAvailable(implot)
 add_library(implot_lib STATIC

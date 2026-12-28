@@ -14,9 +14,9 @@ For asset attributions (textures, models, fonts), see [ASSET_LICENSES.md](ASSET_
 These are pulled in via CMake `FetchContent` and built from source. Each
 `GIT_TAG` / version is pinned in `external/CMakeLists.txt`. Update both
 this file and the audit tool's NVD dependency list when bumping a pin.
-Most rows below pin a release; imgui-filebrowser and ImPlot pin an exact
-commit on a branch because upstream publishes no suitable release tag — see
-"Branch-commit pins" below.
+Most rows below pin a release; imgui-filebrowser pins an exact commit on a
+branch because upstream publishes no release tag — see "Branch-commit pins"
+below.
 `nlohmann/json` is fetched via URL tarball, not git tag.
 
 | Dependency       | Version                                         | License                                           | Source |
@@ -27,7 +27,7 @@ commit on a branch because upstream publishes no suitable release tag — see
 | ImGuizmo         | `1.10`                                          | MIT                                               | <https://github.com/CedricGuillemet/ImGuizmo> |
 | imgui-filebrowser| commit `47a18845` (master branch, see below)    | MIT                                               | <https://github.com/AirGuanZ/imgui-filebrowser> |
 | imgui-node-editor| v0.9.4                                          | MIT                                               | <https://github.com/thedmd/imgui-node-editor> |
-| ImPlot           | commit `1351ab2c` (master branch, see below)    | MIT                                               | <https://github.com/epezent/implot> |
+| ImPlot           | v1.1 (commit `819f2006`)                        | MIT                                               | <https://github.com/epezent/implot> |
 | FreeType         | VER-2-15-0                                      | FreeType Project License (BSD-style) — chosen over GPLv2 | <https://github.com/freetype/freetype> (official mirror; build fetches this) |
 | tinyexr          | v3.4.0                                          | BSD 3-Clause                                      | <https://github.com/syoyo/tinyexr> |
 | tinygltf         | v3.0.0 (held; see DEPENDENCY_STANDARDS §4)      | MIT                                               | <https://github.com/syoyo/tinygltf> |
@@ -41,18 +41,14 @@ commit on a branch because upstream publishes no suitable release tag — see
 
 ### Branch-commit pins
 
-The deps below pin an **exact commit on a branch** rather than a release tag,
-because upstream publishes no suitable tag. These are reproducible pins
-(byte-stable builds), not moving-branch references — the distinction
+A dependency here pins an **exact commit on a branch** rather than a release
+tag, because upstream publishes no suitable tag. Such a pin is reproducible
+(byte-stable builds), not a moving-branch reference — the distinction
 SECURITY.md §5 ("Pin versions — no latest") cares about. Per project
 rule 8 (`CLAUDE.md`), each non-tag pin carries a written reason:
 
 - **imgui-filebrowser — `47a18845` (master, 2025-09-24):** upstream publishes
   no tags. Bump deliberately at audit-cycle entry.
-- **ImPlot — `1351ab2c` (master, 2026-05-10):** four commits past the latest
-  release tag, v1.0. One of them adapts ImPlot to Dear ImGui 1.92.8's
-  `AddRect()` signature, which v1.0 predates and Vestige builds against. Move to
-  the first tag that contains that fix.
 
 ### Notes on the LGPL dependency
 
