@@ -156,7 +156,7 @@ class AuditRunner:
         from .findings import apply_severity_overrides, deduplicate, hide_secret_lines
         from .corroboration import corroborate
         results.findings = deduplicate(results.findings)
-        hide_secret_lines(results.findings)
+        hide_secret_lines(results.findings, results.audit_data)
         corr_cfg = self.config.get("corroboration", default={}) or {}
         results.findings = corroborate(results.findings, corr_cfg)
 

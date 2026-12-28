@@ -27,9 +27,13 @@ def project(tmp_path: Path) -> Path:
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.cpp").write_text(
         f'int a;\nauto key = "{FAKE_KEY}"; // TODO: move\n')
+    # Lines the Tier 4 allocation and read checks quote.
+    (tmp_path / "src" / "b.cpp").write_text(
+        f'void update()\n{{\n    auto key = std::string("{FAKE_KEY}");\n'
+        f'    in.read(at("{FAKE_KEY}"), 4);\n}}\n')
     (tmp_path / "audit_config.yaml").write_text(yaml.safe_dump({
         "project": {"source_dirs": ["src/"]},
-        "tiers": [2],
+        "tiers": [2, 4],
         "patterns": {
             "secrets": [{"name": "aws", "pattern": "AK" + "IA[0-9A-Z]{16}",
                          "severity": "critical", "description": "AWS access key"}],
@@ -66,6 +70,7 @@ def test_no_output_holds_the_secret(project, flags):
     # The secret and the marker beside it are still reported, with their line.
     told = "".join(outputs.values())
     assert "src/a.cpp" in told and "AWS access key" in told and "Deferred work" in told
+    assert "Per-frame heap alloc" in told and "without .gcount()" in told
 
 
 def test_an_old_results_file_is_not_quoted(project):

@@ -133,13 +133,19 @@ class Finding:
         return d
 
 
-def hide_secret_lines(findings: list[Finding]) -> None:
-    """Hide the text of other findings on a line that holds a secret: a
-    pattern or changed-line finding (tiers 2 and 3) quotes the whole line."""
+def hide_secret_lines(findings: list[Finding], audit_data: AuditData | None = None) -> None:
+    """Hide what else quotes a line that holds a secret: the detail of any
+    other finding there, and the source text in Tier 4's own results."""
     secret_lines = {(f.file, f.line) for f in findings if f.category == CREDENTIALS_CATEGORY}
     for f in findings:
-        if f.source_tier in (2, 3) and f.detail and (f.file, f.line) in secret_lines:
+        if f.detail and (f.file, f.line) in secret_lines:
             f.detail = HIDDEN_TEXT
+    if audit_data is None:
+        return
+    for result in (audit_data.per_frame_alloc, audit_data.file_read_gcount):
+        for item in (result or {}).get("findings", []):
+            if (item["file"], item["line"]) in secret_lines:
+                item["text"] = HIDDEN_TEXT
 
 
 def deduplicate(findings: list[Finding]) -> list[Finding]:
