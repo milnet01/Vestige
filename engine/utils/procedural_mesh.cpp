@@ -768,6 +768,8 @@ ProceduralMeshData ProceduralMeshBuilder::generateSpiralStairs(
     float actualRise = totalHeight / static_cast<float>(stepCount);
     float anglePerStep = glm::radians(totalAngle) / static_cast<float>(stepCount);
 
+    // Each step is a closed wedge from angle0 to angle1; every face is wound
+    // counter-clockwise seen from outside, matching its normal.
     for (int i = 0; i < stepCount; ++i)
     {
         float fi = static_cast<float>(i);
@@ -800,11 +802,16 @@ ProceduralMeshData ProceduralMeshBuilder::generateSpiralStairs(
                 innerStartBottom, innerStart, outerStart, outerStartBottom,
                 riserNormal);
 
-        // Bottom of tread
+        // End face (at angle1), facing on round the spiral
         glm::vec3 innerEndBottom(innerRadius * cos1, stepY, innerRadius * sin1);
         glm::vec3 outerEndBottom(outerRadius * cos1, stepY, outerRadius * sin1);
         addQuad(vertices, indices,
-                innerEnd, outerEnd, outerEndBottom, innerEndBottom,
+                innerEndBottom, outerEndBottom, outerEnd, innerEnd,
+                glm::vec3(-sin1, 0.0f, cos1));
+
+        // Underside
+        addQuad(vertices, indices,
+                innerStartBottom, outerStartBottom, outerEndBottom, innerEndBottom,
                 glm::vec3(0.0f, -1.0f, 0.0f));
 
         // Inner edge (facing center)

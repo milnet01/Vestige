@@ -407,6 +407,35 @@ TEST(ProceduralMeshTest, SpiralStairFacesPointOutward)
     EXPECT_EQ(expectNormalsMatchWinding(data), 4 * 2);
 }
 
+TEST(ProceduralMeshTest, SpiralStairStepsAreClosedSolids)
+{
+    const float inner = 0.2f;
+    const float outer = 1.2f;
+    auto data = ProceduralMeshBuilder::generateSpiralStairs(1.0f, 0.25f, inner, outer, 90.0f);
+
+    // The tetrahedra from the origin to every triangle add up to the volume of
+    // a solid only when no face is missing and each is wound from outside.
+    float volume = 0.0f;
+    int downward = 0;
+    for (size_t t = 0; t + 2 < data.indices.size(); t += 3)
+    {
+        const Vertex& a = data.vertices[data.indices[t]];
+        const Vertex& b = data.vertices[data.indices[t + 1]];
+        const Vertex& c = data.vertices[data.indices[t + 2]];
+        volume += glm::dot(a.position, glm::cross(b.position, c.position)) / 6.0f;
+        if (a.normal.y < -0.9f)
+        {
+            ++downward;
+            EXPECT_FLOAT_EQ(a.position.y, c.position.y) << "an underside is level";
+        }
+    }
+    EXPECT_EQ(downward, 4 * 2);
+    const float height = 1.0f;
+    const float stepArea = 0.5f * (outer * outer - inner * inner)
+                         * std::sin(glm::radians(90.0f / 4.0f));
+    EXPECT_NEAR(volume, stepArea * height, 1e-4f);
+}
+
 // Slice 18 Ts1 cleanup: renamed from `AllVerticesHaveNormals` —
 // the body actually verifies the unit-length invariant, not the
 // "has a normal" invariant.
