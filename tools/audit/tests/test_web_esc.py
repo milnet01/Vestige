@@ -100,9 +100,9 @@ def test_stats_tab_escapes_names_from_the_scanned_tree():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_history_tab_puts_no_file_name_in_script():
     name = "AUTOMATED_AUDIT_REPORT_');alert(1);('.md"
-    fetch = ("const fetch = async () => ({ json: async () => "
+    api = ("globalThis.api = async () => ({ json: async () => "
              "({ reports: [{ filename: %s, modified: 0, size: 1 }] }) });" % json.dumps(name))
-    out = _render("(()=>{ %s; return loadHistory(); })()" % fetch.replace("const fetch", "globalThis.fetch"),
+    out = _render("(()=>{ %s; return loadHistory(); })()" % api,
                   "#tab-history", "loadHistory", "esc")
     assert "onclick" not in out
     assert "alert" in out          # the name is still shown, as text

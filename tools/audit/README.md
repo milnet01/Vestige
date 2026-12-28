@@ -356,7 +356,7 @@ Requires at least two previous audit runs (JSON sidecars are saved alongside rep
 
 ## Web UI
 
-Start with `python3 tools/audit/web/app.py` and open the address it prints. The token in it is new at each start; the page keeps it as a cookie, and every `/api` route refuses a request without it, so another program on the computer cannot drive the audit.
+Start with `python3 tools/audit/web/app.py` and open the address it prints. The token in it is new at each start. The page keeps it in that browser tab only and sends it with every request, and every `/api` route refuses a request without it (401). So another user of this computer cannot drive the audit, unless they can read the printed address. A new tab needs the printed address too. A script sends the token in the `X-Audit-Token` header.
 
 ### Features
 
@@ -458,7 +458,7 @@ The `--init` auto-detection supports:
 ## Architecture
 
 ```
-audit.py (CLI)              web/app.py (Flask v1.3.0)
+audit.py (CLI)              web/app.py (Flask)
     |                            |
     v                            v
 lib/runner.py  <-- progress_callback --> web/audit_bridge.py

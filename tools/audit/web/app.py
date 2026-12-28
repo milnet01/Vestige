@@ -21,7 +21,6 @@ from flask import (
     Response,
     abort,
     jsonify,
-    redirect,
     render_template,
     request,
 )
@@ -41,7 +40,7 @@ from lib.config import ConfigError
 from lib.utils import atomic_write_text, backup_once, backup_replaced
 from web.audit_bridge import AuditSession
 
-VERSION = "2.8.1"
+VERSION = "3.0.0"
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 session = AuditSession()
@@ -56,10 +55,12 @@ _ALLOWED_ORIGINS = {f"http://{host}" for host in _ALLOWED_HOSTS}
 
 # Host and Origin are only text a caller sends: any program on this computer
 # can write them. The token, new at each start, is printed to whoever started
-# the UI. Opening the printed address once turns it into a cookie.
+# the UI. The page takes it from the printed address and sends it in the
+# X-Audit-Token header. Never a cookie: a browser sends those to every port of
+# this computer, so a page from another user's server would collect it.
 _UI_TOKEN = secrets.token_urlsafe(32)
-_TOKEN_COOKIE = f"audit_ui_token_{_UI_PORT}"
-# The routes that answer without the cookie: the page takes the token itself.
+# A browser cannot send the header when it opens an address, so these answer
+# without it. They must show nothing about this computer or its projects.
 _OPEN_ENDPOINTS = ("index", "static")
 _REFUSED_MESSAGE = ("Not authorised. Open the address the audit tool printed "
                     "when it started; it is new at each start.")
@@ -77,8 +78,9 @@ def refuse_foreign_requests():
             and request.headers.get("Origin") not in _ALLOWED_ORIGINS:
         abort(403)
     if request.endpoint not in _OPEN_ENDPOINTS \
-            and not _is_ui_token(request.cookies.get(_TOKEN_COOKIE)):
-        return jsonify({"error": _REFUSED_MESSAGE}), 403
+            and not _is_ui_token(request.headers.get("X-Audit-Token")):
+        # 401 and not 403, so the page can tell this from a refused path.
+        return jsonify({"error": _REFUSED_MESSAGE}), 401
     return None
 
 
@@ -232,23 +234,9 @@ def _available_tools() -> dict[str, bool]:
 
 @app.route("/")
 def index():
-    """Serve the single-page app to a browser that has the start-up token."""
-    if _is_ui_token(request.args.get("token")):
-        # Redirect, so the token does not stay in the address or the history.
-        response = redirect("/")
-        # Not "secure": the page is plain http on this computer, and a browser
-        # may drop a secure cookie there.
-        # nosemgrep: python.flask.security.audit.secure-set-cookie.secure-set-cookie
-        response.set_cookie(_TOKEN_COOKIE, _UI_TOKEN, httponly=True, samesite="Strict")
-        return response
-    if not _is_ui_token(request.cookies.get(_TOKEN_COOKIE)):
-        return Response(_REFUSED_MESSAGE, status=403, mimetype="text/plain")
-    return render_template(
-        "index.html",
-        default_root=DEFAULT_ROOT,
-        default_config=DEFAULT_CONFIG,
-        version=VERSION,
-    )
+    """Serve the single-page app. It holds no data: each request it makes for
+    some carries the token."""
+    return render_template("index.html", version=VERSION)
 
 
 @app.route("/api/run", methods=["POST"])
@@ -340,8 +328,10 @@ def api_events():
 
 @app.route("/api/status")
 def api_status():
-    """Return current session state (for page reload recovery)."""
-    return jsonify(session.get_status())
+    """Return current session state (for page reload recovery) and the paths
+    the page's form starts with."""
+    return jsonify({**session.get_status(),
+                    "default_root": DEFAULT_ROOT, "default_config": DEFAULT_CONFIG})
 
 
 @app.route("/api/init", methods=["POST"])
@@ -583,6 +573,7 @@ if __name__ == "__main__":
         stream=sys.stderr,
     )
 
+    # After "#", which a browser never sends, so no log or Referer holds it.
     # Flushed: with output going to a file the address must still show at once.
-    print(f"Audit Tool Web UI: http://127.0.0.1:{_UI_PORT}/?token={_UI_TOKEN}", flush=True)
+    print(f"Audit Tool Web UI: http://127.0.0.1:{_UI_PORT}/#token={_UI_TOKEN}", flush=True)
     app.run(host="127.0.0.1", port=_UI_PORT, debug=False, threaded=True)

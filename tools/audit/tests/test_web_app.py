@@ -63,7 +63,7 @@ def test_allowed_roots_covers_both_trees(web_app):
 
 
 def _ui_client(web_app):
-    """A test client that opened the printed address, as the UI's own page has
+    """A test client that sends what the UI's own page sends
     (3D_E-1023, 3D_E-1681)."""
     from flask.testing import FlaskClient
 
@@ -72,11 +72,10 @@ def _ui_client(web_app):
             kwargs.setdefault("base_url", "http://127.0.0.1:5800")
             headers = dict(kwargs.pop("headers", None) or {})
             headers.setdefault("Origin", "http://127.0.0.1:5800")
+            headers.setdefault("X-Audit-Token", web_app._UI_TOKEN)
             return super().open(*args, headers=headers, **kwargs)
 
-    ui = UiClient(web_app.app, web_app.app.response_class, use_cookies=True)
-    assert ui.get("/", query_string={"token": web_app._UI_TOKEN}).status_code == 302
-    return ui
+    return UiClient(web_app.app, web_app.app.response_class, use_cookies=True)
 
 
 @pytest.fixture

@@ -242,19 +242,27 @@ const element = s => (elements[s] ||= makeElement());
 globalThis.document = { createElement: makeElement, querySelector: element, addEventListener(){},
   querySelectorAll: s => s === '#tab-config [data-setting]' ? element('#tab-config').controls : [] };
 globalThis.window = globalThis;
+globalThis.location = { hash: '#token=from-the-address', pathname: '/', reload(){ dialogs.push('reload'); } };
+globalThis.history = { replaceState: (state, title, address) => { location.hash = ''; location.address = address; } };
+const tabStore = {}, windowListeners = {}, tabs = [];
+globalThis.sessionStorage = { getItem: k => tabStore[k] ?? null, setItem: (k, v) => { tabStore[k] = v; } };
+globalThis.addEventListener = (type, handler) => { windowListeners[type] = handler; };
+globalThis.open = address => { const tab = {opened: address, close(){ this.closed = true; }}; tabs.push(tab); return tab; };
 globalThis.localStorage = { getItem: () => null, setItem(){} };
 globalThis.alert = m => dialogs.push(m);
 let confirmAnswer = false;
 globalThis.confirm = m => { dialogs.push(m); return confirmAnswer; };
 globalThis.setTimeout = f => { queueMicrotask(f); return 1; };
 globalThis.clearTimeout = () => {};
-const answers = { '/api/status': {body: {}} };
+const answers = { '/api/status': {body: {default_root: '', default_config: ''}} };
+const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, options={}) => {
   const body = options.body && JSON.parse(options.body);
-  requests.push({url, method: options.method || 'GET', body});
+  requests.push({url, method: options.method || 'GET', body, token: options.headers?.['X-Audit-Token']});
   const answer = answers[(options.method || 'GET')+' '+url.split('?')[0]] || answers[url.split('?')[0]] || {body: {}};
   const status = answer.status || 200;
-  return { ok: status < 400, status, json: async () => answer.body,
+  return { ok: status < 400, status, json: async () => answer.body, clone(){ return this; },
+           body: new Blob([answer.stream || '']).stream(),
            text: async () => typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body) };
 };
 const settle = async () => { for(let i=0;i<50;i++) await null; };
@@ -381,3 +389,40 @@ def test_init_replaces_a_config_only_after_a_yes():
         done(requests.filter(r => r.url === '/api/init').map(r => r.body.replace));"""
     assert run_page(init % "false") == [False]
     assert run_page(init % "true") == [False, True]
+
+
+def test_the_page_takes_the_token_from_the_address_and_sends_it_everywhere():
+    """3D_E-1681: a cookie would reach every port of this computer."""
+    finished = json.dumps("data: " + json.dumps({"type": "complete", "results": {"findings": []}})
+                          + "\n\n")
+    shown = run_page("""
+        const checked = [{value: 2}], all = document.querySelectorAll;
+        document.querySelectorAll = s => s === 'input[name=tier]:checked' ? checked : all(s);
+        answers['/api/events'] = {stream: ': keepalive\\n\\n' + %s};
+        answers['/api/report'] = {body: '<b>report</b>'};
+        await fire('#config-form', 'submit');
+        while(state.running) await new Promise(setImmediate);
+        await fire('#btn-report', 'click');
+        const blob = await realFetch(tabs[0].location);
+        done({requests, address: location.address, hash: location.hash,
+              tab: tabs[0].opened, type: blob.headers.get('content-type'), report: await blob.text()});
+        """ % finished)
+    assert (shown["address"], shown["hash"]) == ("/", "")
+    urls = {r["url"] for r in shown["requests"]}
+    assert {"/api/status", "/api/run", "/api/events", "/api/report"} <= urls
+    assert {r["token"] for r in shown["requests"]} == {"from-the-address"}
+    # The new tab asks the server for nothing; the report in it stays text.
+    assert shown["tab"] == "" and shown["report"] == "<b>report</b>"
+    assert shown["type"].startswith("text/plain")
+
+
+def test_a_refused_token_is_shown_and_a_new_address_is_taken():
+    shown = run_page("""
+        answers['/api/report'] = {status: 401, body: {error: 'Not authorised.'}};
+        await fire('#btn-report', 'click');
+        const notice = element('#not-authorised');
+        const before = [notice.style.display, notice.textContent, tabs[0].closed];
+        location.hash = '#token=second';
+        windowListeners.hashchange();
+        done([before, sessionStorage.getItem('audit_ui_token'), location.hash, dialogs.at(-1)]);""")
+    assert shown == [["block", "Not authorised.", True], "second", "", "reload"]
