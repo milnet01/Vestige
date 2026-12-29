@@ -247,6 +247,9 @@ private:
 
     /// The scene's density mask. Uninitialised until something paints into it.
     DensityMap m_densityMap;
+
+    /// Stamps painted so far; each one's random seed uses the next number.
+    uint32_t m_stampCounter = 0;
 };
 
 } // namespace Vestige

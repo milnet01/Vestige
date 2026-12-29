@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <random>
 #include <string>
@@ -20,6 +21,20 @@
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// A stamp's random generator. The counter makes every stamp its own, so
+/// painting twice on one spot does not stack exact copies.
+std::mt19937 stampGenerator(const glm::vec3& center, uint32_t typeId, uint32_t stampCounter)
+{
+    std::seed_seq seed{static_cast<uint32_t>(std::hash<float>{}(center.x)),
+                       static_cast<uint32_t>(std::hash<float>{}(center.z)), typeId, stampCounter};
+    return std::mt19937(seed);
+}
+
+} // namespace
 
 FoliageManager::FoliageManager()
 {
@@ -45,11 +60,7 @@ std::vector<FoliageInstanceRef> FoliageManager::paintFoliage(
         return added;
     }
 
-    // Use a seeded RNG for reproducible results within a stamp
-    // (different seed each stamp via center position hash)
-    std::mt19937 rng(static_cast<uint32_t>(
-        std::hash<float>{}(center.x) ^
-        (std::hash<float>{}(center.z) << 16)));
+    std::mt19937 rng = stampGenerator(center, typeId, m_stampCounter++);
 
     std::uniform_real_distribution<float> angleDist(0.0f, glm::two_pi<float>());
     std::uniform_real_distribution<float> radiusDist(0.0f, 1.0f);
@@ -274,9 +285,7 @@ std::vector<std::pair<uint64_t, ScatterInstance>> FoliageManager::paintScatter(
         return added;
     }
 
-    std::mt19937 rng(static_cast<uint32_t>(
-        std::hash<float>{}(center.x + 7.0f) ^
-        (std::hash<float>{}(center.z + 13.0f) << 16)));
+    std::mt19937 rng = stampGenerator(center, meshIndex, m_stampCounter++);
 
     std::uniform_real_distribution<float> angleDist(0.0f, glm::two_pi<float>());
     std::uniform_real_distribution<float> radiusDist(0.0f, 1.0f);

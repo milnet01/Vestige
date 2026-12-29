@@ -416,6 +416,31 @@ TEST(FoliageManagerTest, PaintCreatesInstances)
     EXPECT_GT(manager.getTotalFoliageCount(), 0);
 }
 
+// 3D_E-1557: the seed came from the centre alone, so painting twice on one spot
+// stacked exact copies, and every plant type took the same positions.
+TEST(FoliageManagerTest, EveryStampPlacesNewPositions_1557)
+{
+    FoliageManager manager;
+    const glm::vec3 center(3.0f, 0.0f, -2.0f);
+    const FoliageTypeConfig config;
+    const ScatterTypeConfig scatterConfig;
+
+    const auto first = manager.paintFoliage(0, center, 5.0f, 2.0f, 0.0f, config);
+    const auto again = manager.paintFoliage(0, center, 5.0f, 2.0f, 0.0f, config);
+    const auto otherType = manager.paintFoliage(1, center, 5.0f, 2.0f, 0.0f, config);
+    ASSERT_FALSE(first.empty());
+    ASSERT_FALSE(again.empty());
+    ASSERT_FALSE(otherType.empty());
+    EXPECT_NE(first[0].instance.position, again[0].instance.position);
+    EXPECT_NE(first[0].instance.position, otherType[0].instance.position);
+
+    const auto rocks = manager.paintScatter(scatterConfig, 0, center, 5.0f, 2.0f, 0.0f);
+    const auto moreRocks = manager.paintScatter(scatterConfig, 0, center, 5.0f, 2.0f, 0.0f);
+    ASSERT_FALSE(rocks.empty());
+    ASSERT_FALSE(moreRocks.empty());
+    EXPECT_NE(rocks[0].second.position, moreRocks[0].second.position);
+}
+
 // Erasing a 3 m brush inside a 5 m paint footprint must reduce the count.
 // Paint uses sharp-edge falloff (0.0) so the footprint is fully populated;
 // erase doesn't require falloff because it removes any instance in range.
