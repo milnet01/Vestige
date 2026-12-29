@@ -625,6 +625,43 @@ TEST(AudioEngineFailures, PreloadPoolsWhatFitsAndEvictsNothing)
     preload(full, paths);
     EXPECT_EQ(full.reverbIrCount(), 0u);
 }
+
+// Asking for one room's file threw the other's finished answer away, so two
+// rooms asked for in turn were read over and over and never heard.
+TEST(AudioEngineFailures, AFinishedIrWaitsForTheRoomThatAskedForIt_1794)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    JobSystem jobs(JobSystemConfig{1});
+    Testing::ScopedTempFiles cleanup;
+    std::vector<std::string> paths;
+    for (const char* name : {"near.wav", "next.wav", "left.wav", "far.wav"})
+    {
+        paths.push_back(TestAudio::writeTestWav(uniqueName(name), 0.2f, 2).string());
+        cleanup.add(paths.back());
+    }
+    const auto askAndWait = [&](const std::string& path)
+    {
+        const unsigned int buffer = engine.requestReverbIr(path, jobs);
+        for (int ms = 0; ms < 5000 && !engine.reverbIrReadsDone(); ++ms)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return buffer;
+    };
+    askAndWait(paths[0]);
+    askAndWait(paths[1]);
+    EXPECT_NE(askAndWait(paths[0]), 0u) << "the first room's answer was thrown away";
+    EXPECT_NE(askAndWait(paths[1]), 0u) << "the second room's answer was thrown away";
+
+    askAndWait(paths[2]);  // a room the listener then leaves
+    for (int i = 0; i < 100; ++i) askAndWait(paths[0]);
+    askAndWait(paths[3]);
+    EXPECT_FALSE(engine.isReadingReverbIr(paths[2])) << "a left room's answer is kept for ever";
+}
 #endif
 
 }  // namespace Vestige::AudioEngineFailures::Test

@@ -2293,6 +2293,7 @@ bool AudioEngine::preloadReverbIr(const std::string& path, JobSystem& jobs)
 AudioEngine::IrRequest AudioEngine::requestReverbIrWithin(const std::string& path, JobSystem& jobs,
                                                           size_t budgetBytes)
 {
+    ++m_irRequests;
     auto it = m_irReads.find(path);
     if (it == m_irReads.end())
     {
@@ -2301,10 +2302,14 @@ AudioEngine::IrRequest AudioEngine::requestReverbIrWithin(const std::string& pat
         {
             return {pooledReverbIr(path), true};
         }
-        // What was read for a room that nobody asks for any more goes.
+        // What was read for a room that nobody asks for any more goes. A room
+        // still wanted asks every frame, among at most a few others.
+        constexpr std::uint64_t FORGOTTEN_AFTER_REQUESTS = 8 * kReverbSlots;
         for (auto old = m_irReads.begin(); old != m_irReads.end();)
         {
-            old = old->second->isDone() ? m_irReads.erase(old) : std::next(old);
+            const bool forgotten =
+                m_irRequests - old->second.lastAsked > FORGOTTEN_AFTER_REQUESTS;
+            old = forgotten && old->second.read->isDone() ? m_irReads.erase(old) : std::next(old);
         }
         // The worker holds only the shared result and copies, so a dropped
         // entry, or this engine going away, leaves it nothing dangling.
@@ -2313,13 +2318,14 @@ AudioEngine::IrRequest AudioEngine::requestReverbIrWithin(const std::string& pat
         {
             read->run([&] { return readReverbIr(safePath, rate); });
         });
-        it = m_irReads.emplace(path, std::move(read)).first;
+        it = m_irReads.emplace(path, IrReadInFlight{std::move(read), 0}).first;
     }
-    if (!it->second->isDone())
+    it->second.lastAsked = m_irRequests;
+    if (!it->second.read->isDone())
     {
         return {0, false};
     }
-    const std::shared_ptr<ReverbIrRead> read = it->second;
+    const std::shared_ptr<ReverbIrRead> read = it->second.read;
     m_irReads.erase(it);
     return {m_available ? poolReverbIr(path, read->answer(), budgetBytes) : 0, true};
 }
@@ -2332,7 +2338,7 @@ bool AudioEngine::isReadingReverbIr(const std::string& path) const
 bool AudioEngine::reverbIrReadsDone() const
 {
     return std::all_of(m_irReads.begin(), m_irReads.end(), [](const auto& read)
-                       { return read.second->isDone(); });
+                       { return read.second.read->isDone(); });
 }
 
 unsigned int AudioEngine::pooledReverbIr(const std::string& path)

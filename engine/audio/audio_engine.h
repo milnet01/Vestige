@@ -1069,9 +1069,15 @@ private:
     float beginPlayback(unsigned int source, unsigned int buffer, AudioBus bus,
                         float volume, float makeup, SoundPriority priority, bool loop);
 
+    struct IrReadInFlight
+    {
+        std::shared_ptr<ReverbIrRead> read;
+        std::uint64_t lastAsked = 0;  ///< m_irRequests at the latest request for it.
+    };
     /// The IR files that workers read, by the caller's path, from the request
-    /// until its answer is taken.
-    std::unordered_map<std::string, std::shared_ptr<ReverbIrRead>> m_irReads;
+    /// until its answer is taken or long not asked for.
+    std::unordered_map<std::string, IrReadInFlight> m_irReads;
+    std::uint64_t m_irRequests = 0;  ///< How often an IR was asked for.
 
     struct IrRequest
     {
