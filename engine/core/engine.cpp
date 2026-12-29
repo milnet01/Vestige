@@ -2264,6 +2264,16 @@ bool Engine::run()
             }
         }
 
+        // 4d. Play looks through the scene's active camera. After the scene and
+        //     the physics walker have moved, before the player moves the view.
+        //     The visual tests and the fly-through set the view themselves.
+        if (!editorActive && !m_visualTestMode && !m_demoFlythroughMode
+            && m_playCamera.update(m_sceneManager->getActiveScene(), *m_camera)
+            && isPhysicsWalkerDriving())
+        {
+            movePhysicsWalkerToCamera();
+        }
+
         // 5. Controller — legacy AABB path (the Jolt-character path runs
         //    inside the fixed-step physics callback above; see Ph1).
         Scene* activeScene = m_sceneManager->getActiveScene();
@@ -2679,7 +2689,7 @@ bool Engine::run()
                 m_profiler.getGpuTimer().beginPass("Water");
                 m_waterRenderer->render(waterItems, *m_camera, aspectRatio,
                                        m_renderer->getSceneProjection(), elapsed, lightDir,
-                                       lightColor, skyboxTex, reflTex, refrTex, refrDepthTex, 0.1f);
+                                       lightColor, skyboxTex, reflTex, refrTex, refrDepthTex);
                 m_profiler.getGpuTimer().endPass();
             }
 
@@ -2692,7 +2702,8 @@ bool Engine::run()
                 int particleH = m_renderer->getRenderHeight();
                 m_profiler.getGpuTimer().beginPass("Particles");
                 m_particleRenderer->render(m_renderData.particleEmitters, *m_camera, viewProj,
-                                          depthTex, particleW, particleH, 0.1f);
+                                          depthTex, particleW, particleH,
+                                          depthTerms(m_renderer->getSceneProjection()));
                 m_profiler.getGpuTimer().endPass();
             }
         }
@@ -3033,15 +3044,20 @@ void Engine::toggleEditorMode()
     m_window->setCursorEnabled(!isPlayMode);
     m_controller->setEnabled(isPlayMode);
 
-    // The editor's camera moved while the physics walker stood still.
+    if (isPlayMode)
+    {
+        m_playCamera.update(m_sceneManager->getActiveScene(), *m_camera);
+    }
+
+    // The camera moved while the physics walker stood still.
     if (isPhysicsWalkerDriving())
     {
         movePhysicsWalkerToCamera();
     }
 
-    // When returning to edit mode, sync the editor camera to
-    // where the FPS camera is so it doesn't snap back
-    if (!isPlayMode && m_editor->getEditorCamera() && m_camera)
+    // Back in Edit, the editor sees what the player saw last, unless Play
+    // looked through a camera of the scene: then the editor keeps its own view.
+    if (!isPlayMode && !m_playCamera.end(*m_camera) && m_editor->getEditorCamera())
     {
         m_editor->getEditorCamera()->syncFromCamera(*m_camera);
     }

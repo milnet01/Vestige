@@ -234,7 +234,7 @@ void ParticleRenderer::render(
     GLuint depthTexture,
     int screenWidth,
     int screenHeight,
-    float cameraNear)
+    const glm::vec4& depthToDistance)
 {
     if (emitters.empty())
     {
@@ -274,7 +274,7 @@ void ParticleRenderer::render(
     {
         m_shader.setVec2("u_screenSize", glm::vec2(
             static_cast<float>(screenWidth), static_cast<float>(screenHeight)));
-        m_shader.setFloat("u_cameraNear", cameraNear);
+        m_shader.setVec4("u_depthTerms", depthToDistance);
         m_shader.setFloat("u_softDistance", 0.5f);
     }
 
@@ -427,7 +427,7 @@ void ParticleRenderer::renderGPU(
     GLuint depthTexture,
     int screenWidth,
     int screenHeight,
-    float cameraNear)
+    const glm::vec4& depthToDistance)
 {
     if (emitters.empty() || m_gpuShader.getId() == 0)
         return;
@@ -495,7 +495,7 @@ void ParticleRenderer::renderGPU(
         {
             m_gpuShader.setVec2("u_screenSize", glm::vec2(
                 static_cast<float>(screenWidth), static_cast<float>(screenHeight)));
-            m_gpuShader.setFloat("u_cameraNear", cameraNear);
+            m_gpuShader.setVec4("u_depthTerms", depthToDistance);
             m_gpuShader.setFloat("u_softDistance", 0.5f);
         }
 

@@ -24,7 +24,7 @@ uniform bool u_hasRefractionTex;
 
 uniform vec3 u_cameraPos;
 uniform float u_time;
-uniform float u_cameraNear;
+uniform vec4 u_depthTerms;  // depthTerms() of u_projection
 
 // Water parameters
 uniform vec4 u_shallowColor;
@@ -139,6 +139,12 @@ vec3 waterFbm3(vec2 p)
     return result;
 }
 
+/// Distance in front of the camera of a stored depth (viewDepth in camera.h).
+float viewDepthOf(float depth)
+{
+    return (u_depthTerms.z - depth * u_depthTerms.w) / (u_depthTerms.x - depth * u_depthTerms.y);
+}
+
 void main()
 {
     float flow = u_time * u_flowSpeed;
@@ -249,9 +255,8 @@ void main()
 
         // Beer's law: depth-based absorption
         float refractionDepth = texture(u_refractionDepthTex, refractUV).r;
-        // Reverse-Z linearization: linearZ = cameraNear / depth
-        float linearRefract = u_cameraNear / max(refractionDepth, 0.00001);
-        float linearWater = u_cameraNear / max(gl_FragCoord.z, 0.00001);
+        float linearRefract = viewDepthOf(max(refractionDepth, 0.00001));
+        float linearWater = viewDepthOf(max(gl_FragCoord.z, 0.00001));
         waterThickness = max(linearRefract - linearWater, 0.0);
 
         // Per-channel absorption. Clear water absorbs red fastest and blue

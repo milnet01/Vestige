@@ -36,10 +36,11 @@ vec3 viewPosFromDepth(vec2 uv, float depth)
 /// Linearize reverse-Z depth to view-space Z (negative, into screen).
 float linearizeDepth(float depth)
 {
-    // For reverse-Z: near maps to 1.0, far maps to 0.0.
-    // Extract near plane from projection matrix [3][2].
-    float nearPlane = u_projection[3][2];
-    return -nearPlane / max(depth, 0.0001);
+    // depth = (P[2][2] * z + P[3][2]) / (P[2][3] * z + P[3][3]), solved for z:
+    // it holds for a perspective and for an orthographic projection.
+    float d = max(depth, 0.0001);
+    return (d * u_projection[3][3] - u_projection[3][2])
+         / (u_projection[2][2] - d * u_projection[2][3]);
 }
 
 void main()

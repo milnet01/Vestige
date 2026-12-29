@@ -216,7 +216,11 @@ void main()
         vec3  ray = vp.xyz / vp.w;
         float viewDepth = sliceToViewDepth(c.z, res.z,
                                            u_froxelNearFar.x, u_froxelNearFar.y);
-        vec3  viewPos  = ray * (viewDepth / max(-ray.z, 1e-4));
+        // A perspective view line starts at the eye; an orthographic one runs
+        // straight ahead from the near plane.
+        vec3  viewPos  = (u_invProjection[2][3] == 0.0)
+                       ? vec3(ray.xy, -viewDepth)
+                       : ray * (viewDepth / max(-ray.z, 1e-4));
         vec3  worldPos = (u_invView * vec4(viewPos, 1.0)).xyz;
 
         // Base-medium density noise (slice 11.8).

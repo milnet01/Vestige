@@ -59,7 +59,7 @@ std::vector<GameTemplateConfig> TemplateDialog::getTemplates()
         t.projectionType = ProjectionType::PERSPECTIVE;
         t.fov = 60.0f;
         t.cameraPosition = glm::vec3(0.0f, 3.0f, -5.0f);
-        t.cameraRotation = glm::vec3(-15.0f, 0.0f, 0.0f);
+        t.cameraRotation = glm::vec3(15.0f, 180.0f, 0.0f);
         t.enableGravity = true;
         t.createGround = true;
         t.createPlayerEntity = true;
@@ -79,7 +79,7 @@ std::vector<GameTemplateConfig> TemplateDialog::getTemplates()
         t.projectionType = ProjectionType::PERSPECTIVE;
         t.fov = 45.0f;
         t.cameraPosition = glm::vec3(0.0f, 5.0f, -10.0f);
-        t.cameraRotation = glm::vec3(-20.0f, 0.0f, 0.0f);
+        t.cameraRotation = glm::vec3(20.0f, 180.0f, 0.0f);
         t.enableGravity = true;
         t.createGround = true;
         t.createPlayerEntity = false;
@@ -99,7 +99,9 @@ std::vector<GameTemplateConfig> TemplateDialog::getTemplates()
         t.projectionType = ProjectionType::ORTHOGRAPHIC;
         t.orthoSize = 10.0f;
         t.cameraPosition = glm::vec3(10.0f, 10.0f, 10.0f);
-        t.cameraRotation = glm::vec3(-30.0f, -45.0f, 0.0f);
+        // A quarter turn halved to the left, then 30 degrees down, as the
+        // X, Y and Z angles a transform takes.
+        t.cameraRotation = glm::vec3(-39.23f, 37.76f, 26.57f);
         t.enableGravity = true;
         t.createGround = true;
         t.createPlayerEntity = false;
@@ -139,7 +141,7 @@ std::vector<GameTemplateConfig> TemplateDialog::getTemplates()
         t.projectionType = ProjectionType::PERSPECTIVE;
         t.fov = 50.0f;
         t.cameraPosition = glm::vec3(0.0f, 8.0f, -6.0f);
-        t.cameraRotation = glm::vec3(-40.0f, 0.0f, 0.0f);
+        t.cameraRotation = glm::vec3(40.0f, 180.0f, 0.0f);
         t.enableGravity = false;
         t.createGround = true;
         t.createPlayerEntity = false;

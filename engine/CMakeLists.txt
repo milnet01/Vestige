@@ -162,6 +162,7 @@ set(ENGINE_SOURCES
     editor/entity_factory.cpp
     editor/light_color.cpp
     editor/selection.cpp
+    editor/play_camera.cpp
     editor/play_session.cpp
     editor/play_snapshot.cpp
     editor/panels/held_field.cpp

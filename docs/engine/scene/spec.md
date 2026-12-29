@@ -286,7 +286,8 @@ public:
     ProjectionType projectionType = ProjectionType::PERSPECTIVE;
 
     glm::mat4   getViewMatrix() const;
-    glm::mat4   getProjectionMatrix       (float aspect) const;  // reverse-Z, infinite-far
+    CameraLens  getLens() const;                                 // the five values above
+    glm::mat4   getProjectionMatrix       (float aspect) const;  // reverse-Z; infinite far in perspective
     glm::mat4   getCullingProjectionMatrix(float aspect) const;  // finite-far for culling
     glm::vec3   getWorldPosition() const, getForward() const, getRight() const, getUp() const;
     // Bridge to the standalone Camera: both look along the entity's world -Z.
@@ -490,7 +491,8 @@ struct ParticlePresets {
 - **`SceneRenderData::RenderItem::prevWorldMatrix`** is identity at construction; the renderer's motion-vector pass owns a per-entity-id cache and writes the previous frame's matrix back into the item before the Temporal Anti-Aliasing (TAA) reproject. `engine/scene` does not maintain this history — collection is stateless.
 - **`Entity::isVisible()` gates rendering only.** Invisible entities still tick every frame and still appear in `findEntity` / `forEachEntity`. The renderer skips them in `collectRenderData`. For a tick-and-render skip, use `setActive(false)`.
 - **`Entity::isLocked()` gates the editor's id-buffer pick** and is otherwise inert at runtime.
-- **`CameraComponent::farPlane`** is **only** used for culling. Rendering uses a reverse-Z infinite-far projection so far-plane Z-fighting is impossible regardless of the value.
+- **The active camera is used in Play** (`engine/editor/play_camera.h`). Play starts at its place and direction and draws through its lens all the time; the player's walking moves the view from there. Stop gives the editor its own view and lens back. Without an active camera, or in a 2D scene, the engine's own camera is used. Scene files do not record which camera is active.
+- **`CameraComponent::farPlane`**, for a perspective camera, is **only** used for culling. Rendering uses a reverse-Z infinite-far projection so far-plane Z-fighting is impossible regardless of the value.
 - **`Scene::collectRenderData` is `const`** but the `WaterSurfaceComponent::rebuildMeshIfNeeded` it calls is a `mutable` GPU-mesh cache. The const-correctness escape hatch is deliberate — the cache is opaque to the caller's mental model.
 - **Renderer path for fire emitters reads `getCoupledLight(...)`.** When `Settings::accessibility.photosensitiveSafetyEnabled` is on, the engine forwards `Settings::accessibility.photosensitive` to `Scene::collectRenderData`, which forwards to the emitter, which clamps `flickerSpeed` through `clampStrobeHz(limits)`. The authored `ParticleEmitterConfig::flickerSpeed` is preserved in memory — only the effective per-frame frequency is clamped.
 

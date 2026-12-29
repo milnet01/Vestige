@@ -22,6 +22,7 @@
 #include "scene/scene_manager.h"
 #include "resource/resource_manager.h"
 #include "editor/editor.h"
+#include "editor/play_camera.h"
 #include "editor/play_session.h"
 #include "renderer/debug_draw.h"
 #include "navigation/nav_mesh_overlay_cache.h"
@@ -378,6 +379,7 @@ private:
     /// (3D_E-1367); editor only. Declared after the bus and the world it
     /// uses, so it is destroyed first.
     std::unique_ptr<PlaySession> m_playSession;
+    PlayCamera m_playCamera;
     PhysicsDebugDraw m_physicsDebugDraw;
     JPH::BodyID m_terrainBodyId;                 ///< The terrain height-field body, if any.
     ColliderSync m_terrainColliderSync;   ///< When to rebuild it (3D_E-0780).

@@ -15,18 +15,11 @@
 namespace Vestige
 {
 
-/// @brief Projection mode for the camera.
-enum class ProjectionType : uint8_t
-{
-    PERSPECTIVE,
-    ORTHOGRAPHIC
-};
-
 /// @brief Attaches a camera to an entity. Uses the entity's Transform for position/orientation.
 ///
 /// Only one CameraComponent per scene should be active at a time. The scene tracks the active
-/// camera via Scene::setActiveCamera(). The renderer uses the active camera's view and projection
-/// matrices for rendering.
+/// camera via Scene::setActiveCamera(). Play starts where the active camera is and draws through
+/// its lens (PlayCamera); the editor has a view of its own.
 class CameraComponent : public Component
 {
 public:
@@ -53,6 +46,9 @@ public:
 
     /// @brief Projection type (perspective or orthographic).
     ProjectionType projectionType = ProjectionType::PERSPECTIVE;
+
+    /// @brief The projection properties above as one lens.
+    CameraLens getLens() const;
 
     // --- Matrices ---
 
@@ -91,8 +87,8 @@ public:
     /// update on, matches the camera's position and orientation.
     void syncFromCamera(const Camera& camera);
 
-    /// @brief Copies current state to a standalone Camera, which then looks where
-    /// getForward() points, as of the entity's last update.
+    /// @brief Copies current state, lens included, to a standalone Camera, which then
+    /// looks where getForward() points, as of the entity's last update.
     void syncToCamera(Camera& camera) const;
 
 private:

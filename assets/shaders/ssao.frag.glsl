@@ -31,12 +31,13 @@ vec3 viewPosFromDepth(vec2 uv, float depth)
 }
 
 /// Reconstruct only view-space Z from depth (cheaper than full mat4*vec4).
-/// For reverse-Z infinite projection: depth = near / (-viewZ), so viewZ = -near / depth.
-/// We extract the near plane from the projection matrix: proj[3][2] = near.
+/// depth = (P[2][2] * z + P[3][2]) / (P[2][3] * z + P[3][3]), solved for z: it holds
+/// for a perspective and for an orthographic projection.
 float viewZFromDepth(float depth)
 {
-    float nearPlane = u_projection[3][2];  // Our projection stores near in [3][2]
-    return -nearPlane / max(depth, 0.0001);
+    float d = max(depth, 0.0001);
+    return (d * u_projection[3][3] - u_projection[3][2])
+         / (u_projection[2][2] - d * u_projection[2][3]);
 }
 
 void main()

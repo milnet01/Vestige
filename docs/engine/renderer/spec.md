@@ -307,7 +307,7 @@ const char* colorVisionModeLabel(ColorVisionMode);
 // renderer/mesh_pool.h — GPU draw machinery.
 class DepthReducer    { bool init(const std::string& computeShaderPath);
                         void dispatch(GLuint depthTex, int w, int h);
-                        bool readBounds(float cameraNear, float& outNear, float& outFar); };
+                        bool readBounds(const glm::vec4& depthTerms, float& outNear, float& outFar); };
 class InstanceBuffer  { void upload(const std::vector<glm::mat4>&); GLuint getHandle() const; };
 struct DrawElementsIndirectCommand { GLuint count, instanceCount, firstIndex; GLint baseVertex; GLuint baseInstance; };
 class IndirectBuffer  { void addCommand(const MeshPoolEntry&, const std::vector<glm::mat4>&);

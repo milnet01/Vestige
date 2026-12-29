@@ -23,7 +23,6 @@ Camera::Camera(const glm::vec3& position, float yaw, float pitch)
     , m_pitch(pitch)
     , m_speed(DEFAULT_SPEED)
     , m_sensitivity(DEFAULT_SENSITIVITY)
-    , m_fov(DEFAULT_FOV)
 {
     updateVectors();
 }
@@ -56,16 +55,49 @@ glm::mat4 reverseZInfinitePerspective(float fovDegrees, float aspectRatio, float
     return proj;
 }
 
+glm::mat4 CameraLens::getProjectionMatrix(float aspectRatio) const
+{
+    if (projection == ProjectionType::ORTHOGRAPHIC)
+    {
+        const float halfWidth = orthoSize * aspectRatio;
+        // Near and far swapped: reverse-Z.
+        return glm::orthoRH_ZO(-halfWidth, halfWidth, -orthoSize, orthoSize, farPlane, nearPlane);
+    }
+    return reverseZInfinitePerspective(fov, aspectRatio, nearPlane);
+}
+
+glm::mat4 CameraLens::getSliceProjectionMatrix(float aspectRatio, float nearDistance,
+                                               float farDistance) const
+{
+    if (projection == ProjectionType::ORTHOGRAPHIC)
+    {
+        const float halfWidth = orthoSize * aspectRatio;
+        return glm::ortho(-halfWidth, halfWidth, -orthoSize, orthoSize, nearDistance, farDistance);
+    }
+    return glm::perspective(glm::radians(fov), aspectRatio, nearDistance, farDistance);
+}
+
+glm::vec4 depthTerms(const glm::mat4& projection)
+{
+    return {projection[2][2], projection[2][3], projection[3][2], projection[3][3]};
+}
+
+float viewDepth(const glm::vec4& terms, float depth)
+{
+    // Solves depth = (x * z + zTerm) / (y * z + w) for -z.
+    return (terms.z - depth * terms.w) / (terms.x - depth * terms.y);
+}
+
 glm::mat4 Camera::getProjectionMatrix(float aspectRatio) const
 {
-    return reverseZInfinitePerspective(m_fov, aspectRatio, DEFAULT_NEAR_PLANE);
+    return m_lens.getProjectionMatrix(aspectRatio);
 }
 
 glm::mat4 Camera::getCullingProjectionMatrix(float aspectRatio) const
 {
-    // Standard GLM perspective for frustum plane extraction.
+    // Standard depth, for frustum plane extraction.
     // Uses a large but finite far plane so all 6 frustum planes are well-defined.
-    return glm::perspective(glm::radians(m_fov), aspectRatio, DEFAULT_NEAR_PLANE, DEFAULT_FAR_PLANE);
+    return m_lens.getSliceProjectionMatrix(aspectRatio, m_lens.nearPlane, m_lens.farPlane);
 }
 
 void Camera::move(float forward, float right, float up, float deltaTime)
@@ -89,12 +121,23 @@ void Camera::rotate(float xOffset, float yOffset)
 
 void Camera::adjustFov(float offset)
 {
-    setFov(m_fov - offset);
+    setFov(m_lens.fov - offset);
 }
 
 void Camera::setFov(float degrees)
 {
-    m_fov = std::clamp(degrees, 1.0f, 120.0f);
+    m_lens.fov = std::clamp(degrees, 1.0f, 120.0f);
+}
+
+void Camera::setLens(const CameraLens& lens)
+{
+    m_lens = lens;
+    setFov(lens.fov);
+}
+
+const CameraLens& Camera::getLens() const
+{
+    return m_lens;
 }
 
 glm::vec3 Camera::getPosition() const
@@ -109,7 +152,7 @@ glm::vec3 Camera::getFront() const
 
 float Camera::getFov() const
 {
-    return m_fov;
+    return m_lens.fov;
 }
 
 void Camera::setSpeed(float speed)

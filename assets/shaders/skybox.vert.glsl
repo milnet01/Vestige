@@ -33,6 +33,15 @@ void main()
     // Strip translation from view matrix — sky stays centered on camera
     mat4 viewNoTranslation = mat4(mat3(u_view));
     vec4 pos = u_projection * viewNoTranslation * vec4(position, 1.0);
+    if (u_projection[3][3] == 1.0)
+    {
+        // Orthographic: the view lines are parallel, so all would meet the sky
+        // in one point. Draw it as a 45-degree perspective camera sees it.
+        const float FOCAL = 2.41421356;  // 1 / tan(45 degrees / 2)
+        vec3 eye = (viewNoTranslation * vec4(position, 1.0)).xyz;
+        float aspect = u_projection[1][1] / u_projection[0][0];
+        pos = vec4(eye.x * FOCAL / aspect, eye.y * FOCAL, 0.0, -eye.z);
+    }
 
     // After perspective divide, z/w = u_skyboxFarDepth. See the comment on
     // the uniform above for which value matches which Z convention.

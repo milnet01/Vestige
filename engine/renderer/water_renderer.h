@@ -61,7 +61,6 @@ public:
     /// @param reflectionTex Reflection texture from WaterFbo (0 = use cubemap fallback).
     /// @param refractionTex Refraction texture from WaterFbo (0 = disabled).
     /// @param refractionDepthTex Refraction depth texture for Beer's law (0 = disabled).
-    /// @param cameraNear Near plane distance for depth linearization.
     void render(const std::vector<WaterRenderItem>& waterItems,
                 const Camera& camera,
                 float aspectRatio,
@@ -72,8 +71,7 @@ public:
                 GLuint environmentCubemap,
                 GLuint reflectionTex = 0,
                 GLuint refractionTex = 0,
-                GLuint refractionDepthTex = 0,
-                float cameraNear = 0.1f);
+                GLuint refractionDepthTex = 0);
 
     /// @brief Set water surface quality tier (0=Full, 1=Approximate, 2=Simple).
     void setWaterQualityTier(int tier) { m_waterQualityTier = tier; }

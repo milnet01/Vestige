@@ -120,9 +120,14 @@ void main()
     vec3 ray = vp.xyz / vp.w;                     // view-space point on the ray
     float viewDepth = sliceToViewDepth(c.z, res.z,
                                        u_froxelNearFar.x, u_froxelNearFar.y);
-    vec3 viewPos = ray * (viewDepth / max(-ray.z, 1e-4));
+    // A perspective view line starts at the eye; an orthographic one runs
+    // straight ahead from the near plane.
+    bool isOrtho = u_invProjection[2][3] == 0.0;
+    vec3 viewPos = isOrtho ? vec3(ray.xy, -viewDepth)
+                           : ray * (viewDepth / max(-ray.z, 1e-4));
 
-    float cosTheta = dot(normalize(viewPos), u_sunDirViewSpace);
+    vec3 viewLine  = isOrtho ? vec3(0.0, 0.0, -1.0) : normalize(viewPos);
+    float cosTheta = dot(viewLine, u_sunDirViewSpace);
     float phase    = henyeyGreenstein(cosTheta, u_anisotropy);
 
     // Shadow-mapped single-scatter sun lobe + (unshadowed) ambient floor.

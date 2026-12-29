@@ -42,11 +42,11 @@ public:
     /// @brief Reads the depth bounds from the SSBO the last dispatch did not
     ///        write: two frames old when, as in the renderer, it is called
     ///        before that frame's dispatch.
-    /// @param cameraNear Camera near plane distance (for depth linearization).
+    /// @param terms depthTerms() of the projection the depth was drawn with.
     /// @param outNear Nearest geometry distance (view-space).
     /// @param outFar Farthest geometry distance (view-space).
     /// @return True if valid bounds were found (false on first frame or empty scene).
-    bool readBounds(float cameraNear, float& outNear, float& outFar);
+    bool readBounds(const glm::vec4& terms, float& outNear, float& outFar);
 
 private:
     Shader m_computeShader;

@@ -380,8 +380,9 @@ bool CascadedShadowMap::hasDepthBounds() const
 void CascadedShadowMap::update(const DirectionalLight& light, const Camera& camera,
                                float aspectRatio, uint32_t cascadeMask)
 {
-    float cameraNear = 0.1f;
     float shadowFar = m_config.shadowDistance;
+    // Clear of the far end, or the cascades would have no depth to share.
+    float cameraNear = std::min(camera.getLens().nearPlane, shadowFar * 0.5f);
 
     // SDSM: tighten the cascade range to where geometry actually exists.
     // This distributes cascade resolution more effectively.
@@ -449,8 +450,8 @@ void CascadedShadowMap::update(const DirectionalLight& light, const Camera& came
         float far = m_cascadeSplits[static_cast<size_t>(i)];
 
         // Build a sub-frustum projection for this cascade's depth range
-        glm::mat4 subProjection = glm::perspective(
-            glm::radians(camera.getFov()), aspectRatio, near, far);
+        glm::mat4 subProjection =
+            camera.getLens().getSliceProjectionMatrix(aspectRatio, near, far);
 
         // Get the 8 world-space corners of this sub-frustum (stack array, no heap)
         auto corners = computeFrustumCorners(subProjection * view);

@@ -11,6 +11,7 @@
 
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
+#include "renderer/camera.h"
 #include "renderer/depth_reducer.h"
 
 #include <glad/gl.h>
@@ -55,7 +56,8 @@ bool reduce(DepthReducer& reducer, GLuint texture, int width, int height,
     reducer.dispatch(texture, width, height);
     reducer.dispatch(texture, width, height);
     glFinish();
-    return reducer.readBounds(cameraNear, outNear, outFar);
+    return reducer.readBounds(
+        depthTerms(reverseZInfinitePerspective(60.0f, 1.0f, cameraNear)), outNear, outFar);
 }
 
 } // namespace

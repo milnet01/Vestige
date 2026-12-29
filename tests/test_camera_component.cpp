@@ -127,9 +127,9 @@ TEST(CameraComponent, OrthographicProjectionNotIdentity)
     EXPECT_NE(proj, glm::mat4(1.0f));
     // Orthographic: no perspective divide (row 2 col 3 should be 0)
     EXPECT_FLOAT_EQ(proj[2][3], 0.0f);
-    // Reverse-Z orthographic: near and far are passed swapped.
-    const glm::mat4 expected = glm::ortho(-10.0f, 10.0f, -10.0f, 10.0f,
-                                          cam->farPlane, cam->nearPlane);
+    // Reverse-Z in a [0, 1] depth range: near and far are passed swapped.
+    const glm::mat4 expected = glm::orthoRH_ZO(-10.0f, 10.0f, -10.0f, 10.0f,
+                                               cam->farPlane, cam->nearPlane);
     EXPECT_EQ(proj, expected);
 }
 

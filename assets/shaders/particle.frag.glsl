@@ -18,8 +18,14 @@ uniform bool u_hasTexture;
 uniform bool u_softParticles;
 uniform sampler2D u_depthTexture;
 uniform vec2 u_screenSize;
-uniform float u_cameraNear;
+uniform vec4 u_depthTerms;  // depthTerms() of the scene's projection
 uniform float u_softDistance;
+
+/// Distance in front of the camera of a stored depth (viewDepth in camera.h).
+float viewDepthOf(float depth)
+{
+    return (u_depthTerms.z - depth * u_depthTerms.w) / (u_depthTerms.x - depth * u_depthTerms.y);
+}
 
 void main()
 {
@@ -44,10 +50,9 @@ void main()
         float sceneDepth = texture(u_depthTexture, screenUV).r;
         float particleDepth = gl_FragCoord.z;
 
-        // Reverse-Z: linearize depth as cameraNear / depth
         // Particle is in front when particleDepth > sceneDepth (reverse-Z)
-        float linearScene = u_cameraNear / max(sceneDepth, 0.00001);
-        float linearParticle = u_cameraNear / max(particleDepth, 0.00001);
+        float linearScene = viewDepthOf(max(sceneDepth, 0.00001));
+        float linearParticle = viewDepthOf(max(particleDepth, 0.00001));
         float depthDiff = linearScene - linearParticle;
 
         float softFactor = smoothstep(0.0, u_softDistance, depthDiff);

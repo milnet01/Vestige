@@ -92,30 +92,19 @@ glm::mat4 CameraComponent::getViewMatrix() const
     return view;
 }
 
+CameraLens CameraComponent::getLens() const
+{
+    return {projectionType, fov, nearPlane, farPlane, orthoSize};
+}
+
 glm::mat4 CameraComponent::getProjectionMatrix(float aspectRatio) const
 {
-    if (projectionType == ProjectionType::ORTHOGRAPHIC)
-    {
-        float halfW = orthoSize * aspectRatio;
-        float halfH = orthoSize;
-        // Reverse-Z orthographic: near maps to 1.0, far maps to 0.0
-        glm::mat4 ortho = glm::ortho(-halfW, halfW, -halfH, halfH, farPlane, nearPlane);
-        return ortho;
-    }
-
-    return reverseZInfinitePerspective(fov, aspectRatio, nearPlane);
+    return getLens().getProjectionMatrix(aspectRatio);
 }
 
 glm::mat4 CameraComponent::getCullingProjectionMatrix(float aspectRatio) const
 {
-    if (projectionType == ProjectionType::ORTHOGRAPHIC)
-    {
-        float halfW = orthoSize * aspectRatio;
-        float halfH = orthoSize;
-        return glm::ortho(-halfW, halfW, -halfH, halfH, nearPlane, farPlane);
-    }
-
-    return glm::perspective(glm::radians(fov), aspectRatio, nearPlane, farPlane);
+    return getLens().getSliceProjectionMatrix(aspectRatio, nearPlane, farPlane);
 }
 
 glm::vec3 CameraComponent::getWorldPosition() const
@@ -171,8 +160,8 @@ const Camera& CameraComponent::getCamera() const
         m_cameraDirty = false;
     }
 
-    // fov is a public field, so a change to it never marks the camera dirty.
-    m_camera.setFov(fov);
+    // The lens is public fields, so a change to it never marks the camera dirty.
+    m_camera.setLens(getLens());
     return m_camera;
 }
 
@@ -211,7 +200,7 @@ void CameraComponent::syncFromCamera(const Camera& camera)
 
 void CameraComponent::syncToCamera(Camera& camera) const
 {
-    camera.setFov(fov);
+    camera.setLens(getLens());
     if (m_owner)
     {
         camera.setPosition(m_owner->getWorldPosition());

@@ -7,6 +7,8 @@
 
 #include <glm/glm.hpp>
 
+#include <cstdint>
+
 namespace Vestige
 {
 
@@ -31,6 +33,43 @@ constexpr float DEFAULT_FAR_PLANE = 1000.0f;
 /// @param nearPlane Near plane distance in metres.
 glm::mat4 reverseZInfinitePerspective(float fovDegrees, float aspectRatio, float nearPlane);
 
+/// @brief How a camera flattens the world onto the picture. The numbers are
+///        saved in scene files.
+enum class ProjectionType : uint8_t
+{
+    PERSPECTIVE,
+    ORTHOGRAPHIC  ///< Parallel view lines: things keep their size at any distance.
+};
+
+/// @brief Everything about a camera but where it is and where it looks.
+struct CameraLens
+{
+    ProjectionType projection = ProjectionType::PERSPECTIVE;
+    float fov = DEFAULT_FOV;                ///< Vertical, in degrees; perspective only.
+    float nearPlane = DEFAULT_NEAR_PLANE;   ///< Metres.
+    float farPlane = DEFAULT_FAR_PLANE;     ///< Metres. A perspective picture has none; there it limits culling.
+    float orthoSize = 10.0f;                ///< Half the height of the view in metres; orthographic only.
+
+    /// @brief The render projection: reverse-Z in a [0, 1] depth range.
+    glm::mat4 getProjectionMatrix(float aspectRatio) const;
+
+    /// @brief The view volume between two distances, with standard depth, for
+    ///        culling and for fitting shadow cascades.
+    glm::mat4 getSliceProjectionMatrix(float aspectRatio, float nearDistance,
+                                       float farDistance) const;
+};
+
+/// @brief The four numbers of a render projection that turn stored depth back
+///        into distance; viewDepth() and the shaders' u_depthTerms take them.
+glm::vec4 depthTerms(const glm::mat4& projection);
+
+/// @brief depthTerms() of the default lens.
+const glm::vec4 DEFAULT_DEPTH_TERMS(0.0f, -1.0f, DEFAULT_NEAR_PLANE, 0.0f);
+
+/// @brief Distance in front of the camera, along its view direction, of a
+///        stored depth above 0.
+float viewDepth(const glm::vec4& terms, float depth);
+
 /// @brief First-person fly camera with WASD movement and mouse look.
 class Camera
 {
@@ -49,15 +88,14 @@ public:
     /// @return The 4x4 view matrix.
     glm::mat4 getViewMatrix() const;
 
-    /// @brief Gets the reverse-Z infinite far projection matrix for rendering.
+    /// @brief Gets the reverse-Z projection matrix for rendering: infinite far
+    ///        for a perspective lens.
     /// @param aspectRatio Window width / height.
-    /// @return The 4x4 perspective projection matrix.
     glm::mat4 getProjectionMatrix(float aspectRatio) const;
 
     /// @brief Gets a standard projection matrix for frustum culling.
     /// Uses a finite far plane so frustum plane extraction works correctly.
     /// @param aspectRatio Window width / height.
-    /// @return The 4x4 perspective projection matrix (standard depth).
     glm::mat4 getCullingProjectionMatrix(float aspectRatio) const;
 
     /// @brief Moves the camera forward/backward and left/right.
@@ -78,6 +116,12 @@ public:
 
     /// @brief Sets the field of view in degrees, clamped to 1-120.
     void setFov(float degrees);
+
+    /// @brief Sets the whole lens; its field of view is clamped as in setFov().
+    void setLens(const CameraLens& lens);
+
+    /// @brief Gets the whole lens.
+    const CameraLens& getLens() const;
 
     /// @brief Gets the camera's world position.
     glm::vec3 getPosition() const;
@@ -122,7 +166,7 @@ private:
     float m_pitch;
     float m_speed;
     float m_sensitivity;
-    float m_fov;
+    CameraLens m_lens;
 };
 
 } // namespace Vestige

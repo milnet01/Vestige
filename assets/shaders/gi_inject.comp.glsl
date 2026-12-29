@@ -87,7 +87,11 @@ void main()
     vec4  vp  = u_invProjection * vec4(ndc, 1.0, 1.0);
     vec3  ray = vp.xyz / vp.w;
     float viewDepth = sliceToViewDepth(float(c.z), resZ, nearD, farD);
-    vec3  viewPos   = ray * (viewDepth / max(-ray.z, 1e-4));
+    // A perspective view line starts at the eye; an orthographic one runs
+    // straight ahead from the near plane.
+    vec3  viewPos   = (u_invProjection[2][3] == 0.0)
+                    ? vec3(ray.xy, -viewDepth)
+                    : ray * (viewDepth / max(-ray.z, 1e-4));
     vec3  worldPos  = (u_invView * vec4(viewPos, 1.0)).xyz;
 
     // 2. Reprojected history read (the C1 fix). Mirrors giReprojectToHistory() +

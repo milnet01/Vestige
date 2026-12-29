@@ -5,6 +5,7 @@
 /// @brief GPU depth buffer min/max reduction implementation.
 #include "renderer/depth_reducer.h"
 #include "core/logger.h"
+#include "renderer/camera.h"
 
 #include <cmath>
 #include <cstring>
@@ -80,7 +81,7 @@ void DepthReducer::dispatch(GLuint depthTexture, int width, int height)
     m_frameCount++;
 }
 
-bool DepthReducer::readBounds(float cameraNear, float& outNear, float& outFar)
+bool DepthReducer::readBounds(const glm::vec4& terms, float& outNear, float& outFar)
 {
     // Both buffers must have been written once before either is read.
     if (m_frameCount < 2)
@@ -137,11 +138,11 @@ bool DepthReducer::readBounds(float cameraNear, float& outNear, float& outFar)
         return false;
     }
 
-    // Reverse-Z infinite projection: z_linear = near / depth
+    // Reverse-Z:
     // minDepth (smallest depth) = farthest geometry
     // maxDepth (largest depth)  = nearest geometry
-    outFar = cameraNear / minDepth;
-    outNear = cameraNear / maxDepth;
+    outFar = viewDepth(terms, minDepth);
+    outNear = viewDepth(terms, maxDepth);
 
     // Sanity check
     if (!std::isfinite(outNear) || !std::isfinite(outFar) || outNear >= outFar)

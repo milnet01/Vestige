@@ -90,8 +90,7 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
                            GLuint environmentCubemap,
                            GLuint reflectionTex,
                            GLuint refractionTex,
-                           GLuint refractionDepthTex,
-                           float cameraNear)
+                           GLuint refractionDepthTex)
 {
     if (!m_initialized || waterItems.empty())
     {
@@ -115,7 +114,7 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
     m_waterShader.setMat4("u_planarProjection", camera.getProjectionMatrix(aspectRatio));
     m_waterShader.setVec3("u_cameraPos", camera.getPosition());
     m_waterShader.setFloat("u_time", time);
-    m_waterShader.setFloat("u_cameraNear", cameraNear);
+    m_waterShader.setVec4("u_depthTerms", depthTerms(projection));
 
     // Directional light
     m_waterShader.setVec3("u_lightDirection", lightDir);

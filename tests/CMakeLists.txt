@@ -173,6 +173,7 @@ add_executable(vestige_tests
     test_audio_no_scene_ducking.cpp
     test_scene_playback_edit_silence.cpp
     test_play_snapshot.cpp
+    test_play_camera.cpp
     test_animated_model_save.cpp
     test_entity_references.cpp
     test_audio_source_gone.cpp

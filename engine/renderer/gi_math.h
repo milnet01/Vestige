@@ -85,7 +85,11 @@ inline glm::vec3 giFroxelCenterWorld(int i, int j, int k,
     glm::vec4 vp = invProjection * glm::vec4(ndc, 1.0f, 1.0f);
     glm::vec3 ray = glm::vec3(vp) / vp.w;
     float viewDepth = froxelSliceToViewDepth(cfg, k);
-    glm::vec3 viewPos = ray * (viewDepth / std::max(-ray.z, 1e-4f));
+    // A perspective view line starts at the eye; an orthographic one runs
+    // straight ahead from the near plane.
+    const bool isOrtho = invProjection[2][3] == 0.0f;
+    glm::vec3 viewPos = isOrtho ? glm::vec3(ray.x, ray.y, -viewDepth)
+                                : ray * (viewDepth / std::max(-ray.z, 1e-4f));
     return glm::vec3(invView * glm::vec4(viewPos, 1.0f));
 }
 

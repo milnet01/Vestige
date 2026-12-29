@@ -53,14 +53,14 @@ public:
     /// @param depthTexture Scene depth texture for soft particles (0 = disabled).
     /// @param screenWidth Viewport width for soft particle UV calculation.
     /// @param screenHeight Viewport height for soft particle UV calculation.
-    /// @param cameraNear Near plane distance for depth linearization.
+    /// @param depthToDistance depthTerms() of the projection depthTexture was drawn with.
     void render(const std::vector<std::pair<const ParticleEmitterComponent*, glm::mat4>>& emitters,
                 const Camera& camera,
                 const glm::mat4& viewProjection,
                 GLuint depthTexture = 0,
                 int screenWidth = 0,
                 int screenHeight = 0,
-                float cameraNear = 0.1f);
+                const glm::vec4& depthToDistance = DEFAULT_DEPTH_TERMS);
 
     /// @brief Renders GPU particle emitters using compute-driven indirect draw.
     /// @param emitters List of GPU emitter pointers to render.
@@ -69,14 +69,14 @@ public:
     /// @param depthTexture Scene depth texture for soft particles (0 = disabled).
     /// @param screenWidth Viewport width for soft particle UV calculation.
     /// @param screenHeight Viewport height for soft particle UV calculation.
-    /// @param cameraNear Near plane distance for depth linearization.
+    /// @param depthToDistance depthTerms() of the projection depthTexture was drawn with.
     void renderGPU(const std::vector<const GPUParticleEmitter*>& emitters,
                    const Camera& camera,
                    const glm::mat4& viewProjection,
                    GLuint depthTexture = 0,
                    int screenWidth = 0,
                    int screenHeight = 0,
-                   float cameraNear = 0.1f);
+                   const glm::vec4& depthToDistance = DEFAULT_DEPTH_TERMS);
 
     /// @brief The per-instance position buffer; tests read where each
     ///        emitter's particles went (3D_E-1208).

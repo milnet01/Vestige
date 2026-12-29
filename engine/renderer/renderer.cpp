@@ -3337,7 +3337,8 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         {
             float depthNear = 0.0f;
             float depthFar = 0.0f;
-            if (m_depthReducer->readBounds(0.1f, depthNear, depthFar))
+            if (m_depthReducer->readBounds(depthTerms(camera.getProjectionMatrix(aspectRatio)),
+                                           depthNear, depthFar))
             {
                 // Smooth transitions between frames to avoid shadow popping.
                 // TODO: revisit via Formula Workbench (hand-tuned, as is MIN_DEPTH_RANGE).
