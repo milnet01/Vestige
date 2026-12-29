@@ -484,6 +484,21 @@ TEST_F(WorkbenchActions, TheDataTableDrawsOnlyTheRowsInView_1215)
     EXPECT_LT(drawnRows, 100);
 }
 
+namespace
+{
+
+/// The id of the observed value of one row in the data table last drawn.
+ImGuiID observedCellId(int row)
+{
+    ImGuiTable* table = nullptr;
+    for (int i = 0; i < ImGui::GetCurrentContext()->Tables.GetMapSize(); ++i)
+        if (ImGuiTable* candidate = ImGui::GetCurrentContext()->Tables.TryGetMapData(i))
+            table = candidate;
+    return table ? ImHashStr("##observed", 0, ImHashData(&row, sizeof(row), table->ID)) : 0;
+}
+
+} // namespace
+
 TEST_F(WorkbenchActions, ACellOfTheDataTableCanBeEdited_1215)
 {
     m_bench.select("beer_lambert");
@@ -493,15 +508,8 @@ TEST_F(WorkbenchActions, ACellOfTheDataTableCanBeEdited_1215)
 
     Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
     panel.frames(3);
-    ImGuiTable* table = nullptr;
-    for (int i = 0; i < ImGui::GetCurrentContext()->Tables.GetMapSize(); ++i)
-        if (ImGuiTable* candidate = ImGui::GetCurrentContext()->Tables.TryGetMapData(i))
-            table = candidate;
-    ASSERT_NE(table, nullptr);
-    const int secondRow = 1;
-    const ImGuiID row = ImHashData(&secondRow, sizeof(secondRow), table->ID);
     EXPECT_EQ(m_bench.unsavedWork(), "");
-    ASSERT_TRUE(panel.type(ImHashStr("##observed", 0, row), "7.5"));
+    ASSERT_TRUE(panel.type(observedCellId(1), "7.5"));
 
     EXPECT_NE(m_bench.unsavedWork().find("data points"), std::string::npos);
     EXPECT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
@@ -898,14 +906,7 @@ TEST_F(WorkbenchActions, EditingACellDiscardsTheFit_1708)
     Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
     panel.frames(3);
     EXPECT_TRUE(m_bench.hasFit()) << "drawing the table is no change";
-    ImGuiTable* table = nullptr;
-    for (int i = 0; i < ImGui::GetCurrentContext()->Tables.GetMapSize(); ++i)
-        if (ImGuiTable* candidate = ImGui::GetCurrentContext()->Tables.TryGetMapData(i))
-            table = candidate;
-    ASSERT_NE(table, nullptr);
-    const int secondRow = 1;
-    const ImGuiID row = ImHashData(&secondRow, sizeof(secondRow), table->ID);
-    ASSERT_TRUE(panel.type(ImHashStr("##observed", 0, row), "7.5"));
+    ASSERT_TRUE(panel.type(observedCellId(1), "7.5"));
     ASSERT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
     EXPECT_FALSE(m_bench.hasFit());
 }
