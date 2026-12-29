@@ -971,12 +971,12 @@ TEST_F(WorkbenchActions, PySREquationsWithoutANumberAreListedLast_1709)
 {
     CapturedDriverOutput run;
     run.exit_code = 0;
-    run.stdout_text = R"(```json
+    run.stdout_text = R"json(```json
 { "equations": [
   { "complexity": 1, "loss": null, "score": null, "equation": "log(x)" },
   { "complexity": 3, "loss": 0.5, "score": 1.25, "equation": "x * 2.0" },
   { "complexity": 5, "loss": 0.1, "score": 0.25, "equation": "x * 2.1" } ] }
-```)";
+```)json";
     m_bench.takePySRResult(run);
     EXPECT_EQ(m_bench.pysrError(), "");
     EXPECT_EQ(m_bench.pysrOrder(1, true), (std::vector<int>{5, 3, 1}));

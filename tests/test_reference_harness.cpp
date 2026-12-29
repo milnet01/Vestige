@@ -825,7 +825,7 @@ TEST(ReferenceCaseExec, ACaseWhoseSweepIsCutShortFails_1709)
     c.input_sweep["distance"].min = 0.0f;
     c.input_sweep["distance"].max = 100.0f;
     c.input_sweep["distance"].step = 0.001f;
-    c.expected.rmse_max = 0.01f;
+    c.rmse_max = 0.01f;
     const auto result = executeReferenceCase(c, library);
     EXPECT_FALSE(result.passed);
     ASSERT_EQ(result.failures.size(), 1u);
