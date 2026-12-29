@@ -100,14 +100,24 @@ TEST(WindowFailure, SaysWhatGlfwSaid_1565)
             {
                 Window window(config, bus);
             }
+            catch (const std::exception&)
+            {
+                // Tried again below: the same error is logged once.
+            }
+            try
+            {
+                Window window(config, bus);
+            }
             catch (const std::exception& e)
             {
+                int errors = 0;
                 for (const LogEntry& entry : Logger::getEntries())
                 {
                     std::fprintf(stderr, "log: %s\n", entry.message.c_str());
+                    errors += entry.message == "GLFW: Invalid window size 0x720" ? 1 : 0;
                 }
                 std::fprintf(stderr, "caught: %s\n", e.what());
-                std::_Exit(3);
+                std::_Exit(errors == 1 ? 3 : 4);
             }
             std::_Exit(0);
         },

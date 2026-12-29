@@ -15,6 +15,8 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <mutex>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -26,10 +28,20 @@ Window* Window::s_instance = nullptr;
 namespace
 {
 
-/// Writes each GLFW error to the log as it happens.
+/// Writes a GLFW error to the log as it happens. The same error again is not
+/// written: code that runs every frame would fill the log with it.
 void logGlfwError(int code, const char* description)
 {
     const std::string text = std::string("GLFW: ") + (description ? description : "unknown error");
+    {
+        static std::mutex mutex;  // GLFW calls back on the thread that made the error
+        static std::set<std::string> written;
+        const std::lock_guard<std::mutex> lock(mutex);
+        if (!written.insert(text).second)
+        {
+            return;
+        }
+    }
     // Some displays lack a feature by design (Wayland tells no window its
     // position), so asking for one there is no fault.
     if (code == GLFW_FEATURE_UNAVAILABLE)
