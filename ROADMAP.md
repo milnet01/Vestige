@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1850 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1851 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -25942,6 +25942,21 @@ until every batch is done.
   Source: in-session-2026-12-29.
   Priority: 4 — two clicks put it back.
   Lanes: tools, formula.
+
+- 📋 [3D_E-1851] **The local Windows check uses the same compiler version as GitHub's.**
+  Where: scripts/local-ci.sh, .github/workflows/ci.yml.
+  What: on 2026-12-29 the local Windows build passed and GitHub's failed. Here
+  MSVC is 14.51, on GitHub's runner 14.44, which garbles a raw string with
+  quotes and backslashes inside a test macro.
+  Fix: move GitHub's job to a runner with the compiler we use here, or build
+  here with GitHub's.
+  Done when: both name the same MSVC toolset version, and the local check says
+  so when they differ.
+  **Layman:** A Windows build can pass on this computer and still fail on GitHub, because the two use different versions of Microsoft's compiler.
+  Kind: test.
+  Source: in-session-2026-12-29.
+  Priority: 3 — each miss costs a second full check and a red main.
+  Lanes: ci.
 
 ## 0.3.0 — An editor a builder can use
 
