@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1841 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1845 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -25821,6 +25821,30 @@ until every batch is done.
   Source: third round of review fixes 2026-12-29.
   Lanes: renderer.
 
+- 📋 [3D_E-1844] **The updater's remaining weak points are checked and fixed: late Cancel, two copies updating, a silent give-up.**
+  Found by reading while fixing 3D_E-1549, 1551 and 1552; none reproduced yet.
+  - update_dialog.cpp: Cancel is ignored once the download is complete.
+  - update_dialog.cpp: the update thread catches no exception.
+  - update_installer.cpp apply(): two copies installing one version share the
+    unpacked folder, and the second deletes it.
+  - Swap helper: gives up after 60 s when another copy stays open, without
+    starting Vestige again or saying why.
+  - Swap helper: the first rename is not tried again.
+  - relaunch(): where the helper script is kept and what it is named.- extractZip: unpacked files are not flushed to disk before the swap.
+  Done when: each is shown real or refuted, and the real ones are fixed.
+  **Layman:** Rare cases where an update could go on after Cancel, disturb a second copy, or leave Vestige closed without a word.
+  Kind: review-fix.
+  Source: review-lane-upd-2026-12-29.
+
+- 📋 [3D_E-1845] **A tool that prints its result to standard output keeps warnings out of it.**
+  engine/core/logger.cpp writes warnings to standard output, so a Formula
+  Workbench command that prints its result there can have warnings mixed in.
+  Done when: a test reads such a command's output with a warning raised, and
+  the output holds only the result.
+  **Layman:** Warnings can end up in the middle of a result another program reads.
+  Kind: review-fix.
+  Source: review-lane-upd-2026-12-29.
+
 ## 0.3.0 — An editor a builder can use
 
 Breaks: the scene format. Editor work changes what a scene stores.
@@ -30924,6 +30948,47 @@ Biblical rendition of the Tabernacle as described in Exodus 25-40.
   Kind: feature.
   Source: user-request-2026-12-28.
   Lanes: renderer.
+
+- 📋 [3D_E-1842] **Living NPCs, step 1: how people in a game world can notice, remember, feel and react, cheaply.**
+  User, 2026-12-29: people in open worlds "don't react or behave in a way
+  that is relevant to what is happening or relevant to how the player is
+  behaving"; "give NPCs AI and memory", "extremly light weight", with
+  "different kinds of profiles (personality types, understanding of
+  situations, emotions...)".
+
+  Agreed shape: notice, remember, feel, choose, show. Research:
+  - What Red Dead Redemption 2 and Grand Theft Auto 6 do.
+  - Choosing by score (3D_E-S0663) against behaviour trees (3D_E-S0661).
+  - Memory as short notes (who, what, where, how strongly) that fade, so
+    people forget and forgive. First guess: 32 notes of 16 bytes a person.
+  - Personality as a few sliders plus a role; moods on top.
+  - News that travels from person to person.
+  - Taking turns to think, and a rough routine for people far away.
+  - What makes a reaction visible: face, voice, movement; what that costs
+    in animations and spoken lines.
+  - Patents, the Warner Bros. "Nemesis" one first (named from memory).
+  - Language models only as an optional extra for talk, later.
+  Joins with: 3D_E-S0664 to S0666 (senses), 3D_E-S0945 to S0948 (crowds,
+  routines, reputation, witnesses).
+  Done when: a written comparison with sources recommends one design, a time
+  and memory budget per frame, and says whether a spec is needed.
+  **Layman:** Find out how to give the people in a game a memory, a personality and moods, so they react to what happens and to how you play, without slowing the game.
+  Kind: research.
+  Source: user-request-2026-12-29.
+
+- 📋 [3D_E-1843] **Living NPCs, step 2: a market street of about 20 people who each react in their own way.**
+  Depends on 3D_E-1842.
+  One market street, about 20 people, five personalities, one event they all
+  react to (a stall knocked over, say). A timid person backs away, a proud
+  one shouts; a neighbour who was told is wary before meeting the player; a
+  good deed later softens them.
+  Done when: the scene holds 60 FPS on the dev hardware, tests show that the
+  same event gives different reactions by personality and that a memory is
+  told on and fades, and the user has watched it and judged whether it feels
+  alive. Then decide whether to grow it.
+  **Layman:** A small test street where five kinds of people see the same event and react differently, remember it, and tell each other.
+  Kind: implement.
+  Source: user-request-2026-12-29.
 
 ## 1.3.0 — AI assistant
 
