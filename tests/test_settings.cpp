@@ -15,6 +15,7 @@
 #include "audio/audio_occlusion.h"
 #include "core/accessibility_wire_strings.h"
 #include "core/first_person_controller.h"
+#include "core/logger.h"
 #include "core/settings.h"
 #include "core/settings_apply.h"
 #include "core/settings_editor.h"
@@ -3204,6 +3205,31 @@ TEST(SettingsMigration, V8FileWithAReboundKeyKeepsAWorkingController_1561)
     Settings again;
     ASSERT_TRUE(again.fromJson(loaded.toJson()));
     EXPECT_EQ(again.controls, loaded.controls);
+}
+
+// With both slots in use the stick cannot be added: the player's bindings stay,
+// and the log says which direction the stick lost.
+TEST(SettingsMigration, V8FileWithBothSlotsInUseSaysTheStickIsGone_1561)
+{
+    std::ifstream in(fs::path(VESTIGE_SETTINGS_FIXTURES_DIR) / "v8_rebound_forward.json");
+    json j = json::parse(in);
+    json& left = j["controls"]["bindings"][2];
+    ASSERT_EQ(left["id"], "MoveLeft");
+    left["secondary"] = {{"device", "keyboard"}, {"scancode", 113}};
+    left["gamepad"] = {{"device", "gamepad"}, {"scancode", 14}};
+    const json before = left;
+
+    Logger::clearEntries();
+    ASSERT_TRUE(migrate(j));
+    EXPECT_EQ(j["controls"]["bindings"][2], before) << "a binding the player chose was replaced";
+    std::vector<std::string> warnings;
+    for (const auto& entry : Logger::getEntries())
+    {
+        if (entry.level == LogLevel::Warning) warnings.push_back(entry.message);
+    }
+    ASSERT_EQ(warnings.size(), 1u);
+    EXPECT_NE(warnings[0].find("MoveLeft"), std::string::npos) << warnings[0];
+    EXPECT_NE(warnings[0].find("Settings, Controls"), std::string::npos) << warnings[0];
 }
 
 // 3D_E-0729 INV-8: v5 -> v6 adds `updates` in "ask" mode, so an existing user

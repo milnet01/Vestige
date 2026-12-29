@@ -229,12 +229,16 @@ void migrate_v8_to_v9(nlohmann::json& j)
         const char* actionId;
         const char* device;
         int code;
+        const char* name;
     };
     constexpr FormerInput FORMER_INPUTS[] = {
-        {"MoveForward", "gamepadaxis", 256 + 1}, {"MoveBackward", "gamepadaxis", 1},
-        {"MoveLeft",    "gamepadaxis", 256 + 0}, {"MoveRight",    "gamepadaxis", 0},
-        {"MoveUp",      "gamepadaxis", 5},       {"MoveDown",     "gamepadaxis", 4},
-        {"Sprint",      "gamepad",     4},
+        {"MoveForward",  "gamepadaxis", 256 + 1, "left stick pushed up"},
+        {"MoveBackward", "gamepadaxis", 1,       "left stick pulled down"},
+        {"MoveLeft",     "gamepadaxis", 256 + 0, "left stick pushed left"},
+        {"MoveRight",    "gamepadaxis", 0,       "left stick pushed right"},
+        {"MoveUp",       "gamepadaxis", 5,       "right trigger"},
+        {"MoveDown",     "gamepadaxis", 4,       "left trigger"},
+        {"Sprint",       "gamepad",     4,       "left bumper"},
     };
     j["schemaVersion"] = 9;
     if (!j.contains("controls") || !j["controls"].is_object())
@@ -271,6 +275,14 @@ void migrate_v8_to_v9(nlohmann::json& j)
             if (isFree(slot))
             {
                 action[slot] = {{"device", input.device}, {"scancode", input.code}};
+            }
+            else
+            {
+                // Both are the player's own choice, so neither is replaced.
+                Logger::warning(std::string("Settings: the ") + input.name
+                    + " no longer works for the action " + input.actionId
+                    + ", because its Secondary and Gamepad bindings are both in use."
+                      " To have it back, set it in Settings, Controls.");
             }
         }
     }
