@@ -27,6 +27,7 @@
 
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -35,7 +36,7 @@ namespace Vestige
 {
 
 /// @brief Version string for the FormulaWorkbench.
-inline constexpr const char* WORKBENCH_VERSION = "1.20.0";
+inline constexpr const char* WORKBENCH_VERSION = "1.21.0";
 
 /// @brief Interactive formula workbench application.
 class Workbench
@@ -61,8 +62,8 @@ public:
 
     /// @brief Adds the formulas of a library, dump or export file to the ones
     ///        shown. One of the same name is replaced, and its fit is dropped;
-    ///        the loaded data stay. The status bar says what was added or why
-    ///        nothing was.
+    ///        the loaded data and the bounds stay. Asks first when that would
+    ///        lose work. The status bar says what was added or why nothing was.
     void openLibrary(const std::string& path);
 
     /// @brief True once the Workbench may close.
@@ -138,6 +139,22 @@ private:
     std::vector<DataPoint>& editData();
     /// @return What closing now would lose, one line each; empty when nothing.
     std::string listUnsavedWork() const;
+    /// @return The part of it that belongs to the selected formula: its fit and coefficients.
+    std::string listUnsavedValues() const;
+
+    /// A library read from a file and not added yet.
+    struct OpenedLibrary
+    {
+        FormulaLibrary formulas;
+        std::string path;
+        std::string warning;  ///< What was wrong with part of the file; empty when nothing.
+    };
+    /// @return What adding this library would lose, one line each; empty when nothing.
+    std::string listWorkReplacedBy(const FormulaLibrary& opened) const;
+    void addLibrary(const OpenedLibrary& opened);
+    /// @brief Takes these formulas out of the undo and redo steps, which would
+    ///        otherwise put coefficients of the replaced ones back.
+    void forgetUndoOf(const FormulaLibrary& replaced);
 
     // -- Formula library & presets --------------------------------------------
     FormulaLibrary m_library;
@@ -153,6 +170,7 @@ private:
     bool m_isLibraryDialog = false;  ///< It asks for a formula library, not for data.
     std::string m_fileDialogFormula; ///< The formula that was selected when it opened.
     std::string m_csvToConfirm;      ///< A picked file waiting for an answer: another formula is selected now.
+    std::optional<OpenedLibrary> m_libraryToConfirm;  ///< Waiting for an answer: adding it loses work.
 
     // -- What closing would lose ----------------------------------------------
     bool m_hasHandEditedData = false;

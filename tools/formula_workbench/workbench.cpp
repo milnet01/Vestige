@@ -208,16 +208,38 @@ std::string Workbench::listUnsavedWork() const
     std::string work;
     if (m_hasHandEditedData)
         work += "- data points you typed or changed\n";
-    if (m_hasFitResult && !m_isFitExported)
-        work += "- a fit of '" + m_selectedFormulaName + "' that is not exported\n";
-    if (m_coefficients != m_startingCoefficients && m_coefficients != m_exportedCoefficients)
-        work += "- coefficients you changed\n";
+    work += listUnsavedValues();
     for (const std::string& name : m_unexportedImports)
         work += "- the imported formula '" + name + "', which is not exported\n";
     if (m_pysrJob.isRunning())
         work += "- the PySR search that is running\n";
     if (m_hasUnusedPysrResult)
         work += "- the equations PySR found, none of them imported\n";
+    return work;
+}
+
+std::string Workbench::listUnsavedValues() const
+{
+    std::string work;
+    if (m_hasFitResult && !m_isFitExported)
+        work += "- a fit of '" + m_selectedFormulaName + "' that is not exported\n";
+    if (m_coefficients != m_startingCoefficients && m_coefficients != m_exportedCoefficients)
+        work += "- coefficients you changed\n";
+    return work;
+}
+
+std::string Workbench::listWorkReplacedBy(const FormulaLibrary& opened) const
+{
+    std::string work;
+    if (opened.findByName(m_selectedFormulaName) != nullptr)
+        work += listUnsavedValues();
+    for (const std::string& name : m_unexportedImports)
+    {
+        const FormulaDefinition* inFile = opened.findByName(name);
+        const FormulaDefinition* inMemory = m_library.findByName(name);
+        if (inFile && inMemory && inFile->toJson() != inMemory->toJson())
+            work += "- the imported formula '" + name + "', which is not exported\n";
+    }
     return work;
 }
 
@@ -298,6 +320,19 @@ void Workbench::renderQuestions()
         m_csvToConfirm.clear();
         if (answer == Answer::GO_AHEAD)
             importCsv(path);
+    }
+    else if (m_libraryToConfirm)
+    {
+        const Answer answer = askInBox("Replace your formulas?",
+            "The library holds formulas of the same name.\nFile: " + m_libraryToConfirm->path
+                + "\nOpening it loses:\n" + listWorkReplacedBy(m_libraryToConfirm->formulas),
+            "Open and lose it");
+        if (answer == Answer::NONE)
+            return;
+        const OpenedLibrary opened = std::move(*m_libraryToConfirm);
+        m_libraryToConfirm.reset();
+        if (answer == Answer::GO_AHEAD)
+            addLibrary(opened);
     }
 }
 
@@ -1773,32 +1808,66 @@ void Workbench::pollFileDialog()
 
 void Workbench::openLibrary(const std::string& path)
 {
-    FormulaLibrary opened;
-    std::string problem;
-    if (!loadLibraryFile(path, opened, problem))
+    OpenedLibrary opened;
+    opened.path = path;
+    if (!loadLibraryFile(path, opened.formulas, opened.warning))
     {
-        m_statusMessage = "Could not open the library: " + problem + ".";
+        m_statusMessage = "Could not open the library: " + opened.warning + ".";
         m_statusTimer = 8.0f;
         return;
     }
+    if (listWorkReplacedBy(opened.formulas).empty())
+        addLibrary(opened);
+    else
+        m_libraryToConfirm = std::move(opened);
+}
 
-    for (const FormulaDefinition* formula : opened.getAll())
+void Workbench::forgetUndoOf(const FormulaLibrary& replaced)
+{
+    if (replaced.findByName(m_selectedFormulaName) != nullptr)
+    {
+        // Every step holds coefficients of the selected formula.
+        m_undoStack.clear();
+        m_redoStack.clear();
+        return;
+    }
+    for (std::deque<CoeffSnapshot>* steps : {&m_undoStack, &m_redoStack})
+    {
+        for (auto step = steps->begin(); step != steps->end();)
+        {
+            const size_t before = step->library.size();
+            for (const FormulaDefinition* formula : replaced.getAll())
+                step->library.erase(formula->name);
+            // A preset that changed only replaced formulas has nothing left to undo.
+            const bool isEmpty = before > 0 && step->library.empty();
+            step = isEmpty ? steps->erase(step) : step + 1;
+        }
+    }
+}
+
+void Workbench::addLibrary(const OpenedLibrary& opened)
+{
+    for (const FormulaDefinition* formula : opened.formulas.getAll())
     {
         m_library.registerFormula(formula->clone());
         m_unexportedImports.erase(formula->name);  // the file holds it
     }
-    // Undo would put coefficients of the replaced formulas back.
-    m_undoStack.clear();
-    m_redoStack.clear();
+    forgetUndoOf(opened.formulas);
 
-    if (opened.findByName(m_selectedFormulaName) != nullptr)
+    if (opened.formulas.findByName(m_selectedFormulaName) != nullptr)
     {
         // Select the new formula of that name, with the file's values and the
-        // data already loaded.
+        // data and bounds already set.
         std::vector<DataPoint> data = m_dataPoints.points();
         const bool isHandEdited = m_hasHandEditedData;
+        std::map<std::string, CoeffBound> bounds = std::move(m_coeffBounds);
         selectFormula(m_selectedFormulaName);
         editData() = std::move(data);
+        for (const auto& [name, bound] : bounds)
+        {
+            if (m_selectedFormula->coefficients.count(name) > 0)
+                m_coeffBounds[name] = bound;
+        }
         m_hasHandEditedData = isHandEdited;
         m_coefficients = m_selectedFormula->coefficients;
         m_startingCoefficients = m_coefficients;
@@ -1808,9 +1877,9 @@ void Workbench::openLibrary(const std::string& path)
         rebuildVisualizationCache();
     }
 
-    m_statusMessage = "Added " + std::to_string(opened.count()) + " formulas from " + path + ".";
-    if (!problem.empty())
-        m_statusMessage += " Warning: " + problem + ".";
+    m_statusMessage = "Added " + std::to_string(opened.formulas.count()) + " formulas from " + opened.path + ".";
+    if (!opened.warning.empty())
+        m_statusMessage += " Warning: " + opened.warning + ".";
     m_statusTimer = 5.0f;
 }
 

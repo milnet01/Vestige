@@ -828,6 +828,16 @@ void writeOwnLibrary(const std::string& path)
     ASSERT_TRUE(library.saveToFile(path));
 }
 
+/// Presses a button of the box that asks before a library replaces work; false
+/// when no such box shows.
+bool answerLibraryQuestion(WorkbenchTestAccess& bench, const char* button)
+{
+    const char* const box = "Replace your formulas?";
+    Vestige::Test::PanelDriver panel([&bench] { bench.drawQuestions(); });
+    panel.frames(3);
+    return ImGui::IsPopupOpen(box, ImGuiPopupFlags_AnyPopupId) && panel.click(panel.idIn(box, button));
+}
+
 } // namespace
 
 TEST_F(WorkbenchActions, AFormulaOfAnOpenedLibraryCanBeFitted_1706)
@@ -842,6 +852,7 @@ TEST_F(WorkbenchActions, AFormulaOfAnOpenedLibraryCanBeFitted_1706)
     const FakeDialogs dialogs("echo own.json", "exit 1");
     m_bench.openLibraryDialog();
     ASSERT_TRUE(waitForDialog(m_bench));
+    ASSERT_TRUE(answerLibraryQuestion(m_bench, "Open and lose it"));
     EXPECT_EQ(m_bench.library().count(), builtins + 1) << m_bench.status();
     // The selected formula is the file's now: its values show, the data stay.
     EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.75f);
@@ -853,6 +864,65 @@ TEST_F(WorkbenchActions, AFormulaOfAnOpenedLibraryCanBeFitted_1706)
     m_bench.fit();
     ASSERT_TRUE(m_bench.hasFit()) << m_bench.status();
     EXPECT_NEAR(m_bench.fitResult().coefficients.at("alpha"), 0.9f, 1e-3f);
+}
+
+TEST_F(WorkbenchActions, ALibraryThatWouldReplaceUnsavedWorkIsAskedAboutFirst_1706)
+{
+    writeOwnLibrary("own.json");
+    const size_t builtins = m_bench.library().count();
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+    const auto fitted = m_bench.coefficients();
+    const size_t steps = m_bench.undoSteps();
+    ASSERT_GT(steps, 0u);
+
+    m_bench.openLibrary("own.json");
+    EXPECT_TRUE(m_bench.hasFit()) << "the fit was thrown away before the question";
+    ASSERT_TRUE(answerLibraryQuestion(m_bench, "Cancel"));
+    EXPECT_TRUE(m_bench.hasFit());
+    EXPECT_EQ(m_bench.coefficients(), fitted);
+    EXPECT_EQ(m_bench.undoSteps(), steps);
+    EXPECT_EQ(m_bench.library().count(), builtins);
+
+    // Values typed by hand are asked about too; exported ones are not.
+    m_bench.select("beer_lambert");
+    m_bench.coefficients()["alpha"] = 0.6f;
+    m_bench.openLibrary("own.json");
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.6f);
+    ASSERT_TRUE(answerLibraryQuestion(m_bench, "Cancel"));
+    m_bench.exportTo("mine.json");
+    m_bench.openLibrary("own.json");
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.75f) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, AnOpenedLibraryKeepsTheBoundsAndTheUndoStepsItDoesNotTouch_1706)
+{
+    writeOwnLibrary("own.json");
+    m_bench.select("beer_lambert");
+    m_bench.bound("alpha") = {0.1f, 0.5f, true};
+    m_bench.openLibrary("own.json");
+    EXPECT_TRUE(m_bench.bound("alpha").enabled);
+    EXPECT_EQ(m_bench.bound("alpha").upper, 0.5f);
+
+    // Another formula is selected: its fit and its undo steps have nothing to
+    // do with the file. Only the preset on the replaced formula is forgotten.
+    m_bench.select("exponential_fog");
+    m_bench.generateData();
+    m_bench.coefficients().begin()->second *= 1.5f;
+    const auto typed = m_bench.coefficients();
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit()) << m_bench.status();
+    ASSERT_EQ(m_bench.undoSteps(), 1u);
+    m_bench.applyPreset(presetFor("beer_lambert", "alpha", 9.0f));
+    ASSERT_EQ(m_bench.undoSteps(), 2u);
+    m_bench.openLibrary("own.json");
+    EXPECT_TRUE(m_bench.hasFit()) << m_bench.status();
+    EXPECT_EQ(m_bench.undoSteps(), 1u);
+    m_bench.undo();
+    EXPECT_EQ(m_bench.coefficients(), typed);
+    EXPECT_EQ(m_bench.library().findByName("beer_lambert")->coefficients.at("alpha"), 0.75f);
 }
 
 TEST_F(WorkbenchActions, ALibraryThatCannotBeReadChangesNothing_1706)
