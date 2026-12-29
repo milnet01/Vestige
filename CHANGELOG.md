@@ -215,6 +215,30 @@ version that has one.
 - **Added**: an EXR sky can be previewed and set as the scene's sky; one that is
   too large is refused with a message (3D_E-1655, 3D_E-1656).
 
+### 2026-12-29 Fixed — land, plants and tiles
+
+- **Changed**: rocks, debris and pebbles you painted before become visible in the
+  scene; until now they were saved but not drawn. The Surface Alignment slider
+  tilts new ones to the slope. Far ones use simpler models and shrink out of
+  sight (3D_E-1554).
+- **Added**: hills cast sun shadows (3D_E-1630).
+- **Added**: the Tilemap panel paints and erases tiles in the viewport, with undo
+  (3D_E-1361).
+- **Fixed**: using a brush or a building tool over the selected object's handles
+  no longer moves that object (3D_E-1361).
+- **Fixed**: the ground you see is the ground you walk on, and a terrain that is
+  not square ends cleanly at its edges (3D_E-1556).
+- **Fixed**: distant grass thins out to nothing instead of ending in a hard edge,
+  and thin blades no longer flicker (3D_E-1633).
+- **Added**: each plant type has its own wind strength and speed, saved with the
+  scene (3D_E-1558).
+- **Fixed**: painting twice on one spot adds new plants instead of stacking
+  copies, and clearing along a long path is quicker (3D_E-1557, 3D_E-1559).
+- **Fixed**: applying a biome paints all its plants, rocks and trees, and one undo
+  takes the stroke back. A brush with no plants cannot be saved as a biome
+  (3D_E-1445).
+- **Added**: `--demo-flythrough` works in any scene with terrain (3D_E-1554).
+
 ### 2026-12-29 Fixed — window, cameras and controls
 
 - **Fixed**: the window comes back at the size and place you left it, also after
