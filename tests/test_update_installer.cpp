@@ -17,6 +17,7 @@
 
 #include <miniz.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -33,7 +34,6 @@
 #include <windows.h>
 #include <shellapi.h>
 
-#include <chrono>
 #include <thread>
 #else
 #include <sys/stat.h>
@@ -280,6 +280,12 @@ TEST_F(UpdateInstallerTest, AppImageTempFileIsNotAPlantedLink)
 }
 #endif
 
+/// Makes @a path look last changed two days ago.
+void makeOld(const fs::path& path)
+{
+    fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::hours(48));
+}
+
 // C-694
 TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
 {
@@ -293,6 +299,10 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     fs::create_directories(install.string() + ".update-0.1.70" );
     write(install.string() + ".update-0.1.70/vestige.exe", "x");
     fs::create_directories(m_root / "other.update-1");
+    for (const auto& entry : fs::directory_iterator(m_root))
+    {
+        makeOld(entry.path());
+    }
 
     sweepStaleUpdateFiles(image, install);
 
@@ -303,6 +313,34 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     EXPECT_TRUE(fs::exists(install));
     EXPECT_TRUE(fs::exists(m_root / "notes.txt"));
     EXPECT_TRUE(fs::exists(m_root / "other.update-1"));
+}
+
+// 3D_E-1552: opening a second Vestige while the first updates deleted the
+// folder, or part of it, just before it was swapped in.
+TEST_F(UpdateInstallerTest, SweepLeavesAnUpdateInProgressAlone_1552)
+{
+    const fs::path install = m_root / "vestige";
+    fs::create_directories(install);
+    InstallContext ctx;
+    ctx.installDir = install;
+    ASSERT_EQ(installerFor(InstallKind::WindowsZip, ctx)
+                  ->apply(makeZip({{"vestige-2/vestige.exe", "new"}}), "2"), "");
+    sweepStaleUpdateFiles({}, install);
+    EXPECT_EQ(read(m_root / "vestige.update-2" / "vestige-2" / "vestige.exe"), "new");
+
+#ifndef _WIN32
+    const fs::path image = m_root / "Vestige.AppImage";
+    write(image, "old");
+    const FileReplaceCalls real = systemFileReplaceCalls();
+    FileReplaceCalls calls = real;
+    calls.rename = [&](const char* from, const char* to)
+    {
+        sweepStaleUpdateFiles(image, {});  // the second copy starts here
+        return real.rename(from, to);
+    };
+    EXPECT_EQ(replaceAppImage(image, "new", "2", calls), "");
+    EXPECT_EQ(read(image), "new");
+#endif
 }
 
 TEST_F(UpdateInstallerTest, SweepWithNoPathsDoesNothing)

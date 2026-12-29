@@ -128,7 +128,8 @@ bool openInBrowser(const std::string& url);
 /// @brief Removes what a failed or interrupted update left behind: the
 ///        `.vestige-update-*` temp files beside the AppImage and the
 ///        `<install>.update-*` staging folders beside a Windows install.
-///        Either path may be empty.
+///        One less than a day old is left alone: another running copy of
+///        Vestige may be updating with it. Either path may be empty.
 void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
                            const std::filesystem::path& installDir);
 

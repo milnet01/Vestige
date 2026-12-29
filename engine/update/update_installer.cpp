@@ -9,6 +9,7 @@
 
 #include <miniz.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <utility>
 #include <vector>
@@ -465,7 +466,7 @@ function Move-Contents([string]$from, [string]$to) {
 
 # Puts the old version back and returns the folder to start it from.
 function Restore-Old {
-    $aside = "$Install.update-failed"  # a leftover .update-* folder is removed at the next start
+    $aside = "$Install.update-failed"  # a start more than a day later removes a leftover .update-* folder
     Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
     $clear = -not (Test-Path -LiteralPath $Install) -or (Rename-Patiently $Install "$leaf.update-failed")
     if ($clear -and (Rename-Patiently $old $leaf)) {
@@ -732,6 +733,25 @@ bool openInBrowser(const std::string& url)
 #endif
 }
 
+namespace
+{
+
+/// Far longer than an update takes from its first file to the swap, a slow disk
+/// and the helper's wait for Vestige to close included.
+constexpr std::chrono::hours LEFTOVER_AGE{24};
+
+/// True when @a path last changed over LEFTOVER_AGE ago. A time that far ahead
+/// counts too: the clock was wrong then. One that cannot be read does not.
+bool isLeftover(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    const auto changed = std::filesystem::last_write_time(path, ec);
+    const auto now = std::filesystem::file_time_type::clock::now();
+    return !ec && (now - changed > LEFTOVER_AGE || changed - now > LEFTOVER_AGE);
+}
+
+}  // namespace
+
 void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
                            const std::filesystem::path& installDir)
 {
@@ -749,7 +769,8 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
             const bool isDir = entry.is_directory(typeEc) && !entry.is_symlink(typeEc);
             if (isDir == directories && name.size() >= prefix.size() + suffix.size()
                 && name.compare(0, prefix.size(), prefix) == 0
-                && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+                && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0
+                && isLeftover(entry.path()))
             {
                 doomed.push_back(entry.path());
             }

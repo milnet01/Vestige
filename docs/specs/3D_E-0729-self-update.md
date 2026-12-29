@@ -273,6 +273,11 @@ seconds after the first frame:
 
 Closing the editor stops this work at once; the next start finishes it.
 
+**Leftovers.** `UpdateCleanup` first deletes what a failed or interrupted
+update left: `.vestige-update-*.part` beside the AppImage, `<install>.update-*`
+beside a Windows install. Only what last changed over a day ago goes, because
+another running copy may be updating with a newer one.
+
 **Tarball and None.** No install. The dialog shows the notes and an *Open
 download page* button (`https://github.com/milnet01/Vestige/releases/latest`,
 opened with `xdg-open` / `ShellExecuteW`).
