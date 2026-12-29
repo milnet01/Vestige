@@ -31,6 +31,12 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-29 Changed — the side-scroller's jump
+
+- **Changed**: in new side-scroller scenes a full jump takes about 1.7 seconds
+  instead of 2.4, and is as high as before, so it carries less far sideways.
+  Scenes you made before play as they did.
+
 ### 2026-12-29 Changed — check your figures, lights and cameras
 
 - **Changed**: check scenes you made with 0.1.79 or earlier:
