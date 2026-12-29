@@ -8,6 +8,7 @@
 #include "core/logger.h"
 
 #include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -15,8 +16,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace Vestige;
@@ -863,4 +867,43 @@ TEST(PhysicsWorld, APushOfAVeryLongFrameLastsAsLongAsTheWorldRuns_1499)
     pushed.world.update(step);
     pushed.world.update(step);
     EXPECT_NEAR(pushed.speed(), 600.0f * 4.0f * step, 0.4f);
+}
+
+// Jobs the calling thread ran itself stay in Jolt's pool until a worker clears
+// them. A worker that gets no processor time let the pool run empty, and a Debug
+// build stopped there although Jolt waits and goes on.
+TEST(PhysicsWorld, AnEmptyJobPoolIsWaitedForNotFatal)
+{
+    PhysicsWorld world;  // sets the engine's handler for Jolt's assertions
+    ASSERT_TRUE(world.initialize());
+
+    constexpr JPH::uint POOL_SIZE = 16;
+    constexpr int JOB_COUNT = 64;
+    JPH::JobSystemThreadPool pool(POOL_SIZE, 1, 1);
+    std::atomic<bool> isWorkerHeld{false};
+    std::atomic<bool> mayWorkerGoOn{false};
+    const JPH::JobHandle holding = pool.CreateJob("hold", JPH::Color::sRed, [&]
+    {
+        isWorkerHeld = true;
+        while (!mayWorkerGoOn) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    });
+    while (!isWorkerHeld) std::this_thread::yield();
+
+    std::atomic<int> ran{0};
+    std::thread release([&]
+    {
+        // Until the pool has had time to run empty.
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        EXPECT_LT(ran, JOB_COUNT) << "the pool never ran empty";
+        mayWorkerGoOn = true;
+    });
+    JPH::JobSystem::Barrier* barrier = pool.CreateBarrier();
+    for (int i = 0; i < JOB_COUNT; ++i)
+    {
+        barrier->AddJob(pool.CreateJob("count", JPH::Color::sGreen, [&] { ++ran; }));
+        pool.WaitForJobs(barrier);
+    }
+    pool.DestroyBarrier(barrier);
+    release.join();
+    EXPECT_EQ(ran, JOB_COUNT);
 }

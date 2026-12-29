@@ -834,6 +834,9 @@ TEST(CurveFitter, AConvergedLineIsTheBestLine_1701)
     const auto line = makeFormula("affine", {{"x", FormulaValueType::FLOAT, "", 0.0f}},
                                   {{"a", 1.0f}, {"b", 0.0f}},
                                   binOp("+", binOp("*", var("a"), var("x")), var("b")));
+    // From about 1e10 a float cannot show the first small change of an offset that
+    // starts at 0, and such a fit may say it failed (3D_E-1849).
+    constexpr float OFFSET_IS_VISIBLE_BELOW = 5e9f;
     int converged = 0;
     int fits = 0;
     for (float size = 1.0f; size < 2e12f; size *= 10.0f)
@@ -869,10 +872,11 @@ TEST(CurveFitter, AConvergedLineIsTheBestLine_1701)
                     return sum;
                 };
                 const FitResult result = CurveFitter::fit(line, data, {{"a", size}, {"b", 0.0f}});
-                ++fits;
+                const int counts = size < OFFSET_IS_VISIBLE_BELOW ? 1 : 0;
+                fits += counts;
                 if (!result.converged)
                     continue;
-                ++converged;
+                converged += counts;
                 const double found = errorOf(static_cast<double>(result.coefficients.at("a")),
                                              static_cast<double>(result.coefficients.at("b")));
                 EXPECT_LE(found, 1.001 * errorOf(bestA, bestB) + 1e-12 * sumYY)
@@ -881,5 +885,6 @@ TEST(CurveFitter, AConvergedLineIsTheBestLine_1701)
             }
         }
     }
-    EXPECT_GT(converged, fits * 8 / 10) << "of " << fits;
+    // In an optimised build a third of these used to stop just short of the line.
+    EXPECT_GE(converged, fits * 95 / 100) << "of " << fits;
 }

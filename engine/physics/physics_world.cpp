@@ -32,6 +32,7 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -108,6 +109,18 @@ static bool joltAssertFailed(const char* expression, const char* message,
     // logs it, and the step went on without those contacts.
     if (message && std::strstr(message, "see EPhysicsUpdateError") != nullptr)
     {
+        return false;
+    }
+    // Nor is an empty job pool. Jobs the calling thread has already run stay in
+    // it until a worker thread clears them, which takes a while on a machine too
+    // busy to run the workers. Jolt then waits and tries again.
+    if (message && std::strcmp(message, "No jobs available!") == 0)
+    {
+        static std::atomic<bool> s_isTold{false};
+        if (!s_isTold.exchange(true))
+        {
+            Logger::warning("Physics waits for its worker threads: the computer is very busy");
+        }
         return false;
     }
     std::string msg = "Jolt assertion failed: ";
