@@ -7,6 +7,9 @@
 /// Reads `stand-in.txt` beside itself, "<role> <milliseconds> <exit code>", and
 /// adds its role to `started.txt` in the folder above. The role "new" runs the
 /// clean-up a new version runs, from three seconds in, as the engine does.
+/// 
+/// Two arguments, for the installers' tests, write nothing: `--help` exits 0 at
+/// once, `--stay <milliseconds>` exits 0 after that long.
 #include "update/update_cleanup.h"
 #include "utils/asset_locator.h"
 
@@ -18,8 +21,19 @@
 #include <string>
 #include <thread>
 
-int main()
+int main(int argc, char** argv)
 {
+    const std::string option = argc > 1 ? argv[1] : "";
+    if (option == "--help")
+    {
+        return 0;
+    }
+    if (option == "--stay" && argc > 2)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(argv[2])));
+        return 0;
+    }
+
     const std::filesystem::path folder = Vestige::executableDir();
     std::string role;
     int milliseconds = 0;
