@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1836 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1841 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19222,7 +19222,7 @@ until every batch is done.
   Source: batch2-2026-12-06.
   Lanes: engine.
 
-- 📋 [3D_E-1361] **2D objects are saved with a scene, and the Tilemap panel paints tiles.**
+- ✅ [3D_E-1361] **2D objects are saved with a scene, and the Tilemap panel paints tiles.**
   Found while wiring 2D into the frame (3D_E-1053, 2026-12-06), from
   finding D-10 in docs/private/reviews/2026-12-03/03-verify-delivery.md:
   sprite, tilemap, Camera2D and 2D controller components have no scene
@@ -19238,6 +19238,8 @@ until every batch is done.
   here.
   2026-12-29: confirmed: paintCell in the Tilemap panel has no caller,
   so painting does nothing. Near the front of the next round.
+  Fixed 2026-12-29 (git log --grep=3D_E-1361). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** 2D sprites and tilemaps now show in the game, but a saved scene loses them and the tile painter does nothing when clicked.
   Kind: fix.
   Source: batch2-2026-12-06.
@@ -19958,11 +19960,13 @@ until every batch is done.
   Kind: fix.
   Source: batch-11-2026-12-23.
 
-- 📋 [3D_E-1426] **Blend-shape clips play in models without a skeleton.**
+- ✅ [3D_E-1426] **Blend-shape clips play in models without a skeleton.**
   Found in batch 11, 2026-12-23.
   Where: engine/utils/gltf_loader.cpp.
   What: weight animation clips are loaded only for models with a skin.
   Done when: a test plays a morph clip on an unskinned mesh.
+  Fixed 2026-12-29 (git log --grep=3D_E-1426). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Some models animate by changing shape and not by bones; those animations are ignored today.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19998,11 +20002,13 @@ until every batch is done.
   Kind: fix.
   Source: batch-11-2026-12-23.
 
-- 📋 [3D_E-1430] **IK in Play does not build up on joints the clip leaves alone.**
+- ✅ [3D_E-1430] **IK in Play does not build up on joints the clip leaves alone.**
   Found in batch 11, 2026-12-23.
   Where: engine/animation/skeleton_animator.cpp (update, applyIk).
   What: a joint with no track in the clip keeps last frame's IK result, so a part weight bends it further each frame. Edit mode resets to the bind pose first; Play does not.
   Done when: a test with an unanimated IK joint at weight 0.5 holds one angle over many frames, with no allocation.
+  Fixed 2026-12-29 (git log --grep=3D_E-1430). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** An arm set to reach halfway can creep all the way to its target while the scene plays.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -20177,13 +20183,16 @@ until every batch is done.
   Priority: 4 — needs a hand-edited or merged scene file.
   Lanes: environment.
 
-- 📋 [3D_E-1445] **Applying a biome uses all of its plant layers, and streams can be made from a path.**
+- 🚧 [3D_E-1445] **Applying a biome uses all of its plant layers, and streams can be made from a path.**
   Found in batch 13 (3D_E-1275, C-175).
   Where: engine/editor/panels/environment_panel.cpp (Apply Biome), engine/environment/spline_path.h generateStreamMesh, engine/editor/tools/path_tool.cpp.
   What: Apply Biome reads the first foliage layer only; generateStreamMesh has no caller.
   Fix: let the brush paint every layer by its density, and give the path tool a stream choice that builds the mesh with the water material.
   Done when: tests cover a two-layer biome and a stream made from a path.
   Also (review 21-8): the biome's ground-material layer is not applied.
+  Partly done 2026-12-29: a biome paints all its plants, rocks and
+  trees, and undoes as one stroke. Left: streams made from a path, and
+  the ground material of a biome.
   **Layman:** The editor uses only the first plant type of a biome, and cannot yet turn a path into a stream.
   Kind: feature.
   Source: batch-13-2026-12-23.
@@ -20613,31 +20622,35 @@ until every batch is done.
   Priority: 2 — damages the only copy of the work, but only after a recovery has already failed.
   Lanes: editor.
 
-- 📋 [3D_E-1479] **Root motion stays correct while one animation fades into another.**
+- ✅ [3D_E-1479] **Root motion stays correct while one animation fades into another.**
   Where: engine/animation/skeleton_animator.cpp extractRootMotion, crossfadeToIndex
   What: the delta includes the blend-weight change times the gap between clip roots, and each fade drops one frame of travel.
   Fix: take each clip's delta separately and blend the deltas.
   Done when: a test fades between two clips with different root positions and sees no false travel.
   Review ref: 01-1.
+  Fixed 2026-12-29 (git log --grep=3D_E-1479). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A character using animation-driven movement would slide or hitch during a fade.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — latent: nothing in the engine applies the delta.
   Lanes: animation.
 
-- 📋 [3D_E-1480] **Blend-shape animation on several meshes drives each mesh with its own weights.**
+- ✅ [3D_E-1480] **Blend-shape animation on several meshes drives each mesh with its own weights.**
   Where: engine/animation/skeleton_animator.cpp sampleMorphWeights call; engine/utils/gltf_loader.cpp
   What: channels for different meshes overwrite each other.
   Fix: keep the target node on the channel and store weights per mesh.
   Done when: a test with two meshes and two weights channels sees both values.
   Review ref: 01-2.
+  Fixed 2026-12-29 (git log --grep=3D_E-1480). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A face with separate head and teeth animation shows one channel's shape on both.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — real; needs multi-mesh blend shapes (see 3D_E-1126).
   Lanes: animation, resource.
 
-- 📋 [3D_E-1481] **A joint scaled to zero gives no invalid transforms when poses are blended or read back. IK reads joint rotations correctly for mirrored or zero-scaled joints.**
+- ✅ [3D_E-1481] **A joint scaled to zero gives no invalid transforms when poses are blended or read back. IK reads joint rotations correctly for mirrored or zero-scaled joints.**
   Part 1. A joint scaled to zero gives no invalid transforms when poses are blended or read back.
   Where: engine/animation/skeleton_pose.cpp blendPoses; skeleton_animator.cpp takeLocalsFromGlobals
   What: a singular parent matrix is inverted, giving NaN for its children.
@@ -20649,37 +20662,43 @@ until every batch is done.
   Fix: call jointRotation().
   Done when: a test solves IK on a mirrored chain and one with a zero-scaled joint.
   Review ref: 01-3, 02-2.
+  Fixed 2026-12-29 (git log --grep=3D_E-1481). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A character with a hidden (zero-size) joint could break visually when getting up. A mirrored or partly hidden rig can bend its limbs wrongly or vanish.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — needs a zero-scaled joint.
   Lanes: animation, physics.
 
-- 📋 [3D_E-1482] **A rigged model with no clip chosen has bind-pose joint transforms.**
+- ✅ [3D_E-1482] **A rigged model with no clip chosen has bind-pose joint transforms.**
   Where: engine/animation/skeleton_animator.cpp applyPose
   What: m_globalTransforms is never filled (or stale from an earlier clip); RagdollComponent copies it.
   Fix: fill it from bindPoseInModelSpace in this branch.
   Done when: a test on a never-played animator reads bind-pose joint transforms.
   Review ref: 01-4.
+  Fixed 2026-12-29 (git log --grep=3D_E-1482). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A rigged model with no animation can get a ragdoll or limb cut that does not match what you see.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — real with ragdoll or dismemberment on an unanimated rig.
   Lanes: animation, physics.
 
-- 📋 [3D_E-1483] **A one-shot clip played backward stops at its start.**
+- ✅ [3D_E-1483] **A one-shot clip played backward stops at its start.**
   Where: engine/animation/skeleton_animator.cpp advanceAndSample, update
   What: time runs below zero and playback never ends.
   Fix: clamp at 0 and finish when speed is negative.
   Done when: a test plays backward past the start, then forward, and the pose moves at once.
   Review ref: 01-5.
+  Fixed 2026-12-29 (git log --grep=3D_E-1483). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** After playing an animation in reverse, setting it forward again leaves the character frozen.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — needs negative speed.
   Lanes: animation.
 
-- 📋 [3D_E-1484] **A looping tween reports each wrap once and fires each event once. A tween cancelled from its own onLoop writes nothing more.**
+- ✅ [3D_E-1484] **A looping tween reports each wrap once and fires each event once. A tween cancelled from its own onLoop writes nothing more.**
   Part 1. A looping tween reports each wrap once and fires each event once.
   Where: engine/animation/tween.cpp update, LOOP case
   What: wrap count and progress are computed two ways that disagree at a loop point.
@@ -20693,6 +20712,8 @@ until every batch is done.
   Review ref: 01-6, 01-7.
   Checked 2026-12-28 against the code: left: after onLoop cancels, the
   event callbacks still run, and no test covers that.
+  Fixed 2026-12-29 (git log --grep=3D_E-1484). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A looping animation can occasionally fire a timed event early or twice. Cancelling a looping tween from its own callback can still overwrite the value just set.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20723,12 +20744,14 @@ until every batch is done.
   Priority: 4 — no production caller of walk yet (3D_E-1436).
   Lanes: animation.
 
-- 📋 [3D_E-1487] **Every rig accepted as humanoid gets correctly paired mirrored frames.**
+- ✅ [3D_E-1487] **Every rig accepted as humanoid gets correctly paired mirrored frames.**
   Where: engine/animation/mirror_generator.cpp swapSide
   What: thigh_l, thigh.L and "Bip01 L Thigh" give no pairs; numbered names can pair wrong segments.
   Fix: take limb pairs from HumanoidRig and use one side parser.
   Done when: a test over those naming styles pairs left with right correctly.
   Review ref: 02-3.
+  Fixed 2026-12-29 (git log --grep=3D_E-1487). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** For some character files, motion matching silently lacks mirrored moves or mirrors the wrong limb.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20747,7 +20770,7 @@ until every batch is done.
   Priority: 3 — memory grows per component.
   Lanes: animation, audio.
 
-- 📋 [3D_E-1489] **Lip-sync tracks are parsed with the shared size and depth caps. Lip-sync errors log file names, not full paths.**
+- ✅ [3D_E-1489] **Lip-sync tracks are parsed with the shared size and depth caps. Lip-sync errors log file names, not full paths.**
   Part 1. Lip-sync tracks are parsed with the shared size and depth caps.
   Where: engine/animation/lip_sync.cpp loadTrackFromString
   What: SECURITY.md §5 limits are only half applied.
@@ -20759,6 +20782,8 @@ until every batch is done.
   Fix: use Logger::fileNameForLog.
   Done when: a test of a missing track finds no directory in the log.
   Review ref: 03-2, 03-3.
+  Fixed 2026-12-29 (git log --grep=3D_E-1489). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A badly formed lip-sync file can stall the program and use a lot of memory. An error message can write your home folder path into the log file.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21248,7 +21273,7 @@ until every batch is done.
   Priority: 3 — most one-shot effects are short.
   Lanes: audio.
 
-- 📋 [3D_E-1524] **Unattended runs exit non-zero when something failed.**
+- ✅ [3D_E-1524] **Unattended runs exit non-zero when something failed.**
   Where: app/main.cpp; engine/core/engine.cpp run
   What: no status returned.
   Fix: return a status; failed --scene is fatal when unattended.
@@ -21258,18 +21283,22 @@ until every batch is done.
   still ends as done; count those as failures.
   Checked 2026-12-28 against the code: missing pictures now exit 1
   (eb4ae7b8); left: a missing --scene only logs an error.
+  Fixed 2026-12-29 (git log --grep=3D_E-1524). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Automated test runs report success after failing.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — can hide failures from checks.
   Lanes: core, testing.
 
-- 📋 [3D_E-1525] **Leaving Play in physics-walk mode frees the editor camera.**
+- ✅ [3D_E-1525] **Leaving Play in physics-walk mode frees the editor camera.**
   Where: engine/core/engine.cpp main loop
   What: walker overrides the editor camera.
   Fix: skip in Edit mode; re-sync on entering Play.
   Done when: Edit camera moves after P, Esc.
   Review ref: 12-3.
+  Fixed 2026-12-29 (git log --grep=3D_E-1525). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** After pressing P then Esc, the editor view cannot pan, zoom or orbit.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21302,12 +21331,14 @@ until every batch is done.
   Priority: 4 — narrow tool case.
   Lanes: core, testing.
 
-- 📋 [3D_E-1528] **Closing and opening the log file take the log lock.**
+- ✅ [3D_E-1528] **Closing and opening the log file take the log lock.**
   Where: engine/core/logger.cpp
   What: unlocked stream access while a job may log.
   Fix: lock in open and close.
   Done when: both functions hold the mutex.
   Review ref: 13-1.
+  Fixed 2026-12-29 (git log --grep=3D_E-1528). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A rare crash is possible on exit.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21683,7 +21714,7 @@ until every batch is done.
   Priority: 3 — Windows users with non-ASCII paths; read only, not run.
   Lanes: platform.
 
-- 📋 [3D_E-1554] **Painted scatter objects are drawn. The Surface Alignment slider tilts scatter objects to the ground.**
+- ✅ [3D_E-1554] **Painted scatter objects are drawn. The Surface Alignment slider tilts scatter objects to the ground.**
   Part 1. Painted scatter objects are drawn.
   Where: engine/environment/foliage_manager.cpp; no renderer reads chunk scatter.
   What: scatter is stored and saved but never rendered.
@@ -21695,6 +21726,8 @@ until every batch is done.
   Fix: rotate from the terrain normal by the slider amount.
   Done when: alignment 1 on a slope follows the normal.
   Review ref: 21-1, 21-9.
+  Fixed 2026-12-29 (git log --grep=3D_E-1554). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Painting in Scatter mode shows nothing. The Surface Alignment slider does nothing.
   Kind: feature.
   Source: review-code-2026-12-23.
@@ -21714,7 +21747,7 @@ until every batch is done.
   Priority: 2 — default meadow scene, first use of the brush.
   Lanes: environment, editor.
 
-- 📋 [3D_E-1556] **The accepted terrain detail levels match what the shaders hold. Drawn ground matches the ground used for walking and placing. A non-square terrain stops at its edges.**
+- ✅ [3D_E-1556] **The accepted terrain detail levels match what the shaders hold. Drawn ground matches the ground used for walking and placing. A non-square terrain stops at its edges.**
   Part 1. The accepted terrain detail levels match what the shaders hold.
   Where: engine/environment/terrain.cpp limits.
   What: levels 9 and 10 index past the shader array.
@@ -21731,49 +21764,57 @@ until every batch is done.
   Fix: skip outside nodes and clip at the edge.
   Done when: a 257x129 terrain draws nothing past Z extent.
   Review ref: 21-3, 21-5, 21-6.
+  Fixed 2026-12-29 (git log --grep=3D_E-1556). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A scene with 9 or 10 terrain detail levels draws unpredictably. Near the map edges feet and props float or sink slightly. A non-square terrain draws a smeared strip past the map.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — up to half a texel on every terrain.
   Lanes: environment, renderer.
 
-- 📋 [3D_E-1557] **Each stamp places new positions.**
+- ✅ [3D_E-1557] **Each stamp places new positions.**
   Where: engine/environment/foliage_manager.cpp paint and scatter.
   What: same centre gives same positions, for every plant type.
   Fix: mix the type and a stamp counter into the seed.
   Done when: two stamps at one point give different positions.
   Review ref: 21-7.
+  Fixed 2026-12-29 (git log --grep=3D_E-1557). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Painting twice on one spot stacks exact copies.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — cost grows with nothing visible.
   Lanes: environment.
 
-- 📋 [3D_E-1558] **Each plant type sways by its own wind settings.**
+- ✅ [3D_E-1558] **Each plant type sways by its own wind settings.**
   Where: engine/environment/foliage_instance.h; engine/renderer/foliage_renderer.cpp.
   What: the type values never reach the shader.
   Fix: pass per-type values and scale them by the global wind.
   Done when: two types with different amplitude sway differently.
   Review ref: 21-10.
+  Fixed 2026-12-29 (git log --grep=3D_E-1558). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** The per-plant wind sliders do nothing.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 3 — two visible sliders are dead.
   Lanes: environment, renderer.
 
-- 📋 [3D_E-1559] **Clearing along a path walks the path once.**
+- ✅ [3D_E-1559] **Clearing along a path walks the path once.**
   Where: engine/environment/density_map.cpp clearAlongPath; foliage_manager.cpp:512.
   What: each sample re-walks the spline from the start.
   Fix: walk once with a running arc length.
   Done when: a 1 km path test evaluates the spline a linear number of times.
   Review ref: 21-11.
+  Fixed 2026-12-29 (git log --grep=3D_E-1559). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Finishing a long path may stall the editor for a moment.
   Kind: perf.
   Source: review-code-2026-12-23.
   Priority: 4 — estimate only; not measured.
   Lanes: environment.
 
-- 📋 [3D_E-1560] **A resized window comes back at the same size. Toggling VSync leaves the window size alone. Quitting in fullscreen keeps the windowed position and size.**
+- ✅ [3D_E-1560] **A resized window comes back at the same size. Toggling VSync leaves the window size alone. Quitting in fullscreen keeps the windowed position and size.**
   Part 1. A resized window comes back at the same size.
   Where: engine/core/window.cpp; engine/core/engine.cpp:800.
   What: the saved window state is overwritten by display settings.
@@ -21790,13 +21831,15 @@ until every batch is done.
   Fix: save the remembered windowed rectangle.
   Done when: quit fullscreen, switch to windowed: old position.
   Review ref: 15-1, 15-5, 15-8.
+  Fixed 2026-12-29 (git log --grep=3D_E-1560). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Your window size is forgotten at every start. Ticking VSync snaps the window back to an old size. After quitting fullscreen, the window can open with its title bar off screen.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — default settings, anyone who resizes.
   Lanes: core, settings.
 
-- 📋 [3D_E-1561] **Controller sticks and triggers can be rebound. Each key binding can be reset on its own.**
+- ✅ [3D_E-1561] **Controller sticks and triggers can be rebound. Each key binding can be reset on its own.**
   Part 1. Controller sticks and triggers can be rebound.
   Where: engine/core/input_manager.cpp; engine/editor/panels/settings_editor_panel.cpp.
   What: analog bindings are never made or read; the controller hard-codes axes.
@@ -21808,25 +21851,29 @@ until every batch is done.
   Fix: add a reset button per row.
   Done when: resetting one row leaves the others.
   Review ref: 15-2, 15-3.
+  Fixed 2026-12-29 (git log --grep=3D_E-1561). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Controller sticks and triggers cannot be changed. Undoing one bad key change resets them all.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 3 — spec says every binding is rebindable.
   Lanes: input, editor.
 
-- 📋 [3D_E-1562] **Engine hotkeys work from whatever button they are bound to.**
+- ✅ [3D_E-1562] **Engine hotkeys work from whatever button they are bound to.**
   Where: engine/core/engine.cpp key handler.
   What: mouse and gamepad slots are accepted and ignored.
   Fix: poll through InputManager, or refuse those slots.
   Done when: a gamepad-bound Screenshot fires.
   Review ref: 15-4.
+  Fixed 2026-12-29 (git log --grep=3D_E-1562). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A screenshot bound to a mouse or gamepad button never fires.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — only non-keyboard rebinds of four hotkeys.
   Lanes: input.
 
-- 📋 [3D_E-1563] **A wrong value in an old settings file loses only that setting. The old welcome flag is removed only after its value is saved.**
+- ✅ [3D_E-1563] **A wrong value in an old settings file loses only that setting. The old welcome flag is removed only after its value is saved.**
   Part 1. A wrong value in an old settings file loses only that setting.
   Where: engine/core/settings_migration.cpp.
   What: a non-string qualityPreset aborts the whole load.
@@ -21838,6 +21885,8 @@ until every batch is done.
   Fix: delete after a successful save and keep the promoted value on failure.
   Done when: a corrupt-file load followed by restart shows no wizard.
   Review ref: 15-6, 15-7.
+  Fixed 2026-12-29 (git log --grep=3D_E-1563). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** One wrong value in an old settings file resets everything. The welcome wizard can come back after it was dismissed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21856,12 +21905,14 @@ until every batch is done.
   Priority: 4 — label only; keys work.
   Lanes: input.
 
-- 📋 [3D_E-1565] **A window failure says why.**
+- ✅ [3D_E-1565] **A window failure says why.**
   Where: engine/core/window.cpp.
   What: GLFW errors are never reported.
   Fix: install an error callback before glfwInit and include its text.
   Done when: a failed window creation logs the GLFW description.
   Review ref: 15-10.
+  Fixed 2026-12-29 (git log --grep=3D_E-1565). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** On an unsupported computer the start-up error gives no reason.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21948,12 +21999,14 @@ until every batch is done.
   Priority: 3 — narrow selection, changes scene structure.
   Lanes: editor.
 
-- 📋 [3D_E-1571] **Single-letter shortcuts ignore Ctrl, Shift and Alt.**
+- ✅ [3D_E-1571] **Single-letter shortcuts ignore Ctrl, Shift and Alt.**
   Where: engine/editor/editor.cpp gizmo shortcuts.
   What: modified key presses trigger plain shortcuts.
   Fix: require no modifiers.
   Done when: Ctrl+G leaves the grid as it was.
   Review ref: 17-10.
+  Fixed 2026-12-29 (git log --grep=3D_E-1571). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Grouping with Ctrl+G also hides or shows the grid.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22062,12 +22115,14 @@ until every batch is done.
   Priority: 3 — dead feature with an inspector section.
   Lanes: scene, physics, scripting.
 
-- 📋 [3D_E-1579] **Play looks through the active camera.**
+- ✅ [3D_E-1579] **Play looks through the active camera.**
   Where: engine/core/engine.cpp frame loop; scene/camera_component.
   What: the frame is drawn with the engine camera.
   Fix: in Play, sync from the active component.
   Done when: a changed FOV shows in Play.
   Review ref: 22-7.
+  Fixed 2026-12-29 (git log --grep=3D_E-1579). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Ticking Active Camera or changing its view angle does nothing in Play.
   Kind: feature.
   Source: review-code-2026-12-23.
@@ -22576,7 +22631,7 @@ until every batch is done.
   Priority: 3 — SMAA is not the default.
   Lanes: renderer.
 
-- 📋 [3D_E-1608] **Fog is measured from the real camera when water reflects. Reflection, refraction and probe captures do not read the main view's GI cache. The sky is drawn without the water clip plane enabled.**
+- ✅ [3D_E-1608] **Fog is measured from the real camera when water reflects. Reflection, refraction and probe captures do not read the main view's GI cache. The sky is drawn without the water clip plane enabled.**
   Part 1. Fog is measured from the real camera when water reflects.
   Where: engine/renderer/renderer.cpp renderScene
   What: the reflection pass leaves the mirrored camera position for the fog composite.
@@ -22593,30 +22648,36 @@ until every batch is done.
   Fix: disable it around the skybox draw and restore.
   Done when: the clip distance is off during the skybox draw.
   Review ref: 26-2, 26-4, 26-10.
+  Fixed 2026-12-29 (git log --grep=3D_E-1608). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Near reflective water, fog and underwater tint have the wrong thickness. Water reflections show bounce light in the wrong places. On some graphics drivers the sky could vanish from reflections.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — needs planar water.
   Lanes: renderer, water, gi.
 
-- 📋 [3D_E-1609] **A user can load a .cube colour grade from the editor or settings.**
+- ✅ [3D_E-1609] **A user can load a .cube colour grade from the editor or settings.**
   Where: engine/renderer/renderer.cpp loadColorGradingLut
   What: no UI or settings path reaches it.
   Fix: add an import control; fix DOMAIN handling first (3D_E-1291 C-553).
   Done when: a chosen .cube file appears as a preset and changes the image.
   Review ref: 26-5.
+  Fixed 2026-12-29 (git log --grep=3D_E-1609). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Only the built-in colour looks can be chosen; own look files cannot be loaded.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 4 — unwired feature.
   Lanes: renderer, editor.
 
-- 📋 [3D_E-1610] **Cloth and transparent objects use their own light probe.**
+- ✅ [3D_E-1610] **Cloth and transparent objects use their own light probe.**
   Where: engine/renderer/renderer.cpp cloth and transparent passes
   What: they keep the last opaque batch's probe.
   Fix: assign a probe per item.
   Done when: two items at different probes get their own.
   Review ref: 26-6.
+  Fixed 2026-12-29 (git log --grep=3D_E-1610). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Curtains and glass can change their reflections as the camera turns.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22654,12 +22715,14 @@ until every batch is done.
   Priority: 3 — two-sided single sheets.
   Lanes: renderer, shadows.
 
-- 📋 [3D_E-1613] **Soft particles use this frame's depth.**
+- ✅ [3D_E-1613] **Soft particles use this frame's depth.**
   Where: engine/core/engine.cpp particle pass; renderer.cpp resolveSceneForWater
   What: the mid-frame depth resolve is never run.
   Fix: resolve depth before the particle pass.
   Done when: after a camera jump the particle depth matches the new view.
   Review ref: 26-11.
+  Fixed 2026-12-29 (git log --grep=3D_E-1613). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** While the camera moves, smoke and fire fade along the wrong outlines.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22884,12 +22947,14 @@ until every batch is done.
   Priority: 3 — every mouse user, cosmetic feedback.
   Lanes: ui.
 
-- 📋 [3D_E-1628] **Menus can be driven with a gamepad.**
+- ✅ [3D_E-1628] **Menus can be driven with a gamepad.**
   Where: engine/core/input_manager.cpp; engine/systems/ui_system.cpp
   What: no gamepad path to handleKey.
   Fix: map D-pad and A/B to the same navigation.
   Done when: synthetic D-pad and A input moves focus and activates.
   Review ref: 24-14.
+  Fixed 2026-12-29 (git log --grep=3D_E-1628). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A controller cannot move through or use the menus.
   Kind: feature.
   Source: review-code-2026-12-23.
@@ -22916,24 +22981,28 @@ until every batch is done.
   Priority: 2 — Default shadow settings, close-range surfaces.
   Lanes: renderer.
 
-- 📋 [3D_E-1630] **Terrain casts shadows into every cascade.**
+- ✅ [3D_E-1630] **Terrain casts shadows into every cascade.**
   Where: engine/renderer/terrain_renderer.cpp renderShadow; renderer.cpp renderShadowPass.
   What: The terrain shadow draw exists but nothing calls it. Deferred on 2026-06-24, with no roadmap item found.
   Fix: Wire it into the cascade loop; correct docs/phases/phase_05i_design.md, which says it is already called.
   Done when: a test shows the terrain drawn in the shadow pass; a hill shades the ground behind it.
   Review ref: 27-3.
+  Fixed 2026-12-29 (git log --grep=3D_E-1630). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Hills never cast shadows.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 3 — Visible on hilly outdoor scenes; known deferral.
   Lanes: renderer, terrain.
 
-- 📋 [3D_E-1631] **The two point lights nearest the camera are the ones that cast shadows.**
+- ✅ [3D_E-1631] **The two point lights nearest the camera are the ones that cast shadows.**
   Where: engine/renderer/point_shadow_map.h selectShadowCastersFromLights.
   What: Scene order decides which two lights get shadows.
   Fix: Rank shadow-casting lights by camera distance before taking two.
   Done when: a test with three lights, the nearest listed last, selects it.
   Review ref: 27-4.
+  Fixed 2026-12-29 (git log --grep=3D_E-1631). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** With three or more shadow lamps, the lamp beside you may cast no shadow.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22954,7 +23023,7 @@ until every batch is done.
   Priority: 4 — Latent; driver effect unmeasured.
   Lanes: renderer, shaders.
 
-- 📋 [3D_E-1633] **Distant grass fades to nothing before its chunk stops being drawn. Grass blades never project narrower than the design width floor.**
+- ✅ [3D_E-1633] **Distant grass fades to nothing before its chunk stops being drawn. Grass blades never project narrower than the design width floor.**
   Part 1. Distant grass fades to nothing before its chunk stops being drawn.
   Where: engine/environment/grass_lod.h grassKeptFraction and assets/shaders/grass.vert.glsl.
   What: Nothing fades the kept blades before the cull distance.
@@ -22966,6 +23035,8 @@ until every batch is done.
   Fix: Clamp projected blade width to the design floor, widening as blades turn edge-on.
   Done when: a moving-camera check shows no crawl; blade width stays at or above the floor.
   Review ref: 27-6, 27-10.
+  Fixed 2026-12-29 (git log --grep=3D_E-1633). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Whole patches of distant grass appear or vanish at once as you move. Thin distant grass can shimmer or break into bright dots while you pan.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23024,12 +23095,14 @@ until every batch is done.
   Priority: 2 — Default TAA; visual size unmeasured.
   Lanes: renderer.
 
-- 📋 [3D_E-1638] **The editor menu screenshot saves the picture the user sees.**
+- ✅ [3D_E-1638] **The editor menu screenshot saves the picture the user sees.**
   Where: engine/core/engine.cpp frame end, consumeScreenshotRequest.
   What: The read happens after the clear and before the UI is drawn.
   Fix: Capture after m_editor->endFrame(), or read the scene output target.
   Done when: a menu screenshot is not a single flat colour.
   Review ref: 29-5.
+  Fixed 2026-12-29 (git log --grep=3D_E-1638). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Taking a screenshot from the editor menu saves a plain grey image and reports success.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23048,19 +23121,21 @@ until every batch is done.
   Priority: 3 — Only the Simple water tier.
   Lanes: renderer, shaders.
 
-- 📋 [3D_E-1640] **A scene without a sun gets no sun-lit haze.**
+- ✅ [3D_E-1640] **A scene without a sun gets no sun-lit haze.**
   Where: engine/renderer/renderer.cpp volumetric FrameParams.
   What: The previous or default directional light feeds the fog, unshadowed.
   Fix: Pass zero sun radiance and ambient when there is no directional light.
   Done when: a sunless frame builds fog parameters with zero sun terms.
   Review ref: 29-7.
+  Fixed 2026-12-29 (git log --grep=3D_E-1640). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** An indoor scene with no sun can still show a sunlit haze.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — Sunless scenes with volumetric fog on.
   Lanes: renderer.
 
-- 📋 [3D_E-1641] **Light shafts are not written into the anti-aliasing history. Light shafts do not multiply the brightness of open sky.**
+- ✅ [3D_E-1641] **Light shafts are not written into the anti-aliasing history. Light shafts do not multiply the brightness of open sky.**
   Part 1. Light shafts are not written into the anti-aliasing history.
   Where: engine/renderer/renderer.cpp god-ray combine.
   What: Rays accumulate in history while the new frame lacks them until added again.
@@ -23072,6 +23147,8 @@ until every batch is done.
   Fix: Normalise by the sum of the weights and retune EXPOSURE.
   Done when: an all-sky ray adds no more than the chosen fraction of sky colour.
   Review ref: 29-8, 29-9.
+  Fixed 2026-12-29 (git log --grep=3D_E-1641). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** With screen-space light shafts and the default anti-aliasing, shafts may leave trails. On lower quality settings the sky can turn several times brighter when the sun is on screen.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23175,24 +23252,28 @@ until every batch is done.
   Priority: 3 — opt-in material option.
   Lanes: renderer, shaders.
 
-- 📋 [3D_E-1648] **Dense meshes get tangents from their UVs.**
+- ✅ [3D_E-1648] **Dense meshes get tangents from their UVs.**
   Where: engine/renderer/mesh.cpp calculateTangents
   What: the degenerate-UV limit is absolute.
   Fix: compare the determinant with the UV edge lengths.
   Done when: a 1024x1024 grid yields tangents along +U.
   Review ref: 30-10.
+  Fixed 2026-12-29 (git log --grep=3D_E-1648). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Surface detail lights wrongly on very finely divided models.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — very dense meshes without stored tangents.
   Lanes: renderer, mesh.
 
-- 📋 [3D_E-1649] **The Range slider and the attenuation values agree with each other.**
+- ✅ [3D_E-1649] **The Range slider and the attenuation values agree with each other.**
   Where: engine/renderer/light_utils.h setAttenuationFromRange, calculateLightRange
   What: the two functions define range differently.
   Fix: derive both from one definition of range.
   Done when: a range set then read back is the same, in a unit test.
   Review ref: 30-11.
+  Fixed 2026-12-29 (git log --grep=3D_E-1649). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Nudging a light's Range slider changes its brightness falloff sharply, and the number jumps after advanced edits.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23211,19 +23292,21 @@ until every batch is done.
   Priority: 4 — document only.
   Lanes: renderer, docs.
 
-- 📋 [3D_E-1651] **Baked light is read at the probe positions it was captured from.**
+- ✅ [3D_E-1651] **Baked light is read at the probe positions it was captured from.**
   Where: assets/shaders/scene.frag.glsl evaluateSHGridIrradiance
   What: probe positions and texel centres do not line up.
   Fix: remap to (uv*(res-1)+0.5)/res, passing the resolution as a uniform.
   Done when: sampling at a probe position returns that probe's value in a test.
   Review ref: 28-1.
+  Fixed 2026-12-29 (git log --grep=3D_E-1651). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Bounced light lands up to about half a probe spacing away from where it belongs.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — every baked scene; default scene is not baked.
   Lanes: renderer, gi, shaders.
 
-- 📋 [3D_E-1652] **A newly opened scene starts with no baked light from the previous one. A second bake starts from darkness, not from the previous bake.**
+- ✅ [3D_E-1652] **A newly opened scene starts with no baked light from the previous one. A second bake starts from darkness, not from the previous bake.**
   Part 1. A newly opened scene starts with no baked light from the previous one.
   Where: engine/core/engine.cpp SceneLoadedEvent handler; engine/renderer/sh_probe_grid.cpp
   What: the SH grid and light probes survive a scene change.
@@ -23235,6 +23318,8 @@ until every batch is done.
   Fix: zero the data, delete the textures and clear m_ready in initialize().
   Done when: initialize on a ready grid leaves it not ready.
   Review ref: 28-2, 28-4.
+  Fixed 2026-12-29 (git log --grep=3D_E-1652). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Open another scene after baking and it is lit by the old scene's light. Turn off a lamp and re-bake, and some of its bounced light remains.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23254,7 +23339,7 @@ until every batch is done.
   Priority: 3 — greyscale image files only.
   Lanes: renderer, resource.
 
-- 📋 [3D_E-1654] **Bake probes are spaced about two metres apart, as the header says. The bake includes terrain.**
+- 🚧 [3D_E-1654] **Bake probes are spaced about two metres apart, as the header says. The bake includes terrain.**
   Part 1. Bake probes are spaced about two metres apart, as the header says.
   Where: engine/renderer/gi_bake_setup.cpp makeSHGridConfigForBounds; same truncation in setupTabernacleScene (engine.cpp)
   What: probe count is one short.
@@ -23266,30 +23351,38 @@ until every batch is done.
   Fix: add terrain to the bounds and draw it into capture faces.
   Done when: a down-facing probe over terrain sees ground colour.
   Review ref: 28-5, 28-10.
+  Partly done 2026-12-29: probes stand at most 2 m apart, at both ends,
+  up to 16 a side. Left: terrain in the bake bounds and in the captured
+  faces (sceneRenderBounds in gi_bake_setup.cpp, captureSHGrid in
+  renderer.cpp).
   **Layman:** Small rooms get probes only outside them, so they are lit from outside. On a landscape, objects are lit from below as if the ground were sky.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — small or thin scenes.
   Lanes: renderer, gi, terrain.
 
-- 📋 [3D_E-1655] **An EXR sky can be previewed and set as the scene's sky.**
+- ✅ [3D_E-1655] **An EXR sky can be previewed and set as the scene's sky.**
   Where: engine/renderer/skybox.cpp loadEquirectangular
   What: only stb is used, which cannot read EXR.
   Fix: branch to Texture::decodeExr for .exr, undoing its row flip.
   Done when: an EXR fixture loads as a skybox.
   Review ref: 28-7.
+  Fixed 2026-12-29 (git log --grep=3D_E-1655). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** Choosing an EXR sky file does nothing but fail.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 3 — EXR skies only.
   Lanes: renderer, editor.
 
-- 📋 [3D_E-1656] **An oversized EXR is refused with a message.**
+- ✅ [3D_E-1656] **An oversized EXR is refused with a message.**
   Where: engine/renderer/texture.cpp decodeExr
   What: there is no total-pixel limit.
   Fix: add an area cap before LoadEXR, as the sky loader has.
   Done when: a header over the cap is refused without allocating.
   Review ref: 28-8.
+  Fixed 2026-12-29 (git log --grep=3D_E-1656). Tests seen red, then
+  green on software GL and the RX 6600.
   **Layman:** A small crafted image file can run the program out of memory.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -25675,6 +25768,58 @@ until every batch is done.
   Source: fixer-2026-12-28.
   Priority: 4 — narrow cases; no script runs in the shipped engine yet.
   Lanes: scripting.
+
+- 📋 [3D_E-1837] **A moving face or body shape casts a matching shadow.**
+  The shadow passes do not apply blend shapes (found by the animation lane,
+  2026-12-29).
+  Done when: a test sees the shadow of a mesh follow its blend shape
+  weights, in the sun and lamp passes.
+  **Layman:** When a figure changes shape, for example opens its mouth, its shadow keeps the old shape.
+  Kind: fix.
+  Source: third round of review fixes 2026-12-29.
+  Lanes: renderer.
+
+- 📋 [3D_E-1838] **The colour look a user loaded is still there after a restart.**
+  Follow-up of 3D_E-1609. Say where it belongs: with the scene, or with the
+  settings.
+  Done when: a loaded .cube look returns after a restart, and a file that
+  is gone gives a message.
+  **Layman:** A colour look loaded from a file is gone the next time you start.
+  Kind: enhancement.
+  Source: third round of review fixes 2026-12-29.
+  Lanes: editor, renderer.
+
+- 📋 [3D_E-1839] **Painted rocks can be solid.**
+  Follow-up of 3D_E-1554. The engine rebuilds every static collider box each
+  frame, so thousands of rocks would cost time in every frame.
+  Fix: colliders cached per ground chunk, refreshed when the scatter
+  changes, in a shape closer than an upright box.
+  Done when: a player is stopped by a large painted rock, and the dense
+  test scene holds 60 FPS.
+  **Layman:** You walk through the rocks you paint on the ground.
+  Kind: feature.
+  Source: third round of review fixes 2026-12-29.
+  Lanes: environment, physics.
+
+- 📋 [3D_E-1840] **Every starter template has something to look at and play with.**
+  2.5D Side-Scroller, Isometric, Top-Down and Point-and-Click show only
+  ground in Play (pictures taken 2026-12-29).
+  Done when: each of the four has a player to move and a few objects.
+  **Layman:** Four of the starter templates open on bare ground.
+  Kind: enhancement.
+  Source: third round of review fixes 2026-12-29.
+  Lanes: editor.
+
+- 📋 [3D_E-1841] **The Tabernacle scene starts without baking its light again.**
+  Measured 2026-12-29, Release, RX 6600, quiet machine: 19 s for 2025
+  probes and three bounces; 9.5 s for 975 probes before 3D_E-1654.
+  Fix: save the baked grid beside the scene and reload it while the scene
+  is unchanged, or project on the GPU. The review named it as C-288.
+  Done when: a second start skips the bake, and a changed scene bakes anew.
+  **Layman:** The Tabernacle takes about 20 seconds to work out its light at every start.
+  Kind: perf.
+  Source: third round of review fixes 2026-12-29.
+  Lanes: renderer.
 
 ## 0.3.0 — An editor a builder can use
 
