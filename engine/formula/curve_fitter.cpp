@@ -29,6 +29,11 @@ double roundingError(double sumSqObserved)
     return RELATIVE * RELATIVE * sumSqObserved;
 }
 
+/// The cube root of the float rounding error: the step, as a share of the
+/// coefficient, at which a central difference loses about as much to rounding
+/// as to the formula's curvature.
+constexpr float WIDE_RELATIVE_STEP = 5e-3f;
+
 /// The equations of one Gauss-Newton step, J^T W J * step = J^T W r. Each
 /// coefficient is measured in units of its own column length, so no limit on
 /// these numbers depends on the units of the data.
@@ -262,11 +267,8 @@ bool CurveFitter::isAtBottom(const ExprNode& expr,
                              const FitConfig& config,
                              double currentError, double smallestGain)
 {
-    // The cube root of the float rounding error: the step at which a central
-    // difference loses about as much to rounding as to the formula's curvature.
-    constexpr float RELATIVE_STEP = 5e-3f;
     std::vector<float> J;
-    computeJacobian(expr, data, coeffNames, coeffValues, config.finiteDiffStep, J, RELATIVE_STEP);
+    computeJacobian(expr, data, coeffNames, coeffValues, config.finiteDiffStep, J, WIDE_RELATIVE_STEP);
     const size_t N = coeffNames.size();
     NormalEquations eq = buildNormalEquations(J, residuals, weights, N);
     if (!eq.isFinite)
@@ -287,7 +289,7 @@ bool CurveFitter::isAtBottom(const ExprNode& expr,
     for (size_t j = 0; j < N; ++j)
     {
         const double h = static_cast<double>(
-            finiteDifferenceStep(coeffValues[j], config.finiteDiffStep, RELATIVE_STEP));
+            finiteDifferenceStep(coeffValues[j], config.finiteDiffStep, WIDE_RELATIVE_STEP));
         constexpr double CLEARLY_VISIBLE = 10.0;
         if (eq.matrix[j * N + j] == 0.0
             || eq.columnLength[j] * h < CLEARLY_VISIBLE * predictionRounding)
@@ -513,6 +515,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
     }
 
     float lambda = config.initialLambda;
+    float relativeStep = 0.0f;
     bool stepWasRejected = false;
     // A step can also change next to nothing because the damping made it tiny,
     // so an unchanged error alone does not mean the best values are found.
@@ -529,7 +532,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
         // Compute Jacobian (M × N)
         std::vector<float> J;
         computeJacobian(*expr, data, coeffNames, coeffValues,
-                        config.finiteDiffStep, J);
+                        config.finiteDiffStep, J, relativeStep);
 
         const NormalEquations eq = buildNormalEquations(J, residuals, usedWeights, N);
         if (!eq.isFinite)
@@ -645,7 +648,15 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
         {
             // Reject step — increase damping
             lambda *= config.lambdaUpFactor;
-            if (lambda > 1e15f)
+            if (lambda > 1e15f && relativeStep == 0.0f)
+            {
+                // Stuck short of the best values. The narrow step gives
+                // derivatives that are mostly rounding once the coefficients
+                // are large, so go on from here with the wide one.
+                relativeStep = WIDE_RELATIVE_STEP;
+                lambda = config.initialLambda;
+            }
+            else if (lambda > 1e15f)
             {
                 result.statusMessage = "Failed: lambda exceeded maximum";
                 break;
