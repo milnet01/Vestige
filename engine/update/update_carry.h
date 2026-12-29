@@ -73,4 +73,10 @@ CarryResult carryUserFiles(const CarryPlan& plan, const std::filesystem::path& o
 void carryLinks(const CarryPlan& plan, const std::filesystem::path& oldDir,
                 const std::filesystem::path& newDir);
 
+/// @brief Moves the planned links to @a newDir, for an uninstall, which deletes
+///        @a oldDir next. A move needs none of the rights Windows asks for to
+///        make a link. Returns true when each link is in @a newDir.
+bool moveLinks(const CarryPlan& plan, const std::filesystem::path& oldDir,
+               const std::filesystem::path& newDir);
+
 }  // namespace Vestige::Update

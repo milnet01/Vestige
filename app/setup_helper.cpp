@@ -1,0 +1,100 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file setup_helper.cpp
+/// @brief vestige-setup-helper.exe: what the Windows installers run for the
+///        user's files (3D_E-S0803, spec §4.2).
+///
+/// `vestige-setup-helper.exe <verb> <outer folder> [--quiet]`. The verbs and
+/// exit codes are in update/setup_folders.h. The installers unpack it alone into
+/// a temporary folder, so it must need no DLL but Windows' own: do not link it
+/// against vestige_engine or anything built with the shared C++ runtime.
+#include "update/setup_folders.h"
+
+#include <cstdlib>
+#include <cwchar>
+#include <filesystem>
+#include <string>
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+  #define NOMINMAX
+#endif
+#include <windows.h>
+
+using Vestige::Update::SetupExit;
+
+namespace
+{
+
+/// The verbs are plain ASCII. Anything else becomes a verb nobody knows.
+std::string asciiVerb(const wchar_t* text)
+{
+    std::string verb;
+    for (; *text != L'\0'; ++text)
+    {
+        verb += *text < 128 ? static_cast<char>(*text) : '?';
+    }
+    return verb;
+}
+
+std::wstring messageFor(SetupExit result, const std::string& verb, const std::wstring& folder)
+{
+    switch (result)
+    {
+    case SetupExit::Running:
+        return L"Vestige is running, or another program has one of its files open.\n\n"
+               L"Close it and try again. Nothing was changed.";
+    case SetupExit::NotVestige:
+        return L"This folder holds a folder named app that is not Vestige's:\n\n" + folder
+               + L"\n\nChoose another folder. Nothing was changed.";
+    case SetupExit::FilesLeft:
+        return L"Vestige was removed. The files you made or changed are still in:\n\n" + folder
+               + L"\\app";
+    case SetupExit::FilesNotCopied:
+        return L"Vestige was removed, but some of your files could not be copied. All your files"
+               L" are in the folders whose names begin with app, in:\n\n"
+               + folder;
+    case SetupExit::Done:
+    case SetupExit::Failed:
+        break;
+    }
+    if (verb == "carry")
+    {
+        return L"Vestige was installed, but some of your files could not be copied into it."
+               L" Vestige tries again each time it starts. Until then they are in the folders"
+               L" whose names begin with app.old, in:\n\n"
+               + folder;
+    }
+    return L"Vestige's setup could not work in this folder:\n\n" + folder
+           + L"\n\nIf it was cut off, run it again.";
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+{
+    const int count = __argc;
+    wchar_t** const arguments = __wargv;
+    const bool isQuiet = count > 1 && std::wcscmp(arguments[count - 1], L"--quiet") == 0;
+    if (count != (isQuiet ? 4 : 3))
+    {
+        if (!isQuiet)
+        {
+            ::MessageBoxW(nullptr, L"Vestige's installers run this program. It is not for use by hand.",
+                          L"Vestige", MB_OK | MB_ICONINFORMATION);
+        }
+        return static_cast<int>(SetupExit::Failed);
+    }
+
+    const std::string verb = asciiVerb(arguments[1]);
+    const SetupExit result =
+        Vestige::Update::runSetupVerb(verb, std::filesystem::path(arguments[2]));
+    if (result != SetupExit::Done && !isQuiet)
+    {
+        const UINT icon = result == SetupExit::FilesLeft ? MB_ICONINFORMATION : MB_ICONWARNING;
+        ::MessageBoxW(nullptr, messageFor(result, verb, arguments[2]).c_str(), L"Vestige",
+                      MB_OK | MB_SETFOREGROUND | icon);
+    }
+    return static_cast<int>(result);
+}

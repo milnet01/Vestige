@@ -350,6 +350,7 @@ add_executable(vestige_tests
     test_update_service.cpp
     test_update_installer.cpp
     test_update_carry.cpp
+    test_setup_folders.cpp
     test_post_process_accessibility.cpp
     test_audio_attenuation.cpp
     test_audio_doppler.cpp
@@ -659,6 +660,7 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_cleanup.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_installer.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/asset_locator.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/atomic_write.cpp
@@ -667,6 +669,8 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp)
     target_include_directories(update_swap_stand_in PRIVATE ${CMAKE_SOURCE_DIR}/engine)
     target_link_libraries(update_swap_stand_in PRIVATE miniz)
+    # SetupFoldersTest starts it on Windows.
+    add_dependencies(vestige_tests update_swap_stand_in)
     # The engine files call getenv, which MSVC warns about at this level.
     target_compile_definitions(update_swap_stand_in PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(update_swap_stand_in PRIVATE /W4 /WX)

@@ -484,4 +484,27 @@ void carryLinks(const CarryPlan& plan, const fs::path& oldDir, const fs::path& n
     }
 }
 
+bool moveLinks(const CarryPlan& plan, const fs::path& oldDir, const fs::path& newDir)
+{
+    bool complete = true;
+    for (const fs::path& relative : plan.links)
+    {
+        const fs::path from = oldDir / relative;
+        const fs::path to = newDir / relative;
+        std::error_code ec;
+        if (spotAt(newDir, relative) == Spot::Free)
+        {
+            fs::create_directories(to.parent_path(), ec);
+            fs::rename(from, to, ec);
+            complete = complete && !ec;
+            continue;
+        }
+        // An earlier folder may have held the same link.
+        const fs::path target = fs::read_symlink(from, ec);
+        const bool isSameLink = !ec && fs::read_symlink(to, ec) == target && !ec;
+        complete = complete && isSameLink;
+    }
+    return complete;
+}
+
 }  // namespace Vestige::Update

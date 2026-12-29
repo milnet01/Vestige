@@ -11,6 +11,24 @@ target_link_libraries(vestige PRIVATE vestige_engine)
 # Ensure assets are copied before running
 add_dependencies(vestige copy_assets)
 
+if(WIN32)
+    # What the installers run for the user's files (3D_E-S0803). They run it
+    # alone from a temporary folder, so the C++ runtime is linked in and it takes
+    # only the engine files it needs.
+    add_executable(vestige-setup-helper WIN32
+        setup_helper.cpp
+        ${CMAKE_SOURCE_DIR}/engine/core/logger.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_folders.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp)
+    target_include_directories(vestige-setup-helper PRIVATE ${CMAKE_SOURCE_DIR}/engine)
+    set_target_properties(vestige-setup-helper PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_options(vestige-setup-helper PRIVATE /W4 /WX)
+endif()
+
 # -----------------------------------------------------------------------
 # Editor launcher — stage the `vestige-editor` wrapper and `.desktop`
 # file alongside the binary in the build tree so users can launch

@@ -145,7 +145,9 @@ set(ENGINE_SOURCES
     update/update_installer.cpp
     update/stop_signal.cpp
     update/update_carry.cpp
+    update/update_folders.cpp
     update/update_cleanup.cpp
+    update/setup_folders.cpp
     update/notes_markup.cpp
     update/http_transport.cpp
     update/update_service.cpp
