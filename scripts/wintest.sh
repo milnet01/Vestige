@@ -104,6 +104,8 @@ SOURCE_DATA=(
     assets/models/bonedry_biped.glb
     assets/models/talking_head.glb
     assets/models/nature/tree_default.glb
+    assets/models/nature/gameready/rocks
+    assets/models/nature/gameready/logs
     assets/textures/template_2d
     tests/fixtures
     tools/formula_workbench/reference_cases

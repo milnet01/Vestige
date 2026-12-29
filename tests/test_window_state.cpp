@@ -125,11 +125,13 @@ TEST(WindowFailure, SaysWhatGlfwSaid_1565)
                     errors += entry.message == "GLFW: Invalid window size 0x720" ? 1 : 0;
                 }
                 std::fprintf(stderr, "caught: %s\n", e.what());
+                // Two exit codes, not one pattern over several lines: the
+                // regular expressions of a Windows build have no such thing.
                 std::_Exit(errors == 1 ? 3 : 4);
             }
             std::_Exit(0);
         },
-        ::testing::ExitedWithCode(3), "log: GLFW: Invalid window size.*\ncaught: .*Invalid window size");
+        ::testing::ExitedWithCode(3), "caught: .*Invalid window size");
 }
 
 TEST(WindowState, FileOverTheSizeCapIsIgnored)
