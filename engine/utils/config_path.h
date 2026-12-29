@@ -30,6 +30,8 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
+#include <string_view>
 
 namespace Vestige
 {
@@ -50,6 +52,16 @@ std::filesystem::path getConfigDir();
 /// without having to import `<filesystem>` path arithmetic at every
 /// callsite.
 std::filesystem::path getConfigFile(const std::string& filename);
+
+/// @brief The folder for what the program writes on its own as it runs: the log
+///        files and the editor's window layout.
+///
+/// A Windows release (@a packageStamp "windows-zip", the VESTIGE_PACKAGE of
+/// engine/CMakeLists.txt) uses getConfigDir(): in the install folder these files
+/// would count as the user's, so an uninstall could never leave it empty
+/// (3D_E-S0803). Every other build gets an empty path, the folder it was
+/// started in.
+std::filesystem::path getRunFilesDir(std::string_view packageStamp);
 
 } // namespace ConfigPath
 } // namespace Vestige

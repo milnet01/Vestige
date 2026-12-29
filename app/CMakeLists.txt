@@ -12,6 +12,16 @@ target_link_libraries(vestige PRIVATE vestige_engine)
 add_dependencies(vestige copy_assets)
 
 if(WIN32)
+    # The icon and the version Windows shows for the file. GLFW takes the window's
+    # icon from the same resource. FILEVERSION holds numbers only.
+    string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" VESTIGE_RC_NUMBERS "${VESTIGE_ENGINE_VERSION}")
+    string(REPLACE "." "," VESTIGE_RC_NUMBERS "${VESTIGE_RC_NUMBERS}")
+    configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/vestige.rc.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/vestige.rc @ONLY)
+    target_sources(vestige PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/vestige.rc)
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/vestige.rc PROPERTIES
+        OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/packaging/windows/vestige.ico)
+
     # What the installers run for the user's files (3D_E-S0803). They run it
     # alone from a temporary folder, so the C++ runtime is linked in and it takes
     # only the engine files it needs.

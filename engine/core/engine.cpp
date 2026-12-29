@@ -8,6 +8,7 @@
 #include "core/demo_characters.h"
 #include "physics/physics_scene_sync.h"
 #include "core/system_events.h"
+#include "utils/config_path.h"
 #include "utils/path_sandbox.h"
 #include "utils/asset_path.h"
 #include "utils/asset_locator.h"
@@ -278,7 +279,7 @@ Engine::~Engine()
 
 bool Engine::initialize(const EngineConfig& config)
 {
-    Logger::openLogFile("logs");
+    Logger::openLogFile((ConfigPath::getRunFilesDir(VESTIGE_PACKAGE) / "logs").string());
     Logger::info(std::string("=== Vestige Engine v") + VESTIGE_ENGINE_VERSION + " ===");
     Logger::info("Initializing engine...");
 

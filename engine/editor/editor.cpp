@@ -81,6 +81,14 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    const std::filesystem::path runFilesDir = ConfigPath::getRunFilesDir(VESTIGE_PACKAGE);
+    if (!runFilesDir.empty())
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(runFilesDir, ec);
+        m_layoutFile = (runFilesDir / "imgui.ini").u8string();  // ImGui keeps the pointer
+        io.IniFilename = m_layoutFile.c_str();
+    }
     // Do NOT enable ViewportsEnable — causes severe framerate drops on Linux/Mesa AMD
 
     // Load editor font (larger for accessibility — user is partially sighted).

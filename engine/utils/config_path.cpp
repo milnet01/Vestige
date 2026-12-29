@@ -113,5 +113,10 @@ fs::path getConfigFile(const std::string& filename)
     return getConfigDir() / filename;
 }
 
+fs::path getRunFilesDir(std::string_view packageStamp)
+{
+    return packageStamp == "windows-zip" ? getConfigDir() : fs::path();
+}
+
 } // namespace ConfigPath
 } // namespace Vestige

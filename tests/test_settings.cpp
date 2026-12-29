@@ -163,6 +163,14 @@ TEST(ConfigPath, GetConfigFileAppendsFilename)
     EXPECT_EQ(file.parent_path(), ConfigPath::getConfigDir());
 }
 
+// 3D_E-S0803
+TEST(ConfigPath, OnlyAWindowsReleaseWritesItsRunFilesInTheSettingsFolder)
+{
+    EXPECT_EQ(ConfigPath::getRunFilesDir("windows-zip"), ConfigPath::getConfigDir());
+    EXPECT_EQ(ConfigPath::getRunFilesDir("linux"), fs::path());
+    EXPECT_EQ(ConfigPath::getRunFilesDir(""), fs::path());
+}
+
 // ===== AtomicWrite ============================================
 
 TEST(AtomicWrite, WritesFileSuccessfully)

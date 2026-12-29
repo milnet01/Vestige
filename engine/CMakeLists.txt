@@ -711,6 +711,8 @@ if(NOT _vestige_stamp MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$")
 endif()
 target_compile_definitions(vestige_engine PUBLIC
     VESTIGE_ENGINE_VERSION="${_vestige_stamp}")
+# app/CMakeLists.txt puts it in vestige.exe's version details.
+set(VESTIGE_ENGINE_VERSION "${_vestige_stamp}" PARENT_SCOPE)
 
 # 3D_E-0786 — the commit and build type a run file records. A separate target
 # so only this one small file rebuilds when the commit changes; a compile

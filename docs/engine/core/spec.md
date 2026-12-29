@@ -214,7 +214,7 @@ void          SettingsEditor::revert();
 
 **Cold start (`Engine::initialize`):**
 
-1. `Logger::openLogFile("logs")` → `logs/vestige_YYYYMMDD_HHMMSS_<pid>.log` (plus `_<n>` if that name is taken).
+1. `Logger::openLogFile("logs")` (a Windows release: `%LOCALAPPDATA%\Vestige\logs`, `ConfigPath::getRunFilesDir`) → `logs/vestige_YYYYMMDD_HHMMSS_<pid>.log` (plus `_<n>` if that name is taken).
 2. Create `Window` (GLFW init + GL 4.5 context creation).
 3. Create `Timer`, `InputManager` (claims GLFW user-pointer + callbacks), `Renderer` (loads shaders, allocates FBOs), `ResourceManager`, `SceneManager`, `Camera`, `FirstPersonController`, `Editor`, `DebugDraw`.
 4. Initialise `PhysicsWorld` and `PerformanceProfiler`.
