@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <vector>
 
 using namespace Vestige;
@@ -273,6 +274,44 @@ TEST(DensityMapTest, ClearAlongPathTooFewWaypoints)
 // =============================================================================
 // FoliageManager path clearing
 // =============================================================================
+
+// Finding each sample by its distance walks the spline once per sample, 256
+// steps each; one walk must serve them all. Timed against that many plain
+// evaluations of the same curve, so the machine's speed cancels out.
+TEST(FoliageManagerPathClearTest, ALongPathIsWalkedOnce_1557)
+{
+    SplinePath path;
+    path.width = 0.5f;
+    for (int i = 0; i <= 50; ++i)
+    {
+        path.addWaypoint(glm::vec3(20.0f * static_cast<float>(i), 0.0f, 0.0f));
+    }
+    const auto fastestOf5 = [](const auto& work)
+    {
+        double best = 1.0e9;
+        for (int i = 0; i < 5; ++i)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            work();
+            const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
+            best = std::min(best, spent.count());
+        }
+        return best;
+    };
+    FoliageManager empty;
+    const double clearing = fastestOf5([&]() { empty.clearAlongPath(path, 0.0f); });
+    // 1 km in steps of half the 0.5 m reach.
+    float sum = 0.0f;
+    const double evaluating = fastestOf5([&]()
+    {
+        for (int i = 0; i < 4000; ++i)
+        {
+            sum += path.evaluate(static_cast<float>(i) / 4000.0f).x;
+        }
+    });
+    EXPECT_GT(sum, 0.0f);
+    EXPECT_LT(clearing, 30.0 * evaluating) << "the spline is walked again for every sample";
+}
 
 TEST(FoliageManagerPathClearTest, ClearAlongPath)
 {
