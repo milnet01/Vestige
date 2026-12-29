@@ -135,6 +135,48 @@ TEST(SelectShadowCastersTest, TheNearestLightsWinWhereverTheyAreListed_1631)
               (std::vector<int>{0, 1}));
 }
 
+TEST(SelectShadowCastersTest, ALightKeepsItsMapUntilAnotherIsClearlyNearer_1631)
+{
+    std::vector<PointLight> lights = { makeLight(true), makeLight(true), makeLight(true) };
+    for (size_t i = 0; i < lights.size(); ++i)
+    {
+        lights[i].position = glm::vec3(4.0f * static_cast<float>(i), 0.0f, 0.0f);
+    }
+    const std::vector<glm::vec3> held = {lights[0].position, lights[1].position};
+    const auto selectAt = [&](float x)
+    {
+        return selectShadowCastersFromLights(lights, 2, glm::vec3(x, 0.0f, 0.0f), held, 0.1f);
+    };
+    EXPECT_EQ(selectAt(4.1f), (std::vector<int>{0, 1})) << "the third is only a little nearer";
+    // The newcomer takes the map of the light it replaces, not the other's.
+    EXPECT_EQ(selectAt(4.5f), (std::vector<int>{2, 1}));
+}
+
+TEST(SelectShadowCastersTest, ALightKeepsItsMapWhenTheListChanges_1631)
+{
+    std::vector<PointLight> lights = { makeLight(true), makeLight(true) };
+    lights[0].position = glm::vec3(1.0f, 0.0f, 0.0f);
+    lights[1].position = glm::vec3(2.0f, 0.0f, 0.0f);
+    const std::vector<glm::vec3> held = {lights[1].position, lights[0].position};
+    EXPECT_EQ(selectShadowCastersFromLights(lights, 2, kEye, held, 0.1f),
+              (std::vector<int>{1, 0}));
+
+    // One light left: it needs the first map.
+    lights[1].castsShadow = false;
+    EXPECT_EQ(selectShadowCastersFromLights(lights, 2, kEye, held, 0.1f), std::vector<int>{0});
+}
+
+TEST(SelectShadowCastersTest, WithoutAMarginTheChoiceForgetsWhoHeldTheMaps_1631)
+{
+    std::vector<PointLight> lights = { makeLight(true), makeLight(true), makeLight(true) };
+    lights[0].position = glm::vec3(3.0f, 0.0f, 0.0f);
+    lights[1].position = glm::vec3(2.9f, 0.0f, 0.0f);
+    lights[2].position = glm::vec3(1.0f, 0.0f, 0.0f);
+    std::vector<int> casters = selectShadowCastersFromLights(
+        lights, 2, kEye, {lights[0].position, lights[2].position});
+    EXPECT_EQ(casters, (std::vector<int>{1, 2}));
+}
+
 TEST(SelectShadowCastersTest, ZeroCapRejectsEverything)
 {
     // Defensive: a cap of 0 selects nothing even when lights cast shadows.

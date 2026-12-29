@@ -96,7 +96,7 @@ uniform vec3 u_viewPosition;
 // Directional light
 uniform bool u_hasDirLight;
 uniform vec3 u_dirLight_direction;
-uniform vec3 u_dirLight_ambient;
+uniform vec3 u_dirLight_ambient;     // Without a sun, light.h's AMBIENT_WITHOUT_SUN
 uniform vec3 u_dirLight_diffuse;
 uniform vec3 u_dirLight_specular;
 
@@ -1349,12 +1349,7 @@ void main()
         }
         else
         {
-            vec3 ambientColor = vec3(0.03);
-            if (u_hasDirLight)
-            {
-                ambientColor = u_dirLight_ambient;
-            }
-            ambient = ambientColor * albedo * ao;
+            ambient = u_dirLight_ambient * albedo * ao;
         }
 
         vec3 color = ambient + Lo + emissive;

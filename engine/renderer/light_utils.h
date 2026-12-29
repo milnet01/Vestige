@@ -25,7 +25,7 @@ constexpr float LIGHT_RANGE_DIVISOR = 1.0f + LIGHT_RANGE_LINEAR + LIGHT_RANGE_QU
 inline float calculateLightRange(float constant, float linear, float quadratic)
 {
     // Solve: c + l*d + q*d^2 = LIGHT_RANGE_DIVISOR
-    // Quadratic formula: d = (-l + sqrt(l^2 - 4*q*(c-256))) / (2*q)
+    // Quadratic formula: d = (-l + sqrt(l^2 - 4*q*(c-LIGHT_RANGE_DIVISOR))) / (2*q)
     if (quadratic <= 0.0f)
     {
         // No quadratic term — linear falloff or constant

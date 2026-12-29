@@ -187,19 +187,19 @@ public:
 
 #### Range Calculation
 
-Current `PointLight` and `SpotLight` store raw attenuation coefficients. To draw a range sphere, calculate the effective range where intensity drops below a threshold (1/256 ≈ 0.004):
+Current `PointLight` and `SpotLight` store raw attenuation coefficients. To draw a range sphere, calculate the range at which brightness has been divided by `LIGHT_RANGE_DIVISOR` (`engine/renderer/light_utils.h`), which leaves a little over 1%:
 
 ```cpp
 /// @brief Calculates the effective light range from attenuation coefficients.
-/// Returns the distance where intensity drops to ~0.4% (1/256).
+/// Returns the distance at which brightness is divided by LIGHT_RANGE_DIVISOR.
 float calculateLightRange(float constant, float linear, float quadratic)
 {
-    // Solve: 1/(c + l*d + q*d^2) = 1/256
-    // => q*d^2 + l*d + (c - 256) = 0
-    // Quadratic formula: d = (-l + sqrt(l^2 - 4*q*(c-256))) / (2*q)
+    // Solve: c + l*d + q*d^2 = LIGHT_RANGE_DIVISOR
+    // => q*d^2 + l*d + (c - LIGHT_RANGE_DIVISOR) = 0
+    // Quadratic formula: d = (-l + sqrt(l^2 - 4*q*(c-LIGHT_RANGE_DIVISOR))) / (2*q)
     float a = quadratic;
     float b = linear;
-    float c = constant - 256.0f;
+    float c = constant - LIGHT_RANGE_DIVISOR;
     float discriminant = b * b - 4.0f * a * c;
     if (discriminant < 0.0f || a <= 0.0f) return 50.0f; // fallback
     return (-b + std::sqrt(discriminant)) / (2.0f * a);

@@ -972,8 +972,10 @@ TEST(EngineSceneDraws, TakeTheirProjectionFromTheRenderer)
     ASSERT_NE(end, std::string::npos);
     ASSERT_LT(begin, end);
     const std::string draws = source.substr(begin, end - begin);
-    ASSERT_NE(draws.find("m_particleRenderer->render("), std::string::npos)
+    ASSERT_NE(draws.find("m_renderer->drawParticles("), std::string::npos)
         << "the draws moved, so nothing was tested";
+    EXPECT_EQ(draws.find("m_particleRenderer->render("), std::string::npos)
+        << "Renderer::drawParticles() gives particles this frame's depth";
     EXPECT_EQ(draws.find("ProjectionMatrix("), std::string::npos)
         << "a draw between renderScene() and endFrame() uses the camera's projection";
 }

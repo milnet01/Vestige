@@ -10,17 +10,24 @@
 /// little to see in a small scene.
 #include "core/event_bus.h"
 #include "gl_test_fixture.h"
+#include "lsan_guard.h"
 #include "renderer/camera.h"
+#include "renderer/light_probe_manager.h"
 #include "renderer/material.h"
 #include "renderer/mesh.h"
+#include "renderer/particle_renderer.h"
 #include "renderer/renderer.h"
+#include "renderer/sh_probe_grid.h"
+#include "scene/particle_emitter.h"
 #include "scene/scene.h"
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -121,6 +128,56 @@ private:
     static inline int s_clipped = 0;
 };
 
+/// The texture bound to a unit, or 0.
+int boundTexture(int unit, GLenum binding)
+{
+    GLint active = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+    GLint texture = 0;
+    glGetIntegerv(binding, &texture);
+    glActiveTexture(static_cast<GLenum>(active));
+    return texture;
+}
+
+/// While alive, counts particle draws and keeps the depth and the target the
+/// last one was given.
+class ScopedParticleDrawWatch
+{
+public:
+    ScopedParticleDrawWatch()
+    {
+        s_real = glad_glDrawArraysInstancedBaseInstance;
+        s_draws = 0;
+        s_depthRead = -1.0f;
+        s_target = -1;
+        glad_glDrawArraysInstancedBaseInstance = draw;
+    }
+    ~ScopedParticleDrawWatch() { glad_glDrawArraysInstancedBaseInstance = s_real; }
+    ScopedParticleDrawWatch(const ScopedParticleDrawWatch&) = delete;
+    ScopedParticleDrawWatch& operator=(const ScopedParticleDrawWatch&) = delete;
+
+    static int draws() { return s_draws; }
+    static float depthRead() { return s_depthRead; }
+    static GLint target() { return s_target; }
+
+private:
+    static void GLAD_API_PTR draw(GLenum mode, GLint first, GLsizei count, GLsizei instances,
+                                  GLuint baseInstance)
+    {
+        ++s_draws;
+        // u_depthTexture is unit 1.
+        s_depthRead = centreDepth(static_cast<GLuint>(boundTexture(1, GL_TEXTURE_BINDING_2D)));
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &s_target);
+        s_real(mode, first, count, instances, baseInstance);
+    }
+
+    static inline PFNGLDRAWARRAYSINSTANCEDBASEINSTANCEPROC s_real = nullptr;
+    static inline int s_draws = 0;
+    static inline float s_depthRead = -1.0f;
+    static inline GLint s_target = -1;
+};
+
 /// A lit cube at the origin, seen from eight metres.
 class RendererFrameInputsTest : public GLTestFixture
 {
@@ -190,6 +247,63 @@ protected:
         m_renderer->renderScene(m_data, camera, 1.0f, clipPlane, true);
     }
 
+    /// Four lamps eight metres apart over a floor, each above a block whose
+    /// shadow the floor shows. Only two lamps at a time have a shadow map.
+    void addRowOfLamps()
+    {
+        const auto add = [&](const glm::vec3& place, const glm::vec3& size)
+        {
+            SceneRenderData::RenderItem item = m_data.renderItems[0];
+            item.worldMatrix = glm::scale(glm::translate(glm::mat4(1.0f), place), size);
+            item.worldBounds = AABB{place - size * 0.5f, place + size * 0.5f};
+            item.entityId = static_cast<uint32_t>(m_data.renderItems.size() + 1);
+            m_data.renderItems.push_back(item);
+        };
+        add(glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(40.0f, 0.1f, 12.0f));
+        for (const float x : {-12.0f, -4.0f, 4.0f, 12.0f})
+        {
+            add(glm::vec3(x, 0.0f, 0.0f), glm::vec3(1.5f));
+            PointLight lamp;
+            lamp.position = glm::vec3(x, 2.0f, 0.0f);
+            lamp.castsShadow = true;
+            m_data.pointLights.push_back(lamp);
+        }
+    }
+
+    /// Probes along that row, one end to the other.
+    static SHGridConfig rowGrid()
+    {
+        SHGridConfig config;
+        config.worldMin = glm::vec3(-12.0f, 1.0f, 2.0f);
+        config.worldMax = glm::vec3(12.0f, 2.0f, 3.0f);
+        config.resolution = glm::ivec3(4, 2, 2);
+        return config;
+    }
+
+    /// Bakes rowGrid(); returns every probe's coefficients.
+    std::vector<glm::vec3> bakeRow(const Camera& camera)
+    {
+        SHProbeGrid* grid = m_renderer->getSHProbeGrid();
+        const SHGridConfig config = rowGrid();
+        EXPECT_TRUE(grid->initialize(config));
+        constexpr int faceSize = 16;
+        m_renderer->captureSHGrid(m_data, camera, 1.0f, faceSize);
+        std::vector<glm::vec3> out;
+        for (int z = 0; z < config.resolution.z; ++z)
+        {
+            for (int y = 0; y < config.resolution.y; ++y)
+            {
+                for (int x = 0; x < config.resolution.x; ++x)
+                {
+                    glm::vec3 coeffs[9];
+                    grid->getProbeIrradiance(x, y, z, coeffs);
+                    out.insert(out.end(), coeffs, coeffs + 9);
+                }
+            }
+        }
+        return out;
+    }
+
     EventBus m_bus;
     std::unique_ptr<Renderer> m_renderer;
     std::unique_ptr<Mesh> m_cube;
@@ -248,12 +362,24 @@ TEST_F(RendererFrameInputsTest, ASceneWithoutASunGetsNoSunlitHaze_1640)
     m_data.hasDirectionalLight = false;
     drawFrame(m_camera);
     EXPECT_EQ(vec3Uniform("u_sunRadiance"), glm::vec3(0.0f));
-    EXPECT_EQ(vec3Uniform("u_ambient"), glm::vec3(0.0f));
+    // Mist keeps the faint light surfaces get, or it would be black in front of them.
+    EXPECT_EQ(vec3Uniform("u_ambient"), glm::vec3(AMBIENT_WITHOUT_SUN));
+    EXPECT_EQ(vec3Uniform("u_dirLight_ambient"), glm::vec3(AMBIENT_WITHOUT_SUN));
     EXPECT_EQ(intUniform("u_sunInscatterEnabled"), 0);
 }
 
 TEST_F(RendererFrameInputsTest, SoftParticlesReadThisFramesDepthAfterACameraJump_1613)
 {
+    const Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    ParticleRenderer particles;
+    ASSERT_TRUE(particles.init(assetDir()));
+    ParticleEmitterComponent emitter;
+    emitter.getConfig().maxParticles = 1;
+    emitter.getConfig().emissionRate = 100.0f;
+    emitter.update(0.1f);
+    ASSERT_EQ(emitter.getData().count, 1);
+    m_data.particleEmitters.push_back({&emitter, glm::mat4(1.0f)});
+
     for (const AntiAliasMode mode : {AntiAliasMode::TAA, AntiAliasMode::MSAA_4X})
     {
         SCOPED_TRACE(static_cast<int>(mode));
@@ -266,14 +392,15 @@ TEST_F(RendererFrameInputsTest, SoftParticlesReadThisFramesDepthAfterACameraJump
         drawMainPass(m_camera);
         GLint sceneTarget = 0;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &sceneTarget);
-        EXPECT_GT(centreDepth(m_renderer->resolveSceneDepth()), 0.0f)
-            << "the cube in view is missing: this is the last view's depth";
-
-        GLint after = 0;
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &after);
-        EXPECT_EQ(after, sceneTarget) << "particles draw into the scene target";
+        const ScopedParticleDrawWatch watch;
+        m_renderer->drawParticles(particles, m_data, m_camera);
+        ASSERT_EQ(watch.draws(), 1);
+        EXPECT_GT(watch.depthRead(), 0.0f)
+            << "the cube in view is missing: the particles read the last view's depth";
+        EXPECT_EQ(watch.target(), sceneTarget) << "particles draw into the scene target";
         m_renderer->endFrame(1.0f / 60.0f);
     }
+    particles.shutdown();
 }
 
 TEST_F(RendererFrameInputsTest, EveryPassUsesTheLampsNearestTheMainCameraAsCasters_1631)
@@ -295,4 +422,58 @@ TEST_F(RendererFrameInputsTest, EveryPassUsesTheLampsNearestTheMainCameraAsCaste
     drawGeometryOnly(Camera(glm::vec3(0.0f, 0.0f, -48.0f), -90.0f, 0.0f));
     EXPECT_EQ(intUniform("u_pointShadowIndices[0]"), 1);
     EXPECT_EQ(intUniform("u_pointShadowIndices[1]"), 2);
+}
+
+TEST_F(RendererFrameInputsTest, ABakeGivesTheSameLightWhereverTheCameraStands_1631)
+{
+    addRowOfLamps();
+    const std::vector<glm::vec3> fromOneEnd = bakeRow(Camera(glm::vec3(-12.0f, 1.0f, 3.0f)));
+    const std::vector<glm::vec3> fromTheOther = bakeRow(Camera(glm::vec3(12.0f, 1.0f, 3.0f)));
+    ASSERT_EQ(fromOneEnd.size(), fromTheOther.size());
+    for (size_t i = 0; i < fromOneEnd.size(); ++i)
+    {
+        ASSERT_EQ(fromOneEnd[i], fromTheOther[i])
+            << "probe " << i / 9 << " coefficient " << i % 9;
+    }
+}
+
+TEST_F(RendererFrameInputsTest, ACaptureTakesTheShadowsOfTheLampsNearestItsProbe_1631)
+{
+    addRowOfLamps();
+    const Camera camera(glm::vec3(-12.0f, 1.0f, 3.0f));
+    const auto lampsWithShadows = []()
+    {
+        return std::set<int>{intUniform("u_pointShadowIndices[0]"),
+                             intUniform("u_pointShadowIndices[1]")};
+    };
+
+    bakeRow(camera);  // its last probe stands at the far end
+    EXPECT_EQ(lampsWithShadows(), (std::set<int>{2, 3}));
+
+    LightProbeManager* probes = m_renderer->getLightProbeManager();
+    const glm::vec3 position(12.0f, 1.0f, 3.0f);
+    const int probe = probes->addProbe(position, AABB{position - 1.0f, position + 1.0f});
+    drawMainPass(camera);
+    ASSERT_EQ(lampsWithShadows(), (std::set<int>{0, 1}));
+    m_renderer->endFrame(1.0f / 60.0f);
+    m_renderer->captureLightProbe(probe, m_data, camera, 1.0f);
+    EXPECT_EQ(lampsWithShadows(), (std::set<int>{2, 3}));
+}
+
+TEST_F(RendererFrameInputsTest, ASecondBakeStartsWithATextureOnEverySampler_1652)
+{
+    addRowOfLamps();
+    bakeRow(m_camera);
+    drawMainPass(m_camera);  // samples the baked grid, and leaves it bound
+    ASSERT_EQ(intUniform("u_hasSHGrid"), 1);
+
+    // Setting the grid up again deletes its textures.
+    ASSERT_TRUE(m_renderer->getSHProbeGrid()->initialize(rowGrid()));
+    ASSERT_EQ(boundTexture(SHProbeGrid::FIRST_TEXTURE_UNIT, GL_TEXTURE_BINDING_3D), 0);
+    drawGeometryOnly(m_camera);
+    for (int i = 0; i < SHProbeGrid::SH_TEXTURE_COUNT; ++i)
+    {
+        EXPECT_NE(boundTexture(SHProbeGrid::FIRST_TEXTURE_UNIT + i, GL_TEXTURE_BINDING_3D), 0)
+            << "unit " << SHProbeGrid::FIRST_TEXTURE_UNIT + i;
+    }
 }

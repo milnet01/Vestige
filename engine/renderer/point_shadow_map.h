@@ -34,36 +34,85 @@ struct PointShadowConfig
 ///        also needs a new branch in its calcPointShadow.
 constexpr int MAX_POINT_SHADOW_LIGHTS = 2;
 
-/// @brief Selects the maxCasters shadow-casting lights nearest to @p eye,
-///        returning their indices in list order. Of two equally near, the first
-///        in the list wins. Pure function — no GL state, testable headlessly.
+/// @brief How much nearer to the camera a light must be before it takes a
+///        shadow map from another: a tenth of the other's distance. Without it,
+///        small steps halfway between two lights draw a map again and again.
+constexpr float POINT_SHADOW_TAKEOVER_MARGIN = 0.1f;
+
+/// @brief Selects the maxCasters shadow-casting lights nearest to @p eye. Of
+///        two equally near, the first in the list wins. Pure function — no GL
+///        state, testable headlessly.
+/// @param heldPositions Where the light each shadow map was last given to
+///        stands. A light still there and still selected keeps its map, so
+///        only a newcomer's map is drawn. A moved light may change maps: its
+///        faces are drawn again anyway.
+/// @param takeoverMargin How much nearer than a held light another must be to
+///        take its map, as a fraction of the held light's distance. With 0 the
+///        lights selected do not depend on @p heldPositions.
+/// @return The index of the light each shadow map serves.
 inline std::vector<int> selectShadowCastersFromLights(
-    const std::vector<PointLight>& lights, int maxCasters, const glm::vec3& eye)
+    const std::vector<PointLight>& lights, int maxCasters, const glm::vec3& eye,
+    const std::vector<glm::vec3>& heldPositions = {}, float takeoverMargin = 0.0f)
 {
-    std::vector<int> result;
-    for (int i = 0; i < static_cast<int>(lights.size()); ++i)
+    constexpr size_t noMap = static_cast<size_t>(-1);
+    struct Caster
     {
-        if (lights[static_cast<size_t>(i)].castsShadow)
+        int light;
+        float distance;
+        size_t map;
+    };
+    std::vector<Caster> casters;
+    for (size_t i = 0; i < lights.size(); ++i)
+    {
+        if (lights[i].castsShadow)
         {
-            result.push_back(i);
+            casters.push_back({static_cast<int>(i), glm::distance(lights[i].position, eye), noMap});
         }
     }
-    const size_t most = static_cast<size_t>(std::max(maxCasters, 0));
-    if (result.size() > most)
+    for (size_t map = 0; map < heldPositions.size(); ++map)
     {
-        const auto squaredDistance = [&](int index)
+        const auto held = std::find_if(casters.begin(), casters.end(), [&](const Caster& caster)
         {
-            const glm::vec3 toLight = lights[static_cast<size_t>(index)].position - eye;
-            return glm::dot(toLight, toLight);
-        };
-        std::stable_sort(result.begin(), result.end(), [&](int a, int b)
-        {
-            return squaredDistance(a) < squaredDistance(b);
+            return caster.map == noMap
+                && lights[static_cast<size_t>(caster.light)].position == heldPositions[map];
         });
-        result.resize(most);
-        // List order, not distance: a light must keep its shadow map while the
-        // camera walks between two lights, or both maps are drawn again.
-        std::sort(result.begin(), result.end());
+        if (held != casters.end())
+        {
+            held->map = map;
+            held->distance *= 1.0f - takeoverMargin;
+        }
+    }
+
+    const size_t most = static_cast<size_t>(std::max(maxCasters, 0));
+    if (casters.size() > most)
+    {
+        std::stable_sort(casters.begin(), casters.end(), [](const Caster& a, const Caster& b)
+        {
+            return a.distance < b.distance;
+        });
+        casters.resize(most);
+        std::sort(casters.begin(), casters.end(), [](const Caster& a, const Caster& b)
+        {
+            return a.light < b.light;
+        });
+    }
+
+    constexpr int noLight = -1;
+    std::vector<int> result(casters.size(), noLight);
+    for (const Caster& caster : casters)
+    {
+        if (caster.map < result.size())
+        {
+            result[caster.map] = caster.light;
+        }
+    }
+    // The rest take the free maps in list order.
+    for (const Caster& caster : casters)
+    {
+        if (caster.map >= result.size())
+        {
+            *std::find(result.begin(), result.end(), noLight) = caster.light;
+        }
     }
     return result;
 }

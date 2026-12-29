@@ -16,6 +16,7 @@
 #include "renderer/motion_vector_math.h"
 #include "renderer/cube_capture_target.h"
 #include "renderer/normal_matrix.h"
+#include "renderer/particle_renderer.h"
 #include "renderer/sampler_fallback.h"
 #include "renderer/texture.h"
 #include "renderer/scoped_forward_z.h"
@@ -879,10 +880,7 @@ void Renderer::beginFrame()
     glBindTextureUnit(16, m_fallbackTexture);    // u_brdfLUT
 
     // SH probe grid: 7 sampler3D fallbacks (units 17-23)
-    for (int i = 0; i < SHProbeGrid::SH_TEXTURE_COUNT; i++)
-    {
-        glBindTextureUnit(static_cast<GLuint>(SHProbeGrid::FIRST_TEXTURE_UNIT + i), m_fallbackTex3D);
-    }
+    bindSHGridFallbacks();
 }
 
 void Renderer::endFrame(float deltaTime)
@@ -1042,8 +1040,8 @@ void Renderer::endFrame(float deltaTime)
         // Without a sun m_directionalLight is a default or an earlier scene's.
         fp.sunRadiance     = m_hasDirectionalLight
             ? m_directionalLight.diffuse / glm::pi<float>() : glm::vec3(0.0f);
-        fp.ambient         = m_hasDirectionalLight
-            ? m_directionalLight.ambient : glm::vec3(0.0f);
+        // As on surfaces: without it, mist in a scene with no sun is black.
+        fp.ambient         = sceneAmbient();
 
         // Authored froxel medium + density-noise look (slice 11.10 — the Fog
         // editor panel drives m_volumetricFogParams). The struct defaults
@@ -1176,8 +1174,7 @@ void Renderer::endFrame(float deltaTime)
             && m_hasDirectionalLight && m_godRaysFbo && m_resolveDepthFbo)
         {
             // Edge fade + artist gain authored per scene by the Fog panel
-            // (slice 11.10). Defaults (margin 0.3, gain 1.0) reproduce the
-            // prior inlined behaviour.
+            // (slice 11.10).
             const GodRaySunScreen sun = godRaysSunScreenInfo(
                 m_lastView, m_lastProjection, m_directionalLight.direction,
                 m_godRayParams.edgeMargin);
@@ -2620,6 +2617,14 @@ bool Renderer::loadSkyboxHDRI(const std::string& path)
     return true;
 }
 
+void Renderer::bindSHGridFallbacks()
+{
+    for (int i = 0; i < SHProbeGrid::SH_TEXTURE_COUNT; i++)
+    {
+        glBindTextureUnit(static_cast<GLuint>(SHProbeGrid::FIRST_TEXTURE_UNIT + i), m_fallbackTex3D);
+    }
+}
+
 void Renderer::bindCaptureSamplerFallbacks()
 {
     for (int i = 0; i < 12; i++)
@@ -2633,10 +2638,7 @@ void Renderer::bindCaptureSamplerFallbacks()
 
     // The SH grid's 3D units too, so a later capture or frame cannot read
     // stale probe-grid state.
-    for (int i = 0; i < SHProbeGrid::SH_TEXTURE_COUNT; i++)
-    {
-        glBindTextureUnit(static_cast<GLuint>(SHProbeGrid::FIRST_TEXTURE_UNIT + i), m_fallbackTex3D);
-    }
+    bindSHGridFallbacks();
 }
 
 void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderData,
@@ -2678,7 +2680,7 @@ void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderDa
     glGetIntegerv(GL_VIEWPORT, viewport);
 
     // After the viewport is saved: the shadow pass leaves its own viewport set.
-    renderBakeShadows(renderData, camera);
+    renderBakeShadows(renderData, camera, probePos);
 
     {
         ScopedForwardZ forwardZ;  // reverse-Z is restored on scope exit
@@ -2779,7 +2781,7 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
     glGetIntegerv(GL_VIEWPORT, viewport);
 
     // After the viewport is saved: the shadow pass leaves its own viewport set.
-    renderBakeShadows(renderData, camera);
+    renderBakeShadows(renderData, camera, worldMin);
 
     const auto bakeStart = std::chrono::steady_clock::now();
     int captured = 0;
@@ -2826,6 +2828,7 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
                 for (int x = 0; x < res.x; x++)
                 {
                     glm::vec3 probePos = worldMin + glm::vec3(x, y, z) * step;
+                    renderBakePointShadowsFor(probePos);
 
                     // Render 6 cubemap faces from this position
                     for (int face = 0; face < 6; face++)
@@ -2926,11 +2929,16 @@ void Renderer::copySceneDepth()
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-GLuint Renderer::resolveSceneDepth()
+void Renderer::drawParticles(ParticleRenderer& particles, const SceneRenderData& renderData,
+                             const Camera& camera)
 {
+    // This frame's depth: last frame's would fade smoke along the outlines the
+    // camera saw then.
     copySceneDepth();
     rebindSceneFbo();
-    return getResolvedDepthTexture();
+    particles.render(renderData.particleEmitters, camera, m_lastViewProjection,
+                     getResolvedDepthTexture(), m_windowWidth, m_windowHeight,
+                     depthTerms(getSceneProjection()));
 }
 
 void Renderer::resolveSceneForWater()
@@ -3441,8 +3449,10 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     m_cullingStats.culledItems = static_cast<int>(m_culledItems.size());
     m_cullingStats.transparentTotal = static_cast<int>(renderData.transparentItems.size());
 
-    // Sort culled items front-to-back for early-Z efficiency
-    glm::vec3 camPos = camera.getPosition();
+    // Sort culled items front-to-back for early-Z efficiency. A capture's eye
+    // is where its view override puts it, not the camera.
+    const glm::vec3 camPos = hasOverrides ? glm::vec3(glm::inverse(viewOverride)[3])
+                                          : camera.getPosition();
     std::sort(m_culledItems.begin(), m_culledItems.end(),
         [&camPos](const SceneRenderData::RenderItem& a, const SceneRenderData::RenderItem& b)
         {
@@ -3552,6 +3562,9 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         else
         {
             m_sceneShader.setBool("u_hasSHGrid", false);
+            // A grid set up again for a second bake deleted the textures that
+            // were bound here, and Mesa needs one on every sampler.
+            bindSHGridFallbacks();
         }
     }
     else
@@ -4035,7 +4048,23 @@ void Renderer::applySceneLights(const SceneRenderData& renderData)
     selectShadowCastingPointLights();
 }
 
-void Renderer::renderBakeShadows(const SceneRenderData& renderData, const Camera& camera)
+void Renderer::renderBakePointShadowsFor(const glm::vec3& probePosition)
+{
+    m_shadowCasterEye = probePosition;
+    const std::vector<int> drawn = m_shadowCasters;
+    // No margin: a bake's lights must not depend on the probe before it.
+    selectShadowCastingPointLights(0.0f);
+    if (m_shadowCasters == drawn)
+    {
+        return;
+    }
+    // The last probe's faces left their own batches behind.
+    buildInstanceBatches(m_shadowCasterItems);
+    renderPointShadowPass(m_shadowCasters);
+}
+
+void Renderer::renderBakeShadows(const SceneRenderData& renderData, const Camera& camera,
+                                 const glm::vec3& probePosition)
 {
     // 3D_E-0731. A probe capture calls renderScene with geometryOnly, which
     // skips the shadow passes and then samples the shadow maps anyway. Before
@@ -4044,8 +4073,10 @@ void Renderer::renderBakeShadows(const SceneRenderData& renderData, const Camera
     // lit every surface in every capture, tent interior included. Later, the
     // maps are the main camera's, which is the wrong shadow from a probe.
     // So a bake draws its own: one sun volume over everything that casts, and
-    // the point-light cubes, of the lights nearest the camera.
-    m_shadowCasterEye = camera.getPosition();
+    // the point-light cubes, of the lights nearest the probe. The main view's
+    // choice is forgotten, so where the camera stands changes nothing.
+    m_shadowCasterEye = probePosition;
+    m_shadowCasterPositions.clear();
     applySceneLights(renderData);
 
     m_shadowCasterItems.clear();
@@ -4275,10 +4306,16 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
     // `GL_CLIP_DISTANCE0` permanently disabled).
 }
 
-void Renderer::selectShadowCastingPointLights()
+void Renderer::selectShadowCastingPointLights(float takeoverMargin)
 {
     m_shadowCasters = selectShadowCastersFromLights(m_pointLights, MAX_POINT_SHADOW_LIGHTS,
-                                                    m_shadowCasterEye);
+                                                    m_shadowCasterEye, m_shadowCasterPositions,
+                                                    takeoverMargin);
+    m_shadowCasterPositions.clear();
+    for (const int light : m_shadowCasters)
+    {
+        m_shadowCasterPositions.push_back(m_pointLights[static_cast<size_t>(light)].position);
+    }
 }
 
 namespace
@@ -4599,6 +4636,11 @@ static const std::array<SpotLightNames, MAX_SPOT_LIGHTS>& getSpotLightNames()
     return names;
 }
 
+glm::vec3 Renderer::sceneAmbient() const
+{
+    return m_hasDirectionalLight ? m_directionalLight.ambient : glm::vec3(AMBIENT_WITHOUT_SUN);
+}
+
 void Renderer::uploadLightUniforms(const Camera& camera)
 {
     // Camera position for specular calculation
@@ -4606,10 +4648,10 @@ void Renderer::uploadLightUniforms(const Camera& camera)
 
     // Directional light
     m_sceneShader.setBool("u_hasDirLight", m_hasDirectionalLight);
+    m_sceneShader.setVec3("u_dirLight_ambient", sceneAmbient());
     if (m_hasDirectionalLight)
     {
         m_sceneShader.setVec3("u_dirLight_direction", m_directionalLight.direction);
-        m_sceneShader.setVec3("u_dirLight_ambient", m_directionalLight.ambient);
         m_sceneShader.setVec3("u_dirLight_diffuse", m_directionalLight.diffuse);
         m_sceneShader.setVec3("u_dirLight_specular", m_directionalLight.specular);
     }

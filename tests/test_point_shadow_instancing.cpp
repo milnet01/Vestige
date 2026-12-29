@@ -174,6 +174,47 @@ TEST_F(PointShadowInstancingTest, ABatchIsDrawnOnlyIntoTheFacesThatSeeIt)
         << " draws for one batch below it; drawing into every face is 6";
 }
 
+// 3D_E-1631: two maps serve a row of lamps, so walking along it hands them on.
+TEST_F(PointShadowInstancingTest, WalkingPastARowOfLampsDrawsOnlyTheNewcomersFaces_1631)
+{
+    // One item without bounds is drawn once into every face that is redrawn.
+    SceneRenderData data = twoPlanes(false, glm::vec3(0.0f));
+    data.renderItems.resize(1);
+    data.renderItems[0].worldBounds = AABB{glm::vec3(0.0f), glm::vec3(0.0f)};
+    constexpr int lamps = 4;
+    constexpr float apart = 4.0f;
+    for (int i = 0; i < lamps; ++i)
+    {
+        PointLight lamp;
+        lamp.position = glm::vec3(apart * static_cast<float>(i), 2.0f, 0.0f);
+        lamp.castsShadow = true;
+        data.pointLights.push_back(lamp);
+    }
+    const auto facesDrawnAt = [&](float x)
+    {
+        m_renderer->renderScene(data, Camera(glm::vec3(x, 2.0f, 0.0f), -90.0f, 0.0f), 1.0f);
+        constexpr int mainViewDraws = 1;
+        return m_renderer->getCullingStats().drawCalls - mainViewDraws;
+    };
+
+    ASSERT_EQ(facesDrawnAt(0.0f), 12) << "both maps are drawn the first time";
+    int total = 0;
+    for (float x = 0.25f; x <= apart * (lamps - 1); x += 0.25f)
+    {
+        const int drawn = facesDrawnAt(x);
+        EXPECT_LE(drawn, 6) << "a lamp that stayed chosen was drawn again at x = " << x;
+        total += drawn;
+    }
+    EXPECT_EQ(total, 12) << "two lamps came into reach, six faces each";
+
+    // Halfway between the first lamp and the third, which are equally far.
+    facesDrawnAt(apart);
+    for (const float step : {0.1f, -0.1f, 0.1f, -0.1f})
+    {
+        EXPECT_EQ(facesDrawnAt(apart + step), 0) << "at " << step << " from the middle";
+    }
+}
+
 TEST_F(PointShadowInstancingTest, AnUnchangedLightAndSceneRedrawNothing)
 {
     const glm::vec3 light(0.0f);

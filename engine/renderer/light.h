@@ -10,6 +10,11 @@
 namespace Vestige
 {
 
+/// @brief The ambient light of a scene without a directional light, on surfaces
+///        that no baked or sky lighting reaches and in fog alike. Neutral and
+///        faint, so such a scene is dark but not black.
+constexpr float AMBIENT_WITHOUT_SUN = 0.03f;
+
 /// @brief A directional light (like the sun) — parallel rays, no position.
 struct DirectionalLight
 {

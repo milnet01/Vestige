@@ -51,6 +51,8 @@
 namespace Vestige
 {
 
+class ParticleRenderer;
+
 /// @brief Manages OpenGL rendering state and draw operations.
 class Renderer
 {
@@ -650,11 +652,11 @@ public:
     /// The resolve FBOs are overwritten again in endFrame() — safe to use mid-frame.
     void resolveSceneForWater();
 
-    /// @brief Copies the depth drawn so far this frame to a sampleable texture,
-    ///        for a pass that draws into the scene target and reads its depth.
-    ///        The scene target is bound again after.
-    /// @return The texture getResolvedDepthTexture() names, or 0.
-    GLuint resolveSceneDepth();
+    /// @brief Draws the scene's CPU particles into the scene target. They fade
+    ///        out against the depth drawn so far this frame. Call after
+    ///        everything solid, before endFrame().
+    void drawParticles(ParticleRenderer& particles, const SceneRenderData& renderData,
+                       const Camera& camera);
 
     /// @brief Gets the resolved scene color texture ID (from last resolveSceneForWater call).
     /// @return OpenGL texture ID, or 0 if not available.
@@ -716,6 +718,11 @@ private:
     /// @brief Copies the scene target's depth to m_resolveDepthFbo. Leaves
     ///        framebuffer 0 bound.
     void copySceneDepth();
+    /// @brief The ambient light where nothing baked or from the sky reaches:
+    ///        the sun's, or AMBIENT_WITHOUT_SUN.
+    glm::vec3 sceneAmbient() const;
+    /// @brief Binds an empty texture to each unit the SH probe grid samples.
+    void bindSHGridFallbacks();
     /// @brief Binds what screen_quad.frag.glsl's scene-effects stage reads:
     ///        SSAO, contact shadows, fog and the underwater tint.
     void uploadSceneEffects(bool volumetricActive);
@@ -748,8 +755,15 @@ private:
     ///        highest number in a scene.
     void warnIfLightsDropped(size_t pointLights, size_t spotLights);
     /// @brief Draws the shadow maps a probe bake samples (3D_E-0731): the sun's,
-    ///        fitted to everything that casts, and the point lights'.
-    void renderBakeShadows(const SceneRenderData& renderData, const Camera& camera);
+    ///        fitted to everything that casts, and the point lights' for a probe
+    ///        at @p probePosition. Before each further probe, call
+    ///        renderBakePointShadowsFor().
+    void renderBakeShadows(const SceneRenderData& renderData, const Camera& camera,
+                           const glm::vec3& probePosition);
+    /// @brief Gives a bake's point shadow maps to the lights nearest this
+    ///        probe, so a probe's light does not depend on where the camera
+    ///        stands. Draws only the maps whose light changed.
+    void renderBakePointShadowsFor(const glm::vec3& probePosition);
     /// @brief Points every sampler unit a probe capture may have left bound
     ///        at its fallback texture, after captureLightProbe and captureSHGrid.
     void bindCaptureSamplerFallbacks();
@@ -765,7 +779,9 @@ private:
     /// batch, whether a changed face draws it. True if any face changed
     /// (3D_E-1209).
     bool findChangedPointShadowFaces(const std::vector<int>& shadowCasters);
-    void selectShadowCastingPointLights();
+    /// @brief Fills m_shadowCasters for m_shadowCasterEye; the margin is
+    ///        selectShadowCastersFromLights()'s.
+    void selectShadowCastingPointLights(float takeoverMargin = POINT_SHADOW_TAKEOVER_MARGIN);
     /// @brief Creates the TAA or SMAA targets for the current mode if they do
     ///        not exist yet; at the render-target size.
     void createAntiAliasTargets();
@@ -1037,8 +1053,12 @@ private:
     // Reusable per-frame vectors (avoid allocation every frame)
     std::vector<SceneRenderData::RenderItem> m_culledItems;
     std::vector<SceneRenderData::RenderItem> m_sortedTransparentItems;
+    /// The index in m_pointLights of the light each point shadow map serves.
     std::vector<int> m_shadowCasters;
-    /// Where the camera was when the point shadow maps were last drawn.
+    /// Where those lights stand, to find them again in the next frame's list.
+    std::vector<glm::vec3> m_shadowCasterPositions;
+    /// Where the camera, or the probe a bake captures, was when the point
+    /// shadow maps were last drawn.
     glm::vec3 m_shadowCasterEye = glm::vec3(0.0f);
     std::vector<SceneRenderData::RenderItem> m_shadowCasterItems;
     std::vector<SceneRenderData::RenderItem> m_cascadeCulledCasters;
