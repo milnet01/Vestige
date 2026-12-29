@@ -30198,7 +30198,16 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
 - 📋 [3D_E-S0802] **Steam achievements (if applicable)**
   Kind: implement.
 
-- 📋 [3D_E-S0803] **Installer/packaging for Windows**
+- 🚧 [3D_E-S0803] **Installer/packaging for Windows**
+  User, 2026-12-29: Windows gets an installer, offered both as an .exe and
+  as a .msi, each with an install wizard "with all the relevant options that
+  go with that". Linux keeps the AppImage as its easy route.
+  To settle in the spec: who it installs for and where, what the updater does
+  with an installed copy, and what uninstalling leaves behind.
+  Done when: on the Windows computer each installer installs, starts,
+  updates and uninstalls Vestige, and no file the user made is lost.
+  **Layman:** On Windows, a normal setup program puts Vestige on the computer, with a Start menu entry and a clean uninstall.
+  Source: user-request-2026-12-29.
   Kind: implement.
 
 - 📋 [3D_E-S0804] **Linux AppImage or Flatpak packaging**

@@ -74,7 +74,7 @@ Notable groupings (as of 2026-05-18):
 30 files. Cross-cutting tech/feature research and topic-level designs that
 don't bind to a single phase number. Topics include cloth, foliage, GI,
 particles, water, BVH collision, character control, motion matching, scene
-serialization, undo/redo, perf overlay, the Tabernacle reference set, and
+serialization, undo/redo, perf overlay, living NPCs, the Tabernacle reference set, and
 the Formula Workbench self-learning roadmap. Browse the directory or grep
 by keyword.
 
