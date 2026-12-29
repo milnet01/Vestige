@@ -156,19 +156,46 @@ TEST_F(PlayerGamepad, InvertingTheGamepadIsNotInvertingTheMouse_1561)
     EXPECT_LT(turnUp(), -0.01f);
 }
 
-// Play captures the mouse; where the pointer was before that is no movement.
+// Play captures the mouse and a menu or Stop frees it again. GLFW may report no
+// position in between, and counts from another place each time.
 TEST_F(PlayerGamepad, CapturingTheMouseDoesNotTurnTheView_1579)
 {
+    const auto turnedBy = [this](bool isWalking)
+    {
+        const float before = m_camera.getYaw();
+        if (isWalking)
+        {
+            m_player->processLookOnly(FRAME);  // the physics walker moves the player
+        }
+        else
+        {
+            m_player->update(FRAME);
+        }
+        m_input->update();
+        return m_camera.getYaw() - before;
+    };
     mouseAt(10.0, 10.0);
-    mouseAt(12.0, 10.0);
-    EXPECT_EQ(m_input->getMouseDelta(), glm::vec2(2.0f, 0.0f));
     m_input->update();
+    for (const bool isWalking : {false, true})
+    {
+        m_input->setCursorEnabled(false);  // Play
+        mouseAt(500.0, 400.0);
+        EXPECT_EQ(turnedBy(isWalking), 0.0f) << "on Play, walking " << isWalking;
+        mouseAt(5000.0, 400.0);
+        EXPECT_GT(turnedBy(isWalking), 1.0f) << "the mouse must still turn the view";
 
-    glfwSetInputMode(m_window.get(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-    m_input->update();
-    mouseAt(500.0, 400.0);
-    EXPECT_EQ(m_input->getMouseDelta(), glm::vec2(0.0f, 0.0f)) << "the view jumps";
-    mouseAt(501.0, 400.0);
-    EXPECT_EQ(m_input->getMouseDelta(), glm::vec2(1.0f, 0.0f));
-    glfwSetInputMode(m_window.get(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        m_input->setCursorEnabled(true);  // the pause menu, or Stop
+        m_input->setCursorEnabled(false);
+        mouseAt(301.0, 200.0);
+        EXPECT_EQ(turnedBy(isWalking), 0.0f) << "after a pause, walking " << isWalking;
+        m_input->setCursorEnabled(false);  // no change, so no new starting point
+        mouseAt(311.0, 200.0);
+        EXPECT_GT(turnedBy(isWalking), 0.0f);
+
+        mouseAt(900.0, 200.0);
+        m_input->setCursorEnabled(true);
+        EXPECT_EQ(turnedBy(isWalking), 0.0f) << "movement from before the change";
+        mouseAt(40.0, 30.0);
+        EXPECT_EQ(turnedBy(isWalking), 0.0f) << "on Stop";
+    }
 }

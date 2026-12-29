@@ -1028,7 +1028,7 @@ bool Engine::initialize(const EngineConfig& config)
     // Startup mode — editor (default) or play (CLI `--play`).
     if (m_editor && !config.startInPlayMode)
     {
-        m_window->setCursorEnabled(true);
+        m_inputManager->setCursorEnabled(true);
         m_isCursorCaptured = false;
         m_controller->setEnabled(false);
     }
@@ -1040,7 +1040,7 @@ bool Engine::initialize(const EngineConfig& config)
         {
             m_editor->setMode(EditorMode::PLAY);
         }
-        m_window->setCursorEnabled(false);
+        m_inputManager->setCursorEnabled(false);
         m_isCursorCaptured = true;
         m_controller->setEnabled(true);
     }
@@ -1192,7 +1192,7 @@ bool Engine::initialize(const EngineConfig& config)
                 {
                     // No editor: toggle cursor capture as before
                     m_isCursorCaptured = !m_isCursorCaptured;
-                    m_window->setCursorEnabled(!m_isCursorCaptured);
+                    m_inputManager->setCursorEnabled(!m_isCursorCaptured);
                     m_controller->setEnabled(m_isCursorCaptured);
                 }
                 break;
@@ -1822,7 +1822,7 @@ void Engine::syncCursorToGameScreen()
     }
     const bool menu = suppressesWorldInput(m_uiSystem->getCurrentScreen());
     m_isCursorCaptured = !menu;
-    m_window->setCursorEnabled(menu);
+    m_inputManager->setCursorEnabled(menu);
     m_controller->setEnabled(!menu);
 }
 
@@ -1998,7 +1998,7 @@ bool Engine::run()
         {
             m_editor->setMode(EditorMode::PLAY);
             m_isCursorCaptured = true;
-            m_window->setCursorEnabled(false);
+            m_inputManager->setCursorEnabled(false);
         }
         m_controller->setEnabled(false);
         m_visualTestRunner.start("Testing/visual_tests");
@@ -2018,7 +2018,7 @@ bool Engine::run()
             {
                 m_editor->setMode(EditorMode::PLAY);
                 m_isCursorCaptured = true;
-                m_window->setCursorEnabled(false);
+                m_inputManager->setCursorEnabled(false);
             }
             m_controller->setEnabled(false);
             Logger::info("Demo fly-through: "
@@ -3069,7 +3069,7 @@ void Engine::toggleEditorMode()
     m_editor->toggleMode();
     bool isPlayMode = (m_editor->getMode() == EditorMode::PLAY);
     m_isCursorCaptured = isPlayMode;
-    m_window->setCursorEnabled(!isPlayMode);
+    m_inputManager->setCursorEnabled(!isPlayMode);
     m_controller->setEnabled(isPlayMode);
 
     if (isPlayMode)

@@ -43,6 +43,12 @@ public:
     ///        tracked key when the window has lost focus since the last call.
     void update();
 
+    /// @brief Shows the mouse cursor, or captures it to turn the view. Call
+    ///        this, never GLFW: the next position reported is then a starting
+    ///        point and not a movement.
+    /// @param isEnabled True to show the cursor, false to capture it.
+    void setCursorEnabled(bool isEnabled);
+
     /// @brief Reads every connected gamepad. Call once per frame, after the
     ///        window's events; the binding queries below answer from this.
     void pollGamepads();
@@ -122,7 +128,6 @@ private:
     glm::vec2 m_mouseDelta;
     glm::vec2 m_scrollDelta;
     bool m_isFirstMouse;    ///< The next position is only a starting point for the movement.
-    int m_cursorMode = 0;   ///< GLFW's cursor mode at the last position; 0 before the first.
 
     // Phase 10.9 Slice 9 I1 — scancode-indexed key state, fed by
     // keyCallback. Replaces the prior `glfwGetKey(window, keycode)`

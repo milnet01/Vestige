@@ -70,10 +70,6 @@ public:
     /// @brief Gets the raw GLFW window pointer (for subsystems that need it).
     GLFWwindow* getHandle() const;
 
-    /// @brief Enables or disables the mouse cursor (for FPS-style controls).
-    /// @param isEnabled True to show the cursor, false to capture it.
-    void setCursorEnabled(bool isEnabled);
-
     /// @brief Saves the window's position and size to a config file; in
     ///        fullscreen, those it had before.
     /// Call on shutdown so the window restores its state next launch.

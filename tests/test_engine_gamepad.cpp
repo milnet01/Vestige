@@ -5,6 +5,7 @@
 /// @brief 3D_E-1628: the engine's own handling of gamepad buttons, in menus and
 ///        for its hotkeys. A stand-in gamepad and no engine start-up.
 #include "core/engine.h"
+#include "core/first_person_controller.h"
 #include "core/input_manager.h"
 #include "core/system_events.h"
 #include "gl_test_fixture.h"
@@ -81,6 +82,14 @@ protected:
 
     void enableGameScreens(bool enabled) { m_engine->m_enableGameScreens = enabled; }
 
+    void addPlayer()
+    {
+        m_engine->m_controller =
+            std::make_unique<FirstPersonController>(*m_engine->m_camera, input());
+    }
+
+    void syncCursor() { m_engine->syncCursorToGameScreen(); }
+
     bool takeScreenshotRequest()
     {
         const bool wasAsked = m_engine->m_isScreenshotAsked;
@@ -117,6 +126,33 @@ TEST_F(EngineGamepadTest, StartOpensAndClosesThePauseMenu_1628)
     m_ui.setRootScreen(GameScreen::Playing);
     press(GLFW_GAMEPAD_BUTTON_START);
     EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Playing);
+}
+
+// The pause menu frees the mouse and closing it captures it, without the mouse
+// having moved.
+TEST_F(EngineGamepadTest, APauseDoesNotTurnTheView_1579)
+{
+    const auto mouseAt = [this](double x)
+    {
+        const GLFWcursorposfun report = glfwSetCursorPosCallback(m_window.get(), nullptr);
+        glfwSetCursorPosCallback(m_window.get(), report);
+        report(m_window.get(), x, 0.0);
+    };
+    addPlayer();
+    m_ui.setRootScreen(GameScreen::Playing);
+    syncCursor();
+    mouseAt(0.0);
+    mouseAt(9000.0);
+    input().update();
+
+    m_ui.setRootScreen(GameScreen::Paused);
+    syncCursor();
+    EXPECT_EQ(glfwGetInputMode(m_window.get(), GLFW_CURSOR), GLFW_CURSOR_NORMAL);
+    m_ui.setRootScreen(GameScreen::Playing);
+    syncCursor();
+    EXPECT_EQ(glfwGetInputMode(m_window.get(), GLFW_CURSOR), GLFW_CURSOR_DISABLED);
+    mouseAt(30.0);
+    EXPECT_EQ(input().getMouseDelta(), glm::vec2(0.0f)) << "the view jumps";
 }
 
 TEST_F(EngineGamepadTest, MenuButtonsReachTheMenuAndBNeverEndsTheGame_1628)

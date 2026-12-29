@@ -195,12 +195,6 @@ GLFWwindow* Window::getHandle() const
     return m_handle;
 }
 
-void Window::setCursorEnabled(bool isEnabled)
-{
-    glfwSetInputMode(m_handle, GLFW_CURSOR,
-        isEnabled ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
-}
-
 void Window::framebufferSizeCallback(GLFWwindow* /*window*/, int width, int height)
 {
     if (s_instance)
