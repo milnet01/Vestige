@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <utility>
 
 namespace Vestige
 {
@@ -21,7 +23,6 @@ FirstPersonController::FirstPersonController(Camera& camera, InputManager& input
     , m_inputManager(inputManager)
     , m_config(config)
     , m_isEnabled(true)
-    , m_isGamepadSprinting(false)
     , m_gamepadId(-1)
 {
     m_camera.setSensitivity(config.mouseSensitivity);
@@ -30,8 +31,16 @@ FirstPersonController::FirstPersonController(Camera& camera, InputManager& input
     // 3D_E-0628b — movement reads the binding layer, never a raw key, so
     // there must always be a map. Engine replaces this with the shared
     // one via setActionMap; an embedder without an Engine keeps it.
-    buildDefaultActionMap();
+    addPlayerActions(m_defaultActionMap);
     m_actionMap = &m_defaultActionMap;
+    m_bindingProbe = [this](const InputBinding& binding)
+    {
+        // Asking every joystick slot for each binding costs; without a pad
+        // there is nothing to ask.
+        const bool isPad = binding.device == InputDevice::Gamepad
+            || binding.device == InputDevice::GamepadAxis;
+        return (isPad && m_gamepadId < 0) ? 0.0f : m_inputManager.bindingAxisValue(binding);
+    };
 
     // Check for connected gamepads
     for (int i = GLFW_JOYSTICK_1; i <= GLFW_JOYSTICK_LAST; i++)
@@ -54,46 +63,20 @@ void FirstPersonController::update(float deltaTime, const std::vector<AABB>& col
         return;
     }
 
-    // Check for gamepad connection changes — rate-limited per Pe7.
-    if (m_gamepadId < 0)
-    {
-        if (tickJoystickScanTimer(deltaTime))
-        {
-            for (int i = GLFW_JOYSTICK_1; i <= GLFW_JOYSTICK_LAST; i++)
-            {
-                if (glfwJoystickIsGamepad(i))
-                {
-                    m_gamepadId = i;
-                    const char* name = glfwGetGamepadName(i);
-                    Logger::info("Gamepad connected: " + std::string(name ? name : "Unknown"));
-                    break;
-                }
-            }
-        }
-    }
-    else if (!glfwJoystickPresent(m_gamepadId))
-    {
-        Logger::info("Gamepad disconnected");
-        m_gamepadId = -1;
-        m_isGamepadSprinting = false;  // a bumper held while unplugging (lane-02 lead)
-    }
-
-    glm::vec3 moveDir(0.0f);
-
-    // Gather input from all sources
-    processKeyboardMovement(deltaTime, moveDir);
+    updateGamepadConnection(deltaTime);
     processMouseLook();
-    processGamepad(deltaTime, moveDir);
+    processLookActions(deltaTime);
+
     // Walk mode moves on the ground: its vertical input is dropped before
     // normalising, or W+Space walked at 0.707x (lane-02 lead).
-    moveDir = normalizedMoveDirection(moveDir, !m_walkMode);
+    const glm::vec3 moveDir = normalizedMoveDirection(readMoveDirection(), !m_walkMode);
 
     // Apply movement
     if (glm::length(moveDir) > 0.0f || m_walkMode)
     {
         // Sprint check
         float speed = m_config.moveSpeed;
-        if (movementActionDown(MovementActions::Sprint) || m_isGamepadSprinting)
+        if (activation(MovementActions::Sprint) >= AXIS_DIGITAL_THRESHOLD)
         {
             speed *= m_config.sprintMultiplier;
         }
@@ -147,64 +130,79 @@ void FirstPersonController::update(float deltaTime, const std::vector<AABB>& col
     }
 }
 
-void FirstPersonController::buildDefaultActionMap()
+void addPlayerActions(InputActionMap& map)
 {
-    // 3D_E-0628b. Bindings are stored as SCANCODES, matching what Engine
-    // registers: a scancode names the physical key, so WASD stays under
-    // the same fingers on AZERTY and Dvorak.
-    auto add = [this](const char* id, const char* label, int glfwKey)
+    // Bindings are stored as SCANCODES: a scancode names the physical key, so
+    // WASD stays under the same fingers on AZERTY and Dvorak.
+    const auto add = [&map](const char* category, const char* id, const char* label,
+                            const InputBinding& key, const InputBinding& pad)
     {
-        InputAction a;
-        a.id       = id;
-        a.label    = label;
-        a.category = "Movement";
-        a.primary  = InputBinding::scancode(glfwGetKeyScancode(glfwKey));
-        m_defaultActionMap.addAction(a);
+        InputAction action;
+        action.id = id;
+        action.label = label;
+        action.category = category;
+        action.primary = key;
+        action.gamepad = pad;
+        map.addAction(action);
     };
-    add(MovementActions::Forward,  "Move forward",       GLFW_KEY_W);
-    add(MovementActions::Backward, "Move backward",      GLFW_KEY_S);
-    add(MovementActions::Left,     "Move left",          GLFW_KEY_A);
-    add(MovementActions::Right,    "Move right",         GLFW_KEY_D);
-    add(MovementActions::Up,       "Move up / jump",     GLFW_KEY_SPACE);
-    add(MovementActions::Down,     "Move down / crouch", GLFW_KEY_LEFT_SHIFT);
-    add(MovementActions::Sprint,   "Sprint",             GLFW_KEY_LEFT_CONTROL);
+    const auto key = [](int glfwKey) { return InputBinding::scancode(glfwGetKeyScancode(glfwKey)); };
+    const auto axis = [](int glfwAxis, int sign) { return InputBinding::gamepadAxis(glfwAxis, sign); };
+
+    // A stick pushed forward reads negative on its Y axis.
+    add("Movement", MovementActions::Forward,  "Move forward",       key(GLFW_KEY_W),
+        axis(GLFW_GAMEPAD_AXIS_LEFT_Y, -1));
+    add("Movement", MovementActions::Backward, "Move backward",      key(GLFW_KEY_S),
+        axis(GLFW_GAMEPAD_AXIS_LEFT_Y, +1));
+    add("Movement", MovementActions::Left,     "Move left",          key(GLFW_KEY_A),
+        axis(GLFW_GAMEPAD_AXIS_LEFT_X, -1));
+    add("Movement", MovementActions::Right,    "Move right",         key(GLFW_KEY_D),
+        axis(GLFW_GAMEPAD_AXIS_LEFT_X, +1));
+    add("Movement", MovementActions::Up,       "Move up / jump",     key(GLFW_KEY_SPACE),
+        axis(GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER, +1));
+    add("Movement", MovementActions::Down,     "Move down / crouch", key(GLFW_KEY_LEFT_SHIFT),
+        axis(GLFW_GAMEPAD_AXIS_LEFT_TRIGGER, +1));
+    add("Movement", MovementActions::Sprint,   "Sprint",             key(GLFW_KEY_LEFT_CONTROL),
+        InputBinding::gamepad(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER));
+    add("Look", LookActions::Up,    "Look up",    InputBinding::none(),
+        axis(GLFW_GAMEPAD_AXIS_RIGHT_Y, -1));
+    add("Look", LookActions::Down,  "Look down",  InputBinding::none(),
+        axis(GLFW_GAMEPAD_AXIS_RIGHT_Y, +1));
+    add("Look", LookActions::Left,  "Look left",  InputBinding::none(),
+        axis(GLFW_GAMEPAD_AXIS_RIGHT_X, -1));
+    add("Look", LookActions::Right, "Look right", InputBinding::none(),
+        axis(GLFW_GAMEPAD_AXIS_RIGHT_X, +1));
 }
 
-bool FirstPersonController::movementActionDown(const char* actionId) const
+float FirstPersonController::activation(const char* actionId) const
 {
-    // 3D_E-0628b. Always through the binding layer — never a raw key
-    // poll. `engine/input`'s spec 12 forbids a raw poll reachable from
-    // gameplay code, and m_actionMap is never null, so there is no
-    // branch here that could reintroduce one.
-    return m_inputManager.isActionDown(*m_actionMap, actionId);
+    // Always through the binding layer, never a raw key poll: engine/input's
+    // spec § 12 forbids one reachable from gameplay code (3D_E-0628b).
+    return axisValue(*m_actionMap, actionId, [this](const InputBinding& binding)
+    {
+        const float value = m_bindingProbe(binding);
+        if (binding.device != InputDevice::GamepadAxis)
+        {
+            return value;
+        }
+        switch (unpackGamepadAxisIndex(binding.code))
+        {
+            case GLFW_GAMEPAD_AXIS_LEFT_X:
+            case GLFW_GAMEPAD_AXIS_LEFT_Y:
+                return applyDeadzone(value, m_config.gamepadDeadzoneLeft);
+            case GLFW_GAMEPAD_AXIS_RIGHT_X:
+            case GLFW_GAMEPAD_AXIS_RIGHT_Y:
+                return applyDeadzone(value, m_config.gamepadDeadzoneRight);
+            default:
+                return applyDeadzone(value, 0.0f);  // a trigger rests at 0
+        }
+    });
 }
 
-void FirstPersonController::processKeyboardMovement(float /*deltaTime*/, glm::vec3& moveDir)
+glm::vec3 FirstPersonController::readMoveDirection() const
 {
-    if (movementActionDown(MovementActions::Forward))
-    {
-        moveDir.z += 1.0f;
-    }
-    if (movementActionDown(MovementActions::Backward))
-    {
-        moveDir.z -= 1.0f;
-    }
-    if (movementActionDown(MovementActions::Right))
-    {
-        moveDir.x += 1.0f;
-    }
-    if (movementActionDown(MovementActions::Left))
-    {
-        moveDir.x -= 1.0f;
-    }
-    if (movementActionDown(MovementActions::Up))
-    {
-        moveDir.y += 1.0f;
-    }
-    if (movementActionDown(MovementActions::Down))
-    {
-        moveDir.y -= 1.0f;
-    }
+    return {activation(MovementActions::Right) - activation(MovementActions::Left),
+            activation(MovementActions::Up) - activation(MovementActions::Down),
+            activation(MovementActions::Forward) - activation(MovementActions::Backward)};
 }
 
 void FirstPersonController::processMouseLook()
@@ -219,48 +217,42 @@ void FirstPersonController::processMouseLook()
     }
 }
 
-void FirstPersonController::processGamepad(float deltaTime, glm::vec3& moveDir)
+void FirstPersonController::processLookActions(float deltaTime)
 {
-    if (m_gamepadId < 0)
+    const float right = activation(LookActions::Right) - activation(LookActions::Left);
+    const float up = activation(LookActions::Up) - activation(LookActions::Down);
+    if (right != 0.0f || up != 0.0f)
     {
-        m_isGamepadSprinting = false;
+        const float turn = m_config.gamepadLookSensitivity * deltaTime;
+        m_camera.rotate(right * turn, (m_config.gamepadInvertY ? -up : up) * turn);
+    }
+}
+
+void FirstPersonController::updateGamepadConnection(float deltaTime)
+{
+    if (m_gamepadId >= 0)
+    {
+        if (!glfwJoystickPresent(m_gamepadId))
+        {
+            Logger::info("Gamepad disconnected");
+            m_gamepadId = -1;
+        }
         return;
     }
-
-    GLFWgamepadstate state;
-    if (!glfwGetGamepadState(m_gamepadId, &state))
+    if (!tickJoystickScanTimer(deltaTime))
     {
         return;
     }
-
-    // Left stick — movement
-    float leftX = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_LEFT_X], m_config.gamepadDeadzoneLeft);
-    float leftY = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_LEFT_Y], m_config.gamepadDeadzoneLeft);
-
-    if (leftX != 0.0f || leftY != 0.0f)
+    for (int i = GLFW_JOYSTICK_1; i <= GLFW_JOYSTICK_LAST; i++)
     {
-        moveDir.x += leftX;
-        moveDir.z -= leftY;  // GLFW Y axis is inverted
+        if (glfwJoystickIsGamepad(i))
+        {
+            m_gamepadId = i;
+            const char* name = glfwGetGamepadName(i);
+            Logger::info("Gamepad connected: " + std::string(name ? name : "Unknown"));
+            break;
+        }
     }
-
-    // Right stick — camera look
-    float rightX = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_RIGHT_X], m_config.gamepadDeadzoneRight);
-    float rightY = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y], m_config.gamepadDeadzoneRight);
-
-    if (rightX != 0.0f || rightY != 0.0f)
-    {
-        float lookSpeed = m_config.gamepadLookSensitivity * deltaTime;
-        const float pitch = m_config.invertY ? rightY : -rightY;
-        m_camera.rotate(rightX * lookSpeed, pitch * lookSpeed);
-    }
-
-    // Triggers — up/down
-    float leftTrigger = (state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] + 1.0f) * 0.5f;
-    float rightTrigger = (state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] + 1.0f) * 0.5f;
-    moveDir.y += rightTrigger - leftTrigger;
-
-    // Sprint with left bumper
-    m_isGamepadSprinting = state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] != 0;
 }
 
 void FirstPersonController::applyTerrainCollision(glm::vec3& newPosition, float deltaTime)
@@ -370,6 +362,16 @@ void FirstPersonController::setInvertY(bool invert)
     m_config.invertY = invert;
 }
 
+void FirstPersonController::setGamepadInvertY(bool invert)
+{
+    m_config.gamepadInvertY = invert;
+}
+
+void FirstPersonController::setBindingProbe(std::function<float(const InputBinding&)> probe)
+{
+    m_bindingProbe = std::move(probe);
+}
+
 void FirstPersonController::setGamepadDeadzones(float left, float right)
 {
     m_config.gamepadDeadzoneLeft = left;
@@ -378,7 +380,7 @@ void FirstPersonController::setGamepadDeadzones(float left, float right)
 
 void FirstPersonController::setActionMap(const InputActionMap* map)
 {
-    // Never leave it null — movementActionDown dereferences it, and the
+    // Never leave it null — activation() dereferences it, and the
     // whole point of 3D_E-0628b is that there is no raw-key path to fall
     // back to. A null argument means "go back to the built-in map".
     m_actionMap = (map != nullptr) ? map : &m_defaultActionMap;
@@ -464,52 +466,9 @@ void FirstPersonController::processLookOnly(float deltaTime)
         return;
     }
 
-    // Check for gamepad connection changes (same as in update()) —
-    // rate-limited per Pe7.
-    if (m_gamepadId < 0)
-    {
-        if (tickJoystickScanTimer(deltaTime))
-        {
-            for (int i = GLFW_JOYSTICK_1; i <= GLFW_JOYSTICK_LAST; i++)
-            {
-                if (glfwJoystickIsGamepad(i))
-                {
-                    m_gamepadId = i;
-                    const char* name = glfwGetGamepadName(i);
-                    Logger::info("Gamepad connected: " + std::string(name ? name : "Unknown"));
-                    break;
-                }
-            }
-        }
-    }
-    else if (!glfwJoystickPresent(m_gamepadId))
-    {
-        Logger::info("Gamepad disconnected");
-        m_gamepadId = -1;
-        m_isGamepadSprinting = false;  // a bumper held while unplugging (lane-02 lead)
-    }
-
-    // Mouse look
+    updateGamepadConnection(deltaTime);
     processMouseLook();
-
-    // Gamepad right-stick look only
-    if (m_gamepadId >= 0)
-    {
-        GLFWgamepadstate state;
-        if (glfwGetGamepadState(m_gamepadId, &state))
-        {
-            float rightX = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_RIGHT_X],
-                                         m_config.gamepadDeadzoneRight);
-            float rightY = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y],
-                                         m_config.gamepadDeadzoneRight);
-            if (rightX != 0.0f || rightY != 0.0f)
-            {
-                float lookSpeed = m_config.gamepadLookSensitivity * deltaTime;
-                const float pitch = m_config.invertY ? rightY : -rightY;
-                m_camera.rotate(rightX * lookSpeed, pitch * lookSpeed);
-            }
-        }
-    }
+    processLookActions(deltaTime);
 }
 
 glm::vec3 FirstPersonController::computeDesiredVelocity(float /*deltaTime*/)
@@ -519,49 +478,10 @@ glm::vec3 FirstPersonController::computeDesiredVelocity(float /*deltaTime*/)
         return glm::vec3(0.0f);
     }
 
-    glm::vec3 moveDir(0.0f);
-    if (m_gamepadId < 0)
-    {
-        m_isGamepadSprinting = false;  // no pad: no pad sprint (lane-02 lead)
-    }
-
-    // Keyboard movement — same action routing as processKeyboardMovement
-    // (3D_E-0628b); this path serves the physics character controller.
-    if (movementActionDown(MovementActions::Forward))  moveDir.z += 1.0f;
-    if (movementActionDown(MovementActions::Backward)) moveDir.z -= 1.0f;
-    if (movementActionDown(MovementActions::Right))    moveDir.x += 1.0f;
-    if (movementActionDown(MovementActions::Left))     moveDir.x -= 1.0f;
-    if (movementActionDown(MovementActions::Up))       moveDir.y += 1.0f;
-    if (movementActionDown(MovementActions::Down))     moveDir.y -= 1.0f;
-
-    // Gamepad left-stick movement + triggers
-    if (m_gamepadId >= 0)
-    {
-        GLFWgamepadstate state;
-        if (glfwGetGamepadState(m_gamepadId, &state))
-        {
-            float leftX = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_LEFT_X],
-                                        m_config.gamepadDeadzoneLeft);
-            float leftY = applyDeadzone(state.axes[GLFW_GAMEPAD_AXIS_LEFT_Y],
-                                        m_config.gamepadDeadzoneLeft);
-            if (leftX != 0.0f || leftY != 0.0f)
-            {
-                moveDir.x += leftX;
-                moveDir.z -= leftY;
-            }
-
-            float leftTrigger = (state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] + 1.0f) * 0.5f;
-            float rightTrigger = (state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] + 1.0f) * 0.5f;
-            moveDir.y += rightTrigger - leftTrigger;
-
-            m_isGamepadSprinting = state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] != 0;
-        }
-    }
-
     // The physics character keeps its vertical input. A NaN trigger used to
     // pass the length check (NaN < x is false) and reach Jolt as a NaN
     // velocity (lane-02 lead).
-    moveDir = normalizedMoveDirection(moveDir, /*keepVertical=*/true);
+    const glm::vec3 moveDir = normalizedMoveDirection(readMoveDirection(), /*keepVertical=*/true);
     if (moveDir == glm::vec3(0.0f))
     {
         return glm::vec3(0.0f);
@@ -569,7 +489,7 @@ glm::vec3 FirstPersonController::computeDesiredVelocity(float /*deltaTime*/)
 
     // Sprint speed
     float speed = m_config.moveSpeed;
-    if (movementActionDown(MovementActions::Sprint) || m_isGamepadSprinting)
+    if (activation(MovementActions::Sprint) >= AXIS_DIGITAL_THRESHOLD)
     {
         speed *= m_config.sprintMultiplier;
     }

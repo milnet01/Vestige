@@ -79,6 +79,7 @@
   "ui.settings.audio.headphone_3d": "Τρισδιάστατος ήχος ακουστικών",
   "ui.settings.controls.mouse_sensitivity": "Ευαισθησία ποντικιού",
   "ui.settings.controls.invert_mouse": "Αντιστροφή κατακόρυφου άξονα ποντικιού",
+  "ui.settings.controls.invert_gamepad": "Αντιστροφή κατακόρυφου άξονα χειριστηρίου",
   "ui.settings.controls.left_dead_zone": "Νεκρή ζώνη αριστερού μοχλού",
   "ui.settings.controls.right_dead_zone": "Νεκρή ζώνη δεξιού μοχλού",
   "ui.settings.accessibility.ui_scale": "Κλίμακα διεπαφής",

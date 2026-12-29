@@ -226,6 +226,7 @@ bool ControlsSettings::operator==(const ControlsSettings& o) const
 {
     return mouseSensitivity     == o.mouseSensitivity
         && invertY              == o.invertY
+        && gamepadInvertY       == o.gamepadInvertY
         && gamepadDeadzoneLeft  == o.gamepadDeadzoneLeft
         && gamepadDeadzoneRight == o.gamepadDeadzoneRight
         && bindings             == o.bindings;
@@ -527,6 +528,7 @@ json controlsToJson(const ControlsSettings& c)
     return json{
         {"mouseSensitivity",     c.mouseSensitivity},
         {"invertY",              c.invertY},
+        {"gamepadInvertY",       c.gamepadInvertY},
         {"gamepadDeadzoneLeft",  c.gamepadDeadzoneLeft},
         {"gamepadDeadzoneRight", c.gamepadDeadzoneRight},
         {"bindings",             bindings},
@@ -537,6 +539,7 @@ void controlsFromJson(const json& j, ControlsSettings& c)
 {
     c.mouseSensitivity     = readOr(j, "mouseSensitivity",     c.mouseSensitivity);
     c.invertY              = readOr(j, "invertY",              c.invertY);
+    c.gamepadInvertY       = readOr(j, "gamepadInvertY",       c.gamepadInvertY);
     c.gamepadDeadzoneLeft  = readOr(j, "gamepadDeadzoneLeft",  c.gamepadDeadzoneLeft);
     c.gamepadDeadzoneRight = readOr(j, "gamepadDeadzoneRight", c.gamepadDeadzoneRight);
 

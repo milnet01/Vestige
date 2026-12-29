@@ -715,6 +715,7 @@ void applyControls(const ControlsSettings& controls, ControlsApplySink& sink)
 {
     sink.setMouseSensitivity(controls.mouseSensitivity);
     sink.setInvertY(controls.invertY);
+    sink.setGamepadInvertY(controls.gamepadInvertY);
     sink.setGamepadDeadzones(controls.gamepadDeadzoneLeft,
                              controls.gamepadDeadzoneRight);
 }
@@ -733,6 +734,11 @@ void ControllerControlsApplySink::setMouseSensitivity(float sensitivity)
 void ControllerControlsApplySink::setInvertY(bool invert)
 {
     m_controller.setInvertY(invert);
+}
+
+void ControllerControlsApplySink::setGamepadInvertY(bool invert)
+{
+    m_controller.setGamepadInvertY(invert);
 }
 
 void ControllerControlsApplySink::setGamepadDeadzones(float left, float right)

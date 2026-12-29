@@ -108,4 +108,12 @@ void migrate_v6_to_v7(nlohmann::json& j);
 ///        another scale, so "1.0x" becomes "auto"; a larger scale is kept.
 void migrate_v7_to_v8(nlohmann::json& j);
 
+/// @brief v8 → v9 (3D_E-1561): the sticks, triggers and left bumper become
+///        bindings. Before v9 they always moved the player, whatever the saved
+///        bindings said, so each saved movement action is given its own: in
+///        the Gamepad slot, or in Secondary where Gamepad holds a button the
+///        player chose. `controls.invertY` turned the right stick too, so
+///        `gamepadInvertY` starts with its value.
+void migrate_v8_to_v9(nlohmann::json& j);
+
 } // namespace Vestige

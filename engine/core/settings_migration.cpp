@@ -48,6 +48,7 @@ bool migrate(nlohmann::json& j)
             case 5: migrate_v5_to_v6(j); break;
             case 6: migrate_v6_to_v7(j); break;
             case 7: migrate_v7_to_v8(j); break;
+            case 8: migrate_v8_to_v9(j); break;
             default:
                 Logger::warning(
                     "Settings migration: no migration function registered for "
@@ -217,6 +218,62 @@ void migrate_v7_to_v8(nlohmann::json& j)
         }
     }
     j["schemaVersion"] = 8;
+}
+
+void migrate_v8_to_v9(nlohmann::json& j)
+{
+    // Numbers, not the action table: a later change of a default must not
+    // change what a v8 file becomes. 256 marks the negative half of an axis.
+    struct FormerInput
+    {
+        const char* actionId;
+        const char* device;
+        int code;
+    };
+    constexpr FormerInput FORMER_INPUTS[] = {
+        {"MoveForward", "gamepadaxis", 256 + 1}, {"MoveBackward", "gamepadaxis", 1},
+        {"MoveLeft",    "gamepadaxis", 256 + 0}, {"MoveRight",    "gamepadaxis", 0},
+        {"MoveUp",      "gamepadaxis", 5},       {"MoveDown",     "gamepadaxis", 4},
+        {"Sprint",      "gamepad",     4},
+    };
+    j["schemaVersion"] = 9;
+    if (!j.contains("controls") || !j["controls"].is_object())
+    {
+        return;
+    }
+    nlohmann::json& controls = j["controls"];
+    if (controls.contains("invertY") && !controls.contains("gamepadInvertY"))
+    {
+        controls["gamepadInvertY"] = controls["invertY"];
+    }
+    if (!controls.contains("bindings") || !controls["bindings"].is_array())
+    {
+        return;
+    }
+    for (nlohmann::json& action : controls["bindings"])
+    {
+        if (!action.is_object() || !action.contains("id"))
+        {
+            continue;
+        }
+        const auto isFree = [&action](const char* slot)
+        {
+            return !action.contains(slot) || !action[slot].is_object()
+                || !action[slot].contains("device") || action[slot]["device"] == "none";
+        };
+        for (const FormerInput& input : FORMER_INPUTS)
+        {
+            if (action["id"] != input.actionId)
+            {
+                continue;
+            }
+            const char* slot = isFree("gamepad") ? "gamepad" : "secondary";
+            if (isFree(slot))
+            {
+                action[slot] = {{"device", input.device}, {"scancode", input.code}};
+            }
+        }
+    }
 }
 
 } // namespace Vestige

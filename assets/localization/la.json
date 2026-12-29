@@ -79,6 +79,7 @@
   "ui.settings.audio.headphone_3d": "Sonus spatialis per auscultabula",
   "ui.settings.controls.mouse_sensitivity": "Sensibilitas muris",
   "ui.settings.controls.invert_mouse": "Aspectum muris inverte",
+  "ui.settings.controls.invert_gamepad": "Aspectum moderaculi inverte",
   "ui.settings.controls.left_dead_zone": "Zona mortua vectis sinistri",
   "ui.settings.controls.right_dead_zone": "Zona mortua vectis dextri",
   "ui.settings.accessibility.ui_scale": "Mensura interfaciei",

@@ -197,11 +197,13 @@ TEST(ControlsSettingsPage, ControlsWriteTheirFields)
     runFrameHooks(f.page.root);
     f.page.mouseSensitivity->adjust(+1);
     f.page.invertMouse->activate();
+    f.page.invertGamepad->activate();
     f.page.leftStickDeadZone->adjust(+1);
     f.page.rightStickDeadZone->adjust(-1);
     const ControlsSettings& c = f.pending().controls;
     EXPECT_NEAR(c.mouseSensitivity, 1.1f, 1e-5f);
     EXPECT_TRUE(c.invertY);
+    EXPECT_TRUE(c.gamepadInvertY);
     EXPECT_NEAR(c.gamepadDeadzoneLeft, 0.20f, 1e-5f);
     EXPECT_NEAR(c.gamepadDeadzoneRight, 0.05f, 1e-5f);
 }
@@ -213,12 +215,14 @@ TEST(ControlsSettingsPage, FrameHookShowsPending)
     {
         s.controls.mouseSensitivity = 3.5f;
         s.controls.invertY = true;
+        s.controls.gamepadInvertY = true;
         s.controls.gamepadDeadzoneLeft = 0.4f;
         s.controls.gamepadDeadzoneRight = 0.6f;
     });
     runFrameHooks(f.page.root);
     EXPECT_FLOAT_EQ(f.page.mouseSensitivity->value, 3.5f);
     EXPECT_TRUE(f.page.invertMouse->checked);
+    EXPECT_TRUE(f.page.invertGamepad->checked);
     EXPECT_FLOAT_EQ(f.page.leftStickDeadZone->value, 0.4f);
     EXPECT_FLOAT_EQ(f.page.rightStickDeadZone->value, 0.6f);
 }
@@ -749,7 +753,7 @@ TEST(SettingsScreen, EachCategoryShowsItsOwnControls)
     f.select("ui.settings.category.controls");
     auto order = tabOrder(f.ui);
     EXPECT_EQ(countOf<UISlider>(order), 3u);
-    EXPECT_EQ(countOf<UICheckbox>(order), 1u);
+    EXPECT_EQ(countOf<UICheckbox>(order), 2u);
     EXPECT_EQ(countOf<UIDropdown>(order), 0u);
 
     f.select("ui.settings.category.accessibility");

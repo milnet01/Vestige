@@ -79,6 +79,7 @@
   "ui.settings.audio.headphone_3d": "3D-Klang für Kopfhörer",
   "ui.settings.controls.mouse_sensitivity": "Mausempfindlichkeit",
   "ui.settings.controls.invert_mouse": "Mausblick umkehren",
+  "ui.settings.controls.invert_gamepad": "Gamepad-Blick umkehren",
   "ui.settings.controls.left_dead_zone": "Totzone linker Stick",
   "ui.settings.controls.right_dead_zone": "Totzone rechter Stick",
   "ui.settings.accessibility.ui_scale": "Oberflächenskalierung",

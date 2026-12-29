@@ -79,6 +79,7 @@
   "ui.settings.audio.headphone_3d": "Sonido 3D para auriculares",
   "ui.settings.controls.mouse_sensitivity": "Sensibilidad del ratón",
   "ui.settings.controls.invert_mouse": "Invertir vista del ratón",
+  "ui.settings.controls.invert_gamepad": "Invertir vista del mando",
   "ui.settings.controls.left_dead_zone": "Zona muerta del stick izquierdo",
   "ui.settings.controls.right_dead_zone": "Zona muerta del stick derecho",
   "ui.settings.accessibility.ui_scale": "Escala de la interfaz",

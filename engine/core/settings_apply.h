@@ -763,14 +763,17 @@ public:
     ///        it to [0.1, 10.0] before it reaches here.
     virtual void setMouseSensitivity(float sensitivity) = 0;
 
-    /// @brief Inverts the vertical look axis (mouse and right stick).
+    /// @brief Inverts the vertical look axis of the mouse.
     virtual void setInvertY(bool invert) = 0;
+
+    /// @brief Inverts the vertical look axis of the gamepad.
+    virtual void setGamepadInvertY(bool invert) = 0;
 
     /// @brief Per-stick deadzones, each clamped to [0.0, 0.9].
     virtual void setGamepadDeadzones(float left, float right) = 0;
 };
 
-/// @brief Pushes the four control values onto a sink.
+/// @brief Pushes the control values, all but the bindings, onto a sink.
 void applyControls(const ControlsSettings& controls, ControlsApplySink& sink);
 
 /// @brief Production sink wrapping a live `FirstPersonController`.
@@ -781,6 +784,7 @@ public:
 
     void setMouseSensitivity(float sensitivity) override;
     void setInvertY(bool invert) override;
+    void setGamepadInvertY(bool invert) override;
     void setGamepadDeadzones(float left, float right) override;
 
 private:

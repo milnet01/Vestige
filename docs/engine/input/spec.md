@@ -329,19 +329,17 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths. `engine/i
 | `ButtonPressWatcher` fires once per press, never for the press that bound it | `tests/test_input_bindings.cpp` | 3D_E-1562 regression |
 | `bindingToJson` / `bindingFromJson` round-trip + "none" scancode collapse | `tests/test_input_bindings.cpp` | Audit I2 wire round-trip in new home |
 | `actionBindingToJson` / `actionBindingFromJson` round-trip + missing-slot defaults | `tests/test_input_bindings.cpp` | Audit I2 forward-compat |
+| `"gamepadaxis"` survives settings.json, and a file from before the sticks were bindings gets them | `tests/test_settings.cpp` | 3D_E-1561 |
+| Sticks and triggers move and turn the player through the bindings | `tests/test_player_gamepad.cpp` | 3D_E-1561 |
 | Editor → InputManager → EventBus integration | `tests/test_ui_system_input.cpp` | Smoke (covers the consumer side, not this subsystem directly) |
 | No raw key poll reachable from gameplay code (§12's two greps) | `tools/input_poll_audit.py` via ctest `InputPollAudit` | 3D_E-0628 — source-tree gate, not a unit test |
 | That audit fails on a violation and passes on the exempt module | `tests/fixtures/input_poll_audit/{raw_wrapper,bare_glfw,near_miss,exempt}` | 3D_E-0628 — pins the gate can bite; three are `WILL_FAIL` |
 
 **Adding a test for `engine/input`:** drop a new case into `tests/test_input_bindings.cpp` next to its peers (the file is the canonical home; CMake (Cross-Platform Make) auto-discovers via `gtest_discover_tests`). Use `InputActionMap` directly without an `Engine` instance — every primitive in this subsystem is unit-testable headlessly because there is no GLFW context required. Inject a lambda into `isActionDown` to simulate "key X is currently down" without polling. The wire helpers similarly need only an `nlohmann::json` value, not a `Settings` instance.
 
-**Coverage gap: one.** `InputDevice::GamepadAxis` wire round-tripping has no
-row above and should gain one — the `"gamepadaxis"` token is what §15 Q2 makes
-load-bearing for saved files, and nothing here exercises it. §12's
-binding-bypass greps are no longer a gap: 3D_E-0628 wired them in as the
-`InputPollAudit` ctest entries (`tools/input_poll_audit.py`), with four
-fixtures pinning that the audit fails on a violation and passes on the one
-exempt module.
+§12's binding-bypass greps run as the `InputPollAudit` ctest entries
+(`tools/input_poll_audit.py`), with four fixtures pinning that the audit fails
+on a violation and passes on the one exempt module.
  Visual confirmation (the rebind dialog visibly reflects a change) is deferred to the manual Phase 10.9 visual-test pass — it exercises the consumer (the Settings panel) rather than this subsystem.
 
 ## 12. Accessibility

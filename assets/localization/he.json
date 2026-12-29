@@ -79,6 +79,7 @@
   "ui.settings.audio.headphone_3d": "שמע תלת־ממדי באוזניות",
   "ui.settings.controls.mouse_sensitivity": "רגישות עכבר",
   "ui.settings.controls.invert_mouse": "היפוך מבט בעכבר",
+  "ui.settings.controls.invert_gamepad": "היפוך מבט בבקר המשחק",
   "ui.settings.controls.left_dead_zone": "אזור מת של הסטיק השמאלי",
   "ui.settings.controls.right_dead_zone": "אזור מת של הסטיק הימני",
   "ui.settings.accessibility.ui_scale": "קנה מידה של הממשק",

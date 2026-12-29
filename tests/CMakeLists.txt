@@ -160,6 +160,7 @@ add_executable(vestige_tests
     test_audio_curves_parity.cpp
     test_footstep_system.cpp
     test_player_footsteps.cpp
+    test_player_gamepad.cpp
     test_impact_audio_system.cpp
     test_audio_source_tracker.cpp
     test_audio_engine_failures.cpp
@@ -542,6 +543,8 @@ target_compile_definitions(vestige_tests
         # Phase 10.9 W8 — committed pre-v2 scene fixture for the scene-format
         # v1→v2 backwards-compatible-load test.
         VESTIGE_SCENE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/scenes"
+        # A settings.json written by the build before schema 9.
+        VESTIGE_SETTINGS_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/settings"
         # 3D_E-0686 — committed 2x3 fp32 EXR for the Texture::decodeExr test.
         VESTIGE_TEXTURE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/textures"
         # 3D_E-0683 — the scene engine-version stamp is checked against this file.

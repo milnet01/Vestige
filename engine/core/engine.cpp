@@ -1672,6 +1672,11 @@ bool Engine::initialize(const EngineConfig& config)
 
 void Engine::addDefaultInputActions(InputActionMap& map)
 {
+    // The player's own actions first, so they head the Controls tab, which
+    // lists actions in insertion order.
+    addPlayerActions(map);
+    addInteractionActions(map);
+
     // Stored as scancodes so they survive a layout switch (QWERTY to AZERTY).
     const auto add = [&map](const char* category, const char* id, const char* label, int key)
     {
@@ -1682,19 +1687,6 @@ void Engine::addDefaultInputActions(InputActionMap& map)
         action.primary = InputBinding::scancode(glfwGetKeyScancode(key));
         map.addAction(action);
     };
-    // The verbs FirstPersonController reads (3D_E-0628b): a verb missing here
-    // is a key that does nothing. First, so they head the Controls tab, which
-    // lists actions in insertion order.
-    add("Movement", MovementActions::Forward,  "Move forward",       GLFW_KEY_W);
-    add("Movement", MovementActions::Backward, "Move backward",      GLFW_KEY_S);
-    add("Movement", MovementActions::Left,     "Move left",          GLFW_KEY_A);
-    add("Movement", MovementActions::Right,    "Move right",         GLFW_KEY_D);
-    add("Movement", MovementActions::Up,       "Move up / jump",     GLFW_KEY_SPACE);
-    add("Movement", MovementActions::Down,     "Move down / crouch", GLFW_KEY_LEFT_SHIFT);
-    add("Movement", MovementActions::Sprint,   "Sprint",             GLFW_KEY_LEFT_CONTROL);
-
-    addInteractionActions(map);
-
     for (const EngineHotkey& hotkey : kEngineHotkeys)
     {
         add("Demo", hotkey.id, hotkey.label, hotkey.defaultKey);

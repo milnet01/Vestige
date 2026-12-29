@@ -29,6 +29,7 @@ using namespace SettingsPageLayout;
 constexpr const char* kRowLabels[] = {
     "ui.settings.controls.mouse_sensitivity",
     "ui.settings.controls.invert_mouse",
+    "ui.settings.controls.invert_gamepad",
     "ui.settings.controls.left_dead_zone",
     "ui.settings.controls.right_dead_zone",
 };
@@ -54,12 +55,14 @@ ControlsSettingsPage buildControlsSettingsPage(UICanvas& canvas, const UITheme& 
     auto sensitivity = makeSlider(theme, text, 0, kRowLabels[0], kMinMouseSensitivity,
                                   kMaxMouseSensitivity, 0.1f, twoDecimals);
     auto invert      = makeCheckbox(theme, text, 1, kRowLabels[1]);
-    auto leftZone    = makeSlider(theme, text, 2, kRowLabels[2], 0.0f,
+    auto invertPad   = makeCheckbox(theme, text, 2, kRowLabels[2]);
+    auto leftZone    = makeSlider(theme, text, 3, kRowLabels[3], 0.0f,
                                   kMaxGamepadDeadzone, 0.05f, percentText);
-    auto rightZone   = makeSlider(theme, text, 3, kRowLabels[3], 0.0f,
+    auto rightZone   = makeSlider(theme, text, 4, kRowLabels[4], 0.0f,
                                   kMaxGamepadDeadzone, 0.05f, percentText);
     page.mouseSensitivity   = sensitivity.get();
     page.invertMouse        = invert.get();
+    page.invertGamepad      = invertPad.get();
     page.leftStickDeadZone  = leftZone.get();
     page.rightStickDeadZone = rightZone.get();
 
@@ -72,6 +75,11 @@ ControlsSettingsPage buildControlsSettingsPage(UICanvas& canvas, const UITheme& 
     invertBox->onClick.connect([ed, invertBox]
     {
         ed->mutate([on = invertBox->checked](Settings& s) { s.controls.invertY = on; });
+    });
+    UICheckbox* invertPadBox = page.invertGamepad;
+    invertPadBox->onClick.connect([ed, invertPadBox]
+    {
+        ed->mutate([on = invertPadBox->checked](Settings& s) { s.controls.gamepadInvertY = on; });
     });
     page.leftStickDeadZone->onValueChanged.connect([ed](float v)
     {
@@ -90,12 +98,14 @@ ControlsSettingsPage buildControlsSettingsPage(UICanvas& canvas, const UITheme& 
         page.mouseSensitivity->value =
             std::clamp(c.mouseSensitivity, kMinMouseSensitivity, kMaxMouseSensitivity);
         page.invertMouse->checked = c.invertY;
+        page.invertGamepad->checked = c.gamepadInvertY;
         page.leftStickDeadZone->value  = std::clamp(c.gamepadDeadzoneLeft, 0.0f, kMaxGamepadDeadzone);
         page.rightStickDeadZone->value = std::clamp(c.gamepadDeadzoneRight, 0.0f, kMaxGamepadDeadzone);
     }));
 
     root->addChild(std::move(sensitivity));
     root->addChild(std::move(invert));
+    root->addChild(std::move(invertPad));
     root->addChild(std::move(leftZone));
     root->addChild(std::move(rightZone));
     canvas.addElement(std::move(root));
@@ -109,6 +119,7 @@ void restoreControlsPageDefaults(SettingsEditor& editor)
         const ControlsSettings defaults{};
         s.controls.mouseSensitivity     = defaults.mouseSensitivity;
         s.controls.invertY              = defaults.invertY;
+        s.controls.gamepadInvertY       = defaults.gamepadInvertY;
         s.controls.gamepadDeadzoneLeft  = defaults.gamepadDeadzoneLeft;
         s.controls.gamepadDeadzoneRight = defaults.gamepadDeadzoneRight;
     });

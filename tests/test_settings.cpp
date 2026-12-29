@@ -14,6 +14,7 @@
 #include "audio/audio_engine.h"
 #include "audio/audio_occlusion.h"
 #include "core/accessibility_wire_strings.h"
+#include "core/first_person_controller.h"
 #include "core/settings.h"
 #include "core/settings_apply.h"
 #include "core/settings_editor.h"
@@ -32,6 +33,7 @@
 
 #include "test_helpers.h"
 
+#include <GLFW/glfw3.h>
 #include <nlohmann/json.hpp>
 
 #include <cstdlib>
@@ -281,6 +283,7 @@ TEST(Settings, RoundTripsThroughJson)
 
     original.controls.mouseSensitivity = 2.5f;
     original.controls.invertY          = true;
+    original.controls.gamepadInvertY   = true;
 
     ActionBindingWire jump;
     jump.id = "Jump";
@@ -1452,12 +1455,14 @@ class RecordingControlsSink final : public ControlsApplySink
 public:
     float sensitivity  = -1.0f;
     bool  invertY      = false;
+    bool  gamepadInvertY = false;
     float deadzoneLeft  = -1.0f;
     float deadzoneRight = -1.0f;
     int   calls        = 0;
 
     void setMouseSensitivity(float s) override { sensitivity = s; ++calls; }
     void setInvertY(bool i) override { invertY = i; ++calls; }
+    void setGamepadInvertY(bool i) override { gamepadInvertY = i; ++calls; }
     void setGamepadDeadzones(float l, float r) override
     {
         deadzoneLeft  = l;
@@ -2403,11 +2408,12 @@ TEST(SettingsApplyInputBindings, ApplyFromSettingsControlsBlockIntegration)
 
 // ===== 3D_E-0628 — controls apply path =====================================
 
-TEST(SettingsApplyControls, PushesAllFourValuesOntoTheSink)
+TEST(SettingsApplyControls, PushesEveryValueOntoTheSink)
 {
     ControlsSettings c;
     c.mouseSensitivity     = 3.5f;
     c.invertY              = true;
+    c.gamepadInvertY       = true;
     c.gamepadDeadzoneLeft  = 0.25f;
     c.gamepadDeadzoneRight = 0.05f;
 
@@ -2416,9 +2422,10 @@ TEST(SettingsApplyControls, PushesAllFourValuesOntoTheSink)
 
     EXPECT_FLOAT_EQ(sink.sensitivity,   3.5f);
     EXPECT_TRUE(sink.invertY);
+    EXPECT_TRUE(sink.gamepadInvertY);
     EXPECT_FLOAT_EQ(sink.deadzoneLeft,  0.25f);
     EXPECT_FLOAT_EQ(sink.deadzoneRight, 0.05f);
-    EXPECT_EQ(sink.calls, 3);
+    EXPECT_EQ(sink.calls, 4);
 }
 
 TEST(SettingsApplyControls, LeftAndRightDeadzonesAreNotInterchanged)
@@ -3102,6 +3109,25 @@ TEST(SettingsEditor, MutateClampsStrobeHzBeforePushingToSink_F8)
 // `SettingsEditorPanel::SAFE_MODE_STROBE_HZ_SLIDER_MAX` so the .cpp
 // slider bound and this test share one source of truth.
 
+TEST(SettingsEditorPanel, GamepadCaptureTakesANewlyPushedStickOrTrigger_1561)
+{
+    GamepadAxes before{};
+    GamepadAxes now{};
+    now[GLFW_GAMEPAD_AXIS_LEFT_X] = 0.3f;
+    EXPECT_FALSE(firstNewlyPushedGamepadAxis(before, now).isBound()) << "a stick at rest drifts";
+
+    now[GLFW_GAMEPAD_AXIS_LEFT_X] = 0.6f;
+    now[GLFW_GAMEPAD_AXIS_LEFT_Y] = -0.9f;
+    EXPECT_EQ(firstNewlyPushedGamepadAxis(before, now),
+              InputBinding::gamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_Y, -1)) << "the further of two";
+    EXPECT_FALSE(firstNewlyPushedGamepadAxis(now, now).isBound()) << "held since before";
+
+    GamepadAxes trigger{};
+    trigger[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = 1.0f;
+    EXPECT_EQ(firstNewlyPushedGamepadAxis(before, trigger),
+              InputBinding::gamepadAxis(GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER));
+}
+
 // 3D_E-0867: the gamepad slot takes a button pressed after capture
 // begins, never one already held, and the lowest of several at once.
 TEST(SettingsEditorPanel, GamepadCaptureTakesANewlyPressedButton)
@@ -3141,6 +3167,43 @@ TEST(SettingsEditorPanel, SafeModeStrobeSliderMaxIs3Hz_F11)
            "general-flash frequency at 3 Hz. If the slider bound no longer "
            "matches this, re-check both PhotosensitiveSafety::clampStrobeHz "
            "and the spec.";
+}
+
+// A player of the version before, who had rebound Move forward, saved a file
+// that says every Gamepad slot is empty: the sticks worked without a binding.
+TEST(SettingsMigration, V8FileWithAReboundKeyKeepsAWorkingController_1561)
+{
+    const fs::path file = fs::path(VESTIGE_SETTINGS_FIXTURES_DIR) / "v8_rebound_forward.json";
+    std::ifstream in(file);
+    json j = json::parse(in);
+    ASSERT_EQ(j["schemaVersion"], 8);
+    j["controls"]["invertY"] = true;
+    // The player had also put Move left on the D-pad, beside the stick.
+    j["controls"]["bindings"][2]["gamepad"] = {{"device", "gamepad"}, {"scancode", 14}};
+
+    Settings loaded;
+    ASSERT_TRUE(loaded.fromJson(j));
+    EXPECT_EQ(loaded.schemaVersion, kCurrentSchemaVersion);
+    EXPECT_TRUE(loaded.controls.gamepadInvertY) << "the switch turned the stick over too";
+
+    InputActionMap map;
+    addPlayerActions(map);
+    InputActionMap defaults = map;
+    applyInputBindings(loaded.controls.bindings, map);
+    EXPECT_EQ(map.findAction(MovementActions::Forward)->primary, InputBinding::scancode(26));
+    for (const InputAction& action : defaults.actions())
+    {
+        if (action.id == MovementActions::Left) continue;
+        EXPECT_EQ(map.findAction(action.id)->gamepad, action.gamepad) << action.id;
+    }
+    const InputAction* left = map.findAction(MovementActions::Left);
+    EXPECT_EQ(left->gamepad, InputBinding::gamepad(14));
+    EXPECT_EQ(left->secondary, InputBinding::gamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_X, -1));
+
+    // Saved and read again it stays: the axis survives the file.
+    Settings again;
+    ASSERT_TRUE(again.fromJson(loaded.toJson()));
+    EXPECT_EQ(again.controls, loaded.controls);
 }
 
 // 3D_E-0729 INV-8: v5 -> v6 adds `updates` in "ask" mode, so an existing user

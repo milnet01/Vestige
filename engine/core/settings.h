@@ -76,7 +76,7 @@ namespace Vestige
 ///  - v5 (AX2 R4) — adds the audio reverb settings.
 ///  - v6 (3D_E-0729) — adds `updates`: whether the editor checks for a new
 ///    release on startup, and a version the user chose to skip.
-inline constexpr int kCurrentSchemaVersion = 8;
+inline constexpr int kCurrentSchemaVersion = 9;
 
 // --------------------------------------------------------------
 // Display section — resolution, vsync, fullscreen, quality.
@@ -283,7 +283,8 @@ inline constexpr float kMaxGamepadDeadzone  = 0.9f;
 struct ControlsSettings
 {
     float mouseSensitivity     = 1.0f;
-    bool  invertY              = false;
+    bool  invertY              = false;  ///< Vertical look with the mouse.
+    bool  gamepadInvertY       = false;  ///< Vertical look with a stick.
     float gamepadDeadzoneLeft  = 0.15f;
     float gamepadDeadzoneRight = 0.10f;
 

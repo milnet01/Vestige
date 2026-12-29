@@ -43,6 +43,14 @@ using GamepadButtons = std::array<unsigned char, kGamepadButtonCount>;
 int firstNewlyPressedGamepadButton(const GamepadButtons& before,
                                    const GamepadButtons& now);
 
+/// Gamepad axes as captured: the sticks -1 to 1, the triggers 0 (released) to 1.
+using GamepadAxes = std::array<float, 6>;
+
+/// @brief The axis half furthest past the half-way point in @a now that was
+///        short of it in @a before, or an unbound binding. One already pushed
+///        when capture began is not taken until it is let go and pushed again.
+InputBinding firstNewlyPushedGamepadAxis(const GamepadAxes& before, const GamepadAxes& now);
+
 /// @brief True on the first frame of a rebind capture, then false. Input seen
 ///        on that frame (the Space or Enter that opened the dialog through
 ///        keyboard navigation) belongs to the dialog's opener, never to the
@@ -160,6 +168,7 @@ private:
     SlotIndex               m_captureSlot  = SlotIndex::Primary;
     /// Gamepad buttons seen last frame while capturing a gamepad slot.
     GamepadButtons          m_gamepadButtonsBefore{};
+    GamepadAxes             m_gamepadAxesBefore{};
     bool                    m_gamepadSeen  = false;  ///< first frame not yet polled
     bool                    m_keyboardSeen = false;  ///< first capture frame not yet passed
     /// Why the last Apply failed to save; empty when it did not fail.

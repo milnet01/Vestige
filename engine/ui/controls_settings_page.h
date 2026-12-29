@@ -29,6 +29,7 @@ struct ControlsSettingsPage
 {
     UISlider*   mouseSensitivity  = nullptr;
     UICheckbox* invertMouse       = nullptr;
+    UICheckbox* invertGamepad     = nullptr;
     UISlider*   leftStickDeadZone = nullptr;
     UISlider*   rightStickDeadZone = nullptr;
     UIElement*  root              = nullptr;  ///< Holds every control; hidden off this page.

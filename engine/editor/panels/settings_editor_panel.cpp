@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <string>
@@ -84,6 +85,31 @@ GamepadButtons pollGamepadButtons()
         }
     }
     return held;
+}
+
+/// @brief Each axis of the connected gamepads, the furthest pushed of them.
+GamepadAxes pollGamepadAxes()
+{
+    GamepadAxes pushed{};
+    for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid)
+    {
+        GLFWgamepadstate state;
+        if (!glfwJoystickIsGamepad(jid) || !glfwGetGamepadState(jid, &state))
+        {
+            continue;
+        }
+        for (std::size_t a = 0; a < pushed.size(); ++a)
+        {
+            const bool isTrigger = a == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER
+                || a == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER;
+            const float value = isTrigger ? (state.axes[a] + 1.0f) * 0.5f : state.axes[a];
+            if (std::abs(value) > std::abs(pushed[a]))
+            {
+                pushed[a] = value;
+            }
+        }
+    }
+    return pushed;
 }
 
 /// @brief Minimal ImGuiKey → GLFW_KEY_* mapping for rebind capture.
@@ -528,6 +554,12 @@ void SettingsEditorPanel::drawControlsTab()
         m_editor->mutate([invertY](Settings& s) { s.controls.invertY = invertY; });
     }
 
+    bool gamepadInvertY = p.controls.gamepadInvertY;
+    if (ImGui::Checkbox("Invert Y (gamepad)", &gamepadInvertY))
+    {
+        m_editor->mutate([gamepadInvertY](Settings& s) { s.controls.gamepadInvertY = gamepadInvertY; });
+    }
+
     float dzL = p.controls.gamepadDeadzoneLeft;
     if (ImGui::SliderFloat("Gamepad left stick deadzone", &dzL, 0.0f,
                            kMaxGamepadDeadzone, "%.2f", ImGuiSliderFlags_AlwaysClamp))
@@ -627,7 +659,7 @@ void SettingsEditorPanel::drawControlsTab()
             "Click a binding cell to rebind it. Esc cancels; Delete clears. "
             "Reset puts one row back to its default. "
             "Keyboard and mouse slots take a key or button; the Gamepad "
-            "slot takes a gamepad button.");
+            "slot takes a gamepad button, stick direction or trigger.");
         if (!m_rebindNote.empty())
         {
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "%s",
@@ -974,7 +1006,7 @@ void SettingsEditorPanel::drawRebindModal()
     ImGui::Separator();
     ImGui::TextWrapped("%s",
         m_captureSlot == SlotIndex::Gamepad
-            ? "Press a gamepad button to bind. Esc to cancel. "
+            ? "Press a gamepad button, or push a stick or trigger, to bind. Esc to cancel. "
               "Delete to clear the slot."
             : "Press any key or mouse button to bind. Esc to cancel. "
               "Delete to clear the slot.");
@@ -1004,9 +1036,11 @@ void SettingsEditorPanel::drawRebindModal()
         InputBinding captured = InputBinding::none();
         if (m_captureSlot == SlotIndex::Gamepad)
         {
-            // Gamepad slot: a gamepad button pressed after the modal
-            // opened. The first frame only records what is held.
+            // Gamepad slot: a gamepad button pressed, or a stick or trigger
+            // pushed, after the modal opened. The first frame only records
+            // what is held.
             const GamepadButtons now = pollGamepadButtons();
+            const GamepadAxes axesNow = pollGamepadAxes();
             if (m_gamepadSeen)
             {
                 const int button = firstNewlyPressedGamepadButton(
@@ -1015,8 +1049,13 @@ void SettingsEditorPanel::drawRebindModal()
                 {
                     captured = InputBinding::gamepad(button);
                 }
+                else
+                {
+                    captured = firstNewlyPushedGamepadAxis(m_gamepadAxesBefore, axesNow);
+                }
             }
             m_gamepadButtonsBefore = now;
+            m_gamepadAxesBefore = axesNow;
             m_gamepadSeen = true;
         }
         else
@@ -1226,6 +1265,23 @@ int firstNewlyPressedGamepadButton(const GamepadButtons& before,
         }
     }
     return -1;
+}
+
+InputBinding firstNewlyPushedGamepadAxis(const GamepadAxes& before, const GamepadAxes& now)
+{
+    InputBinding pushed = InputBinding::none();
+    float furthest = 0.0f;
+    for (std::size_t a = 0; a < now.size(); ++a)
+    {
+        const float distance = std::abs(now[a]);
+        if (distance >= AXIS_DIGITAL_THRESHOLD && std::abs(before[a]) < AXIS_DIGITAL_THRESHOLD
+            && distance > furthest)
+        {
+            pushed = InputBinding::gamepadAxis(static_cast<int>(a), now[a] < 0.0f ? -1 : 1);
+            furthest = distance;
+        }
+    }
+    return pushed;
 }
 
 } // namespace Vestige

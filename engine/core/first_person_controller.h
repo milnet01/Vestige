@@ -6,11 +6,13 @@
 #pragma once
 
 #include "core/input_manager.h"
+#include "input/input_bindings.h"
 #include "renderer/camera.h"
 #include "utils/aabb.h"
 
 #include <glm/glm.hpp>
 
+#include <functional>
 #include <vector>
 
 namespace Vestige
@@ -36,13 +38,28 @@ inline constexpr const char* Down     = "MoveDown";
 inline constexpr const char* Sprint   = "Sprint";
 } // namespace MovementActions
 
+/// @brief The actions that turn the view. The mouse turns it too, without an
+///        action.
+namespace LookActions
+{
+inline constexpr const char* Up    = "LookUp";
+inline constexpr const char* Down  = "LookDown";
+inline constexpr const char* Left  = "LookLeft";
+inline constexpr const char* Right = "LookRight";
+} // namespace LookActions
+
+/// @brief Adds the actions the controller reads, each on its default key and
+///        gamepad stick, trigger or button.
+void addPlayerActions(InputActionMap& map);
+
 /// @brief Configuration for the first-person controller.
 struct ControllerConfig
 {
     float moveSpeed = 3.0f;
     float sprintMultiplier = 2.0f;
     float mouseSensitivity = 0.1f;
-    bool  invertY = false;                  // Invert vertical look (mouse + right stick)
+    bool  invertY = false;                  // Invert vertical look with the mouse
+    bool  gamepadInvertY = false;           // Invert vertical look with the look actions
     float gamepadLookSensitivity = 350.0f;  // Degrees per second
     // Per-stick deadzones. Separate because the sticks do different jobs:
     // the left one walks you into a wall, the right one swings the camera,
@@ -100,11 +117,19 @@ public:
     /// which is what left the Settings slider inert. Use this instead.
     void setMouseSensitivity(float sensitivity);
 
-    /// @brief Inverts vertical look for mouse and gamepad right stick.
+    /// @brief Inverts vertical look with the mouse.
     void setInvertY(bool invert);
 
-    /// @brief Sets the per-stick deadzones (left = move, right = look).
+    /// @brief Inverts vertical look with a stick, or whatever LookUp and
+    ///        LookDown are bound to.
+    void setGamepadInvertY(bool invert);
+
+    /// @brief Sets the dead zone of each stick, whatever it is bound to.
     void setGamepadDeadzones(float left, float right);
+
+    /// @brief How far one input is pressed or pushed, 0 to 1. Replaces the
+    ///        real devices; tests stand in a gamepad with it.
+    void setBindingProbe(std::function<float(const InputBinding&)> probe);
 
     /// @brief Points the controller at the action map that names its
     ///        movement verbs (3D_E-0628b).
@@ -150,12 +175,12 @@ public:
     /// @brief Where the player's feet are: the player's height below the eye.
     glm::vec3 getFeetPosition() const;
 
-    /// @brief Processes only camera look input (mouse + gamepad right stick).
+    /// @brief Processes only camera look input (mouse and look actions).
     /// Used when the physics character controller handles movement.
     void processLookOnly(float deltaTime);
 
     /// @brief Computes the desired world-space velocity from input without moving the camera.
-    /// Returns the velocity vector including sprint. Y component is set from Space/Shift.
+    /// Returns the velocity vector including sprint. Y component is set from move up / down.
     glm::vec3 computeDesiredVelocity(float deltaTime);
 
     /// @brief Lowest camera Y allowed in fly mode at world XZ @a position.
@@ -172,21 +197,24 @@ public:
     static glm::vec3 normalizedMoveDirection(glm::vec3 moveDir, bool keepVertical);
 
 private:
-    void processKeyboardMovement(float deltaTime, glm::vec3& moveDir);
+    /// @brief The movement actions as right (x), up (y) and forward (z),
+    ///        each -1 to 1.
+    glm::vec3 readMoveDirection() const;
     void processMouseLook();
-    void processGamepad(float deltaTime, glm::vec3& moveDir);
+    void processLookActions(float deltaTime);
+
+    /// @brief Keeps m_gamepadId on a connected gamepad, or -1.
+    void updateGamepadConnection(float deltaTime);
+
+    /// @brief How far an action is pressed or pushed, 0 to 1: the furthest of
+    ///        its three bindings, with a stick's dead zone taken off.
+    float activation(const char* actionId) const;
     void applyCollision(glm::vec3& newPosition, const std::vector<AABB>& colliders);
     void applyTerrainCollision(glm::vec3& newPosition, float deltaTime);
     float applyDeadzone(float value, float deadzone) const;
 
     /// @brief The player's collision box with the eye at @a eyePosition.
     AABB playerBoundsAt(const glm::vec3& eyePosition) const;
-
-    /// @brief True if a movement verb is currently active.
-    bool movementActionDown(const char* actionId) const;
-
-    /// @brief Registers the default movement bindings on the built-in map.
-    void buildDefaultActionMap();
 
     Camera& m_camera;
     InputManager& m_inputManager;
@@ -195,10 +223,10 @@ private:
     InputActionMap m_defaultActionMap;
     /// Never null — points at `m_defaultActionMap` or a supplied map.
     const InputActionMap* m_actionMap = nullptr;
+    std::function<float(const InputBinding&)> m_bindingProbe;
     const Terrain* m_terrain = nullptr;
     bool m_isEnabled;
     bool m_walkMode = false;
-    bool m_isGamepadSprinting;
     int m_gamepadId;
     float m_smoothedTerrainY = 0.0f; // Smoothed terrain height for damping
     float m_heightAboveGround = 0.0f; // Of the feet, while walking on terrain

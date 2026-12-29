@@ -1,0 +1,322 @@
+{
+  "accessibility": {
+    "colorVisionFilter": "none",
+    "highContrast": false,
+    "photosensitiveSafety": {
+      "bloomIntensityScale": 0.6000000238418579,
+      "enabled": false,
+      "maxFlashAlpha": 0.25,
+      "maxStrobeHz": 2.0,
+      "shakeAmplitudeScale": 0.25
+    },
+    "postProcess": {
+      "depthOfFieldEnabled": true,
+      "dynamicGiEnabled": true,
+      "fogEnabled": true,
+      "fogIntensityScale": 1.0,
+      "godRaysEnabled": true,
+      "motionBlurEnabled": true,
+      "reduceMotionFog": false,
+      "reduceMotionGi": false,
+      "volumetricFogEnabled": true
+    },
+    "reducedMotion": false,
+    "subtitleNarratorStyle": "colour",
+    "subtitleSize": "medium",
+    "subtitlesEnabled": true,
+    "uiScalePreset": "auto"
+  },
+  "audio": {
+    "airAbsorptionEnabled": true,
+    "busGains": {
+      "ambient": 0.699999988079071,
+      "master": 1.0,
+      "music": 0.800000011920929,
+      "sfx": 0.8999999761581421,
+      "ui": 0.699999988079071,
+      "voice": 1.0
+    },
+    "deviceHotSwap": "notify",
+    "emitUntaggedCollisions": false,
+    "hrtfEnabled": true,
+    "lodEnabled": true,
+    "loudnessEnabled": true,
+    "loudnessTargetLufs": -16.0,
+    "occlusionEnabled": true,
+    "occlusionMaxDistance": 40.0,
+    "occlusionRayCount": 8,
+    "occlusionSourceRadius": 0.5,
+    "outputLayout": "auto",
+    "proceduralAudioEnabled": true,
+    "reverbConvolutionEnabled": true,
+    "reverbEnabled": true,
+    "reverbWetCap": 0.5
+  },
+  "controls": {
+    "bindings": [
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "MoveForward",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 26
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "MoveBackward",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "MoveLeft",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "MoveRight",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "MoveUp",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "MoveDown",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "Sprint",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "gamepad",
+          "scancode": 2
+        },
+        "id": "GrabDrop",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "gamepad",
+          "scancode": 5
+        },
+        "id": "Throw",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "gamepad",
+          "scancode": 3
+        },
+        "id": "Freeze",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "ToggleWireframe",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "CycleTonemap",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "Screenshot",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "TogglePerformancePanel",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      },
+      {
+        "gamepad": {
+          "device": "none",
+          "scancode": -1
+        },
+        "id": "SwitchAudioDevice",
+        "primary": {
+          "device": "keyboard",
+          "scancode": 0
+        },
+        "secondary": {
+          "device": "none",
+          "scancode": -1
+        }
+      }
+    ],
+    "gamepadDeadzoneLeft": 0.15000000596046448,
+    "gamepadDeadzoneRight": 0.10000000149011612,
+    "invertY": false,
+    "mouseSensitivity": 1.0
+  },
+  "display": {
+    "fullscreen": false,
+    "graphics": {
+      "ambientOcclusion": true,
+      "antiAlias": "taa",
+      "bloom": true,
+      "foliageDetail": "high",
+      "grassDetail": "high",
+      "terrainDetail": "high",
+      "treeDetail": "high",
+      "volumetrics": true
+    },
+    "qualityPreset": "high",
+    "renderScale": 1.0,
+    "vsync": true,
+    "windowHeight": 1080,
+    "windowWidth": 1920
+  },
+  "gameplay": {
+    "values": {}
+  },
+  "localization": {
+    "language": "en"
+  },
+  "onboarding": {
+    "completedAt": "",
+    "hasCompletedFirstRun": false,
+    "skipCount": 0
+  },
+  "schemaVersion": 8,
+  "updates": {
+    "mode": "ask",
+    "skippedVersion": ""
+  }
+}
