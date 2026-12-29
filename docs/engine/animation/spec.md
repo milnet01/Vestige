@@ -327,6 +327,7 @@ public:
     void   cancelTarget(void* target);
     void   cancelAll  ();
     size_t activeTweenCount() const;
+    size_t storedTweenCount() const;                          // finished ones too, until update() removes them
     TransformTweenSettings startTween;                        // set in the inspector; runs when Play starts
     void   tweenTransform(TransformProperty, const glm::vec3& to, float duration,
                           EaseType = EaseType::LINEAR, TweenPlayback = TweenPlayback::ONCE);

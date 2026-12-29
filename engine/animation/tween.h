@@ -225,6 +225,10 @@ public:
     /// @brief Returns the number of active (non-finished) tweens.
     size_t activeTweenCount() const;
 
+    /// @brief Returns the number of tweens held, finished ones included until
+    ///        update() removes them.
+    size_t storedTweenCount() const { return m_tweens.size() + m_addedDuringUpdate.size(); }
+
     // --- Component interface ---
     void update(float deltaTime) override;
 
