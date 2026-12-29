@@ -79,6 +79,11 @@ private:
     /// @brief Saves the brush under the typed name and says how it went.
     void saveNamedBiome(const BrushTool& brushTool);
 
+    /// @brief The wind sliders of one foliage type.
+    void drawTypeWindSliders(FoliageManager& manager, uint32_t typeId, CommandHistory& history);
+
+    FoliageWind m_windBeforeDrag;  ///< The type's wind when a wind slider was grabbed.
+
     std::filesystem::path m_userPresetFile;  ///< Empty when presets cannot be saved.
     char m_newBiomeName[64] = {};
     std::string m_biomeMessage;  ///< The last save's outcome, shown under the button.

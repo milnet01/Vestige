@@ -109,7 +109,7 @@ Key abstractions:
 | `FoliageManager` | class | Paint / erase / cull / serialise across the chunk grid. `engine/environment/foliage_manager.h:37` |
 | `FoliageChunk` | class | 16 m × 16 m cell holding foliage / scatter / tree instances. `engine/environment/foliage_chunk.h:22` |
 | `FoliageInstance` / `ScatterInstance` / `TreeInstance` | struct | Per-instance data (position / rotation / scale / type or species id). `engine/environment/foliage_instance.h:18,27,36` |
-| `FoliageTypeConfig` / `ScatterTypeConfig` / `TreeSpeciesConfig` | struct | Type-level palette entry (mesh / texture / scale range / wind params / spacing). `engine/environment/foliage_instance.h:45,57,67` |
+| `FoliageTypeConfig` / `ScatterTypeConfig` / `TreeSpeciesConfig` | struct | Type-level palette entry (mesh / texture / scale range / spacing). `engine/environment/foliage_instance.h:45,57,67` |
 | `FoliageInstanceRef` | struct | `(chunkKey, typeId, instance)` triple for undo / redo. `engine/environment/foliage_manager.h:26` |
 | `BiomePreset` / `BiomeLibrary` | struct + class | Composable layer mix (foliage + scatter + tree) with built-in and user presets. `engine/environment/biome_preset.h:40,57` |
 | `DensityMap` | class | Paintable world-space grayscale mask modulating foliage spawn probability. `engine/environment/density_map.h:25` |
@@ -288,7 +288,8 @@ public:
 struct FoliageInstance     { glm::vec3 position; float rotation_rad, scale; glm::vec3 colorTint; };
 struct ScatterInstance     { glm::vec3 position; glm::quat rotation; float scale; uint32_t meshIndex; };
 struct TreeInstance        { glm::vec3 position; float rotation_rad, scale; uint32_t speciesIndex; };
-struct FoliageTypeConfig   { /* name, texturePath, scale range, wind amp/freq, tintVariation */ };
+struct FoliageTypeConfig   { /* name, texturePath, scale range, tintVariation */ };
+struct FoliageWind         { float amplitude, frequency; };   // per type, in FoliageManager
 struct ScatterTypeConfig   { /* name, meshPath,  scale range, surfaceAlignment ∈ [0,1]      */ };
 struct TreeSpeciesConfig   { /* name, meshPath,  billboardTexturePath, scale range, minSpacing */ };
 ```
@@ -387,6 +388,7 @@ public:
 - `FoliageManager::getVisibleChunks` (out-param overload) preserves caller-owned vector capacity across frames; the by-value overload allocates each call (audit-flagged H9). Render callers must use the out-param form.
 - `DensityMap::sample` returns **`1.0` for out-of-bounds** queries (forgiving; foliage paint then proceeds at full requested density). This is intentional — an uninitialised density map is "all on" so callers don't need a null-check around every sample.
 - `FoliageManager::deserialize`, `FoliageChunk::deserialize` and `DensityMap::deserialize` skip an entry they cannot read, log a warning naming it, keep the rest and return how many they skipped (3D_E-1097). After 20 names the log only counts. `SceneSerializer::loadScene` adds the number to `warningCount`.
+- `FoliageManager::getTypeWind` / `setTypeWind` hold each foliage type's sway. It applies to every plant of the type and is saved under `"typeWinds"`, only for types that differ from the default. `FoliageRenderer` multiplies it by the current wind.
 - `FoliageManager::removeFoliage` / `removeScatter` / `removeTrees` take one instance per listed position, matched exactly, in one pass per chunk.
 - `clearAlongPath` reaches `path.width + margin` to each side. The editor's `PathTool` calls it when a path is finished (its "Clear plants under path" box), as one undo step with the path.
 - User biome presets live in `biome_presets.json` in the config folder. `EnvironmentPanel` loads it and adds to it with "Save Brush as Biome"; a damaged file is never written over.
@@ -548,7 +550,7 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 
 `engine/environment` itself produces no user-facing pixels, sound, or focus rings. **However**, several settings flow through it indirectly:
 
-- **Photosensitive caps:** wind-driven foliage motion respects `Settings::accessibility::reducedMotion` not directly here but via the **consumer** (foliage shader scales `windAmplitude` in `FoliageTypeConfig` by the photosensitive-safety multiplier when reduced-motion is enabled — that multiplication happens in `engine/renderer/foliage_renderer`, sourced from `engine/accessibility/photosensitive_safety.h`).
+- **Photosensitive caps:** wind-driven foliage motion respects `Settings::accessibility::reducedMotion` not directly here but via the **consumer** (`FoliageRenderer::windAmplitude`, which scales every type's `FoliageWind`, is multiplied by the photosensitive-safety multiplier when reduced-motion is enabled — that multiplication happens in `engine/renderer/foliage_renderer`, sourced from `engine/accessibility/photosensitive_safety.h`).
 - **Reduced motion:** `EnvironmentForces` does **not** itself attenuate gust intensity when reduced-motion is enabled — the consumers do. This is intentional: the simulation-side state stays canonical; the rendering-side decides how much to display. If a future use case demands sim-side attenuation (e.g. cloth tearing thresholds), add a `getReducedMotionScalar()` accessor rather than mutating `m_gustCurrent`.
 - **Subtitle / caption hooks:** weather state changes (rain start, thunderstorm) emit `WeatherChangedEvent` (`engine/core/system_events.h`) which the subtitle / audio systems may pick up for caption-friendly weather announcements. `engine/environment` is the publisher; `engine/ui` owns the caption-rendering side.
 - **Color encoding:** the splatmap's RGBA channel-to-material mapping (R = grass, G = rock, B = dirt, A = sand by convention in `Terrain::generateAutoTexture`) is internal — never surfaced to the user as a color-only signal. Editor splat-painting UI must label channels with text + icon, not colour alone.

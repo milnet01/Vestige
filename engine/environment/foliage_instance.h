@@ -41,15 +41,29 @@ struct TreeInstance
     uint32_t speciesIndex = 0;     ///< Index into the tree species palette.
 };
 
-/// @brief Configuration for a foliage type (grass, flowers, etc.).
+/// @brief How one foliage type moves in the wind.
+///
+/// The defaults are the sway every plant had before types had their own, so a
+/// type nobody set looks as it always did.
+struct FoliageWind
+{
+    float amplitude = 0.08f;  ///< Sway of a plant's tip in meters, at a wind of 1 m/s.
+    float frequency = 2.0f;   ///< Sway speed in radians per second.
+
+    bool operator==(const FoliageWind& other) const
+    {
+        return amplitude == other.amplitude && frequency == other.frequency;
+    }
+};
+
+/// @brief Configuration for a foliage type (grass, flowers, etc.). Its wind is
+///        in FoliageManager::getTypeWind: it moves plants already painted too.
 struct FoliageTypeConfig
 {
     std::string name;
     std::string texturePath;
     float minScale = 0.8f;
     float maxScale = 1.2f;
-    float windAmplitude = 0.1f;
-    float windFrequency = 2.0f;
     glm::vec3 tintVariation{0.1f, 0.1f, 0.05f};  ///< RGB range for random tint.
 };
 

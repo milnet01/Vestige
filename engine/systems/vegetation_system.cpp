@@ -19,6 +19,7 @@ bool VegetationSystem::initialize(Engine& engine)
         Logger::warning("[VegetationSystem] Foliage renderer initialization failed "
                         "— foliage will be unavailable");
     }
+    m_foliageRenderer.typeWinds = &m_foliageManager.getTypeWinds();
 
     if (!m_grassRenderer.init(assetPath))
     {

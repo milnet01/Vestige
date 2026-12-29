@@ -110,6 +110,7 @@ add_executable(vestige_tests
     test_water_fbo.cpp
     test_foliage_chunk.cpp
     test_foliage_texture_load.cpp
+    test_foliage_wind.cpp
     test_grass_blade.cpp
     test_grass_clump.cpp
     test_grass_placement.cpp

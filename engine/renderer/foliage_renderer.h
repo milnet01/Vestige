@@ -17,6 +17,7 @@
 #include <glm/glm.hpp>
 #include <glad/gl.h>
 
+#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -146,13 +147,24 @@ public:
     /// @brief Wind direction (normalized XZ).
     glm::vec3 windDirection{1.0f, 0.0f, 0.3f};
 
-    /// @brief Wind amplitude (sway distance in meters).
+    /// @brief Wind amplitude (sway distance in meters) of a type left at the
+    ///        default FoliageWind; the other types sway in proportion.
     float windAmplitude = 0.08f;
 
-    /// @brief Wind frequency (oscillation speed).
+    /// @brief Wind frequency (oscillation speed), scaled per type likewise.
     float windFrequency = 2.0f;
 
+    /// @brief The types whose wind differs from the default
+    ///        (FoliageManager::getTypeWinds). Not owned; null when there are none.
+    const std::map<uint32_t, FoliageWind>* typeWinds = nullptr;
+
 private:
+    /// @brief One type's sway now: its own settings times the current wind.
+    FoliageWind currentWind(uint32_t typeId) const;
+
+    /// @brief Sets currentWind() on a shader, before drawing that type.
+    void setWindUniforms(Shader& shader, uint32_t typeId) const;
+
     /// @brief Creates the 3-quad intersecting star mesh (6 triangles, 18 vertices).
     void createStarMesh();
 

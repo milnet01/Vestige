@@ -142,6 +142,38 @@ void EnvironmentPanel::drawReplaceBiomeModal(const BrushTool& brushTool)
     ImGui::EndPopup();
 }
 
+void EnvironmentPanel::drawTypeWindSliders(FoliageManager& manager, uint32_t typeId,
+                                           CommandHistory& history)
+{
+    const FoliageWind before = manager.getTypeWind(typeId);
+    FoliageWind wind = before;
+
+    // The plants follow the slider while it is dragged; letting go makes the
+    // whole drag one undo step.
+    const auto slider = [&](const char* label, float& value, float maximum, const char* format)
+    {
+        const bool changed = ImGui::SliderFloat(label, &value, 0.0f, maximum, format,
+                                                ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemActivated())
+        {
+            m_windBeforeDrag = before;
+        }
+        if (changed)
+        {
+            manager.setTypeWind(typeId, wind);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            history.execute(std::make_unique<ComponentPropertyCommand<FoliageWind>>(
+                m_windBeforeDrag, wind, "Change plant wind",
+                [&manager, typeId](const FoliageWind& w) { manager.setTypeWind(typeId, w); }));
+        }
+    };
+    slider("Wind Amplitude", wind.amplitude, 0.5f, "%.3f m");
+    slider("Wind Frequency", wind.frequency, 10.0f, "%.1f");
+    ImGui::TextDisabled("Sways every plant of this type");
+}
+
 void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
                              CommandHistory& history, Terrain* terrain)
 {
@@ -245,10 +277,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
             brushTool.foliageConfig.maxScale = brushTool.foliageConfig.minScale;
         }
 
-        ImGui::SliderFloat("Wind Amplitude", &brushTool.foliageConfig.windAmplitude,
-                           0.0f, 0.5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Wind Frequency", &brushTool.foliageConfig.windFrequency,
-                           0.0f, 10.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        drawTypeWindSliders(manager, brushTool.selectedTypeId, history);
 
         ImGui::ColorEdit3("Tint Variation", &brushTool.foliageConfig.tintVariation.x);
     }

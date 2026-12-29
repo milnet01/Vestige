@@ -629,6 +629,24 @@ const FoliageChunk* FoliageManager::getChunk(int gridX, int gridZ) const
     return nullptr;
 }
 
+FoliageWind FoliageManager::getTypeWind(uint32_t typeId) const
+{
+    const auto it = m_typeWinds.find(typeId);
+    return it != m_typeWinds.end() ? it->second : FoliageWind{};
+}
+
+void FoliageManager::setTypeWind(uint32_t typeId, const FoliageWind& wind)
+{
+    if (wind == FoliageWind{})
+    {
+        m_typeWinds.erase(typeId);
+    }
+    else
+    {
+        m_typeWinds[typeId] = wind;
+    }
+}
+
 int FoliageManager::getTotalFoliageCount() const
 {
     int total = 0;
@@ -666,7 +684,37 @@ nlohmann::json FoliageManager::serialize() const
         j["densityMap"] = m_densityMap.serialize();
     }
 
+    // Only written when a type differs from the default (3D_E-1558).
+    for (const auto& [typeId, wind] : m_typeWinds)
+    {
+        j["typeWinds"].push_back(
+            {{"type", typeId}, {"amplitude", wind.amplitude}, {"frequency", wind.frequency}});
+    }
+
     return j;
+}
+
+void FoliageManager::readTypeWinds(const nlohmann::json& list, SkippedEntries& skipped)
+{
+    if (!list.is_array())
+    {
+        skipped.add("the plant types' wind settings: not a list");
+        return;
+    }
+    for (const auto& entry : list)
+    {
+        int typeId = -1;
+        FoliageWind wind;
+        if (!entry.is_object() || !entry.contains("type") || !entry.contains("amplitude")
+            || !entry.contains("frequency") || !JsonNumber::toInt(entry["type"], typeId)
+            || typeId < 0 || !JsonNumber::toFloat(entry["amplitude"], wind.amplitude)
+            || !JsonNumber::toFloat(entry["frequency"], wind.frequency))
+        {
+            skipped.add("a plant type's wind settings: a value is missing or not a usable number");
+            continue;
+        }
+        setTypeWind(static_cast<uint32_t>(typeId), wind);
+    }
 }
 
 int FoliageManager::deserialize(const nlohmann::json& j)
@@ -681,6 +729,11 @@ int FoliageManager::deserialize(const nlohmann::json& j)
     if (j.contains("densityMap"))
     {
         m_densityMap.deserialize(j["densityMap"], skipped);
+    }
+
+    if (j.contains("typeWinds"))
+    {
+        readTypeWinds(j["typeWinds"], skipped);
     }
 
     if (!j.contains("chunks"))
@@ -731,6 +784,7 @@ void FoliageManager::clear()
     // previous scene's mask and silently modulate its foliage.
     // DensityMap has no de-initialise, so assign a fresh one.
     m_densityMap = DensityMap{};
+    m_typeWinds.clear();
 }
 
 uint64_t FoliageManager::packChunkKey(int gridX, int gridZ)

@@ -172,8 +172,6 @@ void FoliageRenderer::render(
     m_shader.setMat4("u_view", camera.getViewMatrix());
     m_shader.setFloat("u_time", time);
     m_shader.setVec3("u_windDirection", glm::normalize(windDirection));
-    m_shader.setFloat("u_windAmplitude", windAmplitude);
-    m_shader.setFloat("u_windFrequency", windFrequency);
     m_shader.setFloat("u_maxDistance", maxDistance);
     m_shader.setVec3("u_cameraPos", camPos);
     m_shader.setVec4("u_clipPlane", clipPlane);
@@ -213,6 +211,7 @@ void FoliageRenderer::render(
             glBindTextureUnit(0, texIt->second);
         }
 
+        setWindUniforms(m_shader, typeId);
         const GLuint first = uploadInstances(instances);
         glDrawArraysInstancedBaseInstance(GL_TRIANGLES, 0, 18,
                                           static_cast<GLsizei>(instances.size()), first);
@@ -222,6 +221,30 @@ void FoliageRenderer::render(
     // a manual `glEnable(GL_CULL_FACE)` + `glDisable(GL_BLEND)` pair
     // that assumed caller's prior state — see ScopedBlendState /
     // ScopedCullFace constructions above).
+}
+
+FoliageWind FoliageRenderer::currentWind(uint32_t typeId) const
+{
+    const FoliageWind standard;
+    FoliageWind wind;
+    if (typeWinds != nullptr)
+    {
+        const auto it = typeWinds->find(typeId);
+        if (it != typeWinds->end())
+        {
+            wind = it->second;
+        }
+    }
+    wind.amplitude *= windAmplitude / standard.amplitude;
+    wind.frequency *= windFrequency / standard.frequency;
+    return wind;
+}
+
+void FoliageRenderer::setWindUniforms(Shader& shader, uint32_t typeId) const
+{
+    const FoliageWind wind = currentWind(typeId);
+    shader.setFloat("u_windAmplitude", wind.amplitude);
+    shader.setFloat("u_windFrequency", wind.frequency);
 }
 
 void FoliageRenderer::prepareShadowCasters(
@@ -248,8 +271,7 @@ void FoliageRenderer::prepareShadowCasters(
     glm::vec3 camPos = camera.getPosition();
     float maxDistSq = shadowMaxDistance * shadowMaxDistance;
     // A card reaches at most CARD_HEIGHT·scale from its root (its half width is
-    // smaller) and sways at most windAmplitude sideways.
-    const float sway = std::abs(windAmplitude);
+    // smaller) and sways at most its type's amplitude sideways.
 
     for (const FoliageChunk* chunk : chunks)
     {
@@ -286,7 +308,8 @@ void FoliageRenderer::prepareShadowCasters(
             }
             if (visibleVec.size() > begin)
             {
-                const glm::vec3 reach(maxScale * CARD_HEIGHT + sway);
+                const glm::vec3 reach(maxScale * CARD_HEIGHT
+                                      + std::abs(currentWind(typeId).amplitude));
                 m_shadowRunsByType[typeId].push_back(
                     {typeId, AABB{lo - reach, hi + reach}, static_cast<GLuint>(begin),
                      static_cast<GLsizei>(visibleVec.size() - begin)});
@@ -334,8 +357,6 @@ void FoliageRenderer::renderShadow(
     m_shadowShader.setMat4("u_lightSpaceMatrix", lightSpaceMatrix);
     m_shadowShader.setFloat("u_time", time);
     m_shadowShader.setVec3("u_windDirection", glm::normalize(windDirection));
-    m_shadowShader.setFloat("u_windAmplitude", windAmplitude);
-    m_shadowShader.setFloat("u_windFrequency", windFrequency);
     m_shadowShader.setInt("u_texture", 0);
     // Phase 13 G1: directional radiance + travel direction for the RSM flux term.
     m_shadowShader.setVec3("u_lightRadiance", lightRadiance);
@@ -380,6 +401,7 @@ void FoliageRenderer::renderShadow(
             {
                 glBindTextureUnit(0, texIt->second);
             }
+            setWindUniforms(m_shadowShader, run.typeId);
             typeBound = true;
             boundType = run.typeId;
         }

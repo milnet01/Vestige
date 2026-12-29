@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -23,6 +24,7 @@
 namespace Vestige
 {
 
+class SkippedEntries;
 class Terrain;
 
 /// @brief Identifies an instance within the chunk grid (for undo support).
@@ -198,6 +200,19 @@ public:
     int clearAlongPath(const SplinePath& path, float margin = 0.5f,
                        ClearedInstances* cleared = nullptr);
 
+    // --- Wind per plant type ---
+
+    /// @brief How a foliage type moves in the wind. The default for a type
+    ///        nobody set.
+    FoliageWind getTypeWind(uint32_t typeId) const;
+
+    /// @brief Sets how a foliage type moves in the wind: every plant of the
+    ///        type, painted or still to be. Saved with the scene.
+    void setTypeWind(uint32_t typeId, const FoliageWind& wind);
+
+    /// @brief The types that differ from the default, for the renderer.
+    const std::map<uint32_t, FoliageWind>& getTypeWinds() const { return m_typeWinds; }
+
     // --- Stats ---
 
     /// @brief Gets the total number of foliage instances across all chunks.
@@ -236,6 +251,9 @@ public:
     static void unpackChunkKey(uint64_t key, int& gridX, int& gridZ);
 
 private:
+    /// @brief Reads the "typeWinds" list of a saved scene.
+    void readTypeWinds(const nlohmann::json& list, SkippedEntries& skipped);
+
     /// @brief Gets or creates a chunk at the given grid coordinates.
     FoliageChunk& getOrCreateChunk(int gridX, int gridZ);
 
@@ -247,6 +265,9 @@ private:
 
     /// The scene's density mask. Uninitialised until something paints into it.
     DensityMap m_densityMap;
+
+    /// Wind settings of the types that differ from the default.
+    std::map<uint32_t, FoliageWind> m_typeWinds;
 
     /// Stamps painted so far; each one's random seed uses the next number.
     uint32_t m_stampCounter = 0;
