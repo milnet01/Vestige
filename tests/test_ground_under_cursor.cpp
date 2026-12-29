@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -143,6 +144,34 @@ TEST_F(GroundUnderCursorTest, PaintedObjectsAndTreesStandOnTheHill_1555)
     }
     EXPECT_GT(objects, 0);
     EXPECT_EQ(trees, 1);
+}
+
+// 3D_E-1554: scatter objects stood upright whatever the Surface Alignment
+// slider said, and all faced the same way.
+TEST_F(GroundUnderCursorTest, SurfaceAlignmentTiltsObjectsToTheSlope_1554)
+{
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    for (const float alignment : {0.0f, 0.5f, 1.0f})
+    {
+        ScatterTypeConfig config;
+        config.surfaceAlignment = alignment;
+        const auto painted = m_foliage.paintScatter(config, 0, onGround(12.0f, -4.0f), 3.0f, 1.0f,
+                                                    0.0f, nullptr, &m_terrain);
+        ASSERT_GT(painted.size(), 5u);
+        float leastTurn = 1.0f;
+        for (const auto& [key, object] : painted)
+        {
+            const glm::vec3 normal = m_terrain.getNormal(object.position.x, object.position.z);
+            const float slope = std::acos(normal.y);
+            ASSERT_GT(slope, 0.1f);
+            const glm::vec3 objectUp = object.rotation * up;
+            EXPECT_NEAR(std::acos(glm::clamp(objectUp.y, -1.0f, 1.0f)), slope * alignment, 0.01f);
+            EXPECT_NEAR(std::acos(glm::clamp(glm::dot(objectUp, normal), -1.0f, 1.0f)),
+                        slope * (1.0f - alignment), 0.01f);
+            leastTurn = std::min(leastTurn, (object.rotation * glm::vec3(1.0f, 0.0f, 0.0f)).x);
+        }
+        EXPECT_LT(leastTurn, 0.5f) << "every object faces the same way";
+    }
 }
 
 // The terrain ends at its edge. Past it the ground is the flat plane, for the

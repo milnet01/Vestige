@@ -2399,6 +2399,9 @@ bool Engine::run()
                 m_photosensitiveEnabled,
                 m_photosensitiveLimits);
 
+            m_systemRegistry.getSystem<VegetationSystem>()->collectScatter(
+                m_camera->getPosition(), m_renderData);
+
             // Sync foliage wind time for shadow pass (must match main foliage pass)
             m_renderer->setFoliageShadowTime(static_cast<float>(m_timer->getElapsedTime()
                 - m_worldClock.getSuspendedSeconds()));

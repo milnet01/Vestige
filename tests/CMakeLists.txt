@@ -232,6 +232,7 @@ add_executable(vestige_tests
     test_density_map.cpp
     test_brush_tool.cpp
     test_ground_under_cursor.cpp
+    test_scatter_palette.cpp
     test_editor_viewport_tools.cpp
     test_procedural_mesh.cpp
     test_procedural_mesh_save.cpp

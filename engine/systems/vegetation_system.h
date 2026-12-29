@@ -7,18 +7,21 @@
 
 #include "core/i_system.h"
 #include "environment/foliage_manager.h"
+#include "environment/scatter_palette.h"
 #include "renderer/foliage_renderer.h"
 #include "renderer/grass_renderer.h"
 #include "renderer/tree_renderer.h"
 
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
 
 /// @brief Manages vegetation placement, LOD, and rendering.
 ///
-/// Owns FoliageManager, FoliageRenderer, GrassRenderer and TreeRenderer.
+/// Owns FoliageManager, ScatterPalette, FoliageRenderer, GrassRenderer and
+/// TreeRenderer.
 /// Vegetation is environment-based, not entity components.
 class VegetationSystem : public ISystem
 {
@@ -30,6 +33,10 @@ public:
     bool initialize(Engine& engine) override;
     void shutdown() override;
     void update(float deltaTime) override;
+
+    /// @brief Adds the painted scatter objects to this frame's draw list. The
+    ///        models load the first time a scene has any.
+    void collectScatter(const glm::vec3& cameraPos, SceneRenderData& renderData);
 
     // -- Accessors --
     FoliageManager& getFoliageManager() { return m_foliageManager; }
@@ -43,7 +50,10 @@ public:
 
 private:
     static inline const std::string m_name = "Vegetation";
+    Engine* m_engine = nullptr;
     FoliageManager m_foliageManager;
+    ScatterPalette m_scatterPalette;
+    std::vector<const FoliageChunk*> m_scatterChunks;  ///< Scratch, reused every frame.
     FoliageRenderer m_foliageRenderer;
     GrassRenderer m_grassRenderer;
     TreeRenderer m_treeRenderer;

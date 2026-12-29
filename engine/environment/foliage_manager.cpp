@@ -34,6 +34,22 @@ std::mt19937 stampGenerator(const glm::vec3& center, uint32_t typeId, uint32_t s
     return std::mt19937(seed);
 }
 
+/// Turns a scatter object by `yaw`, then tilts it from upright towards the
+/// ground's normal: not at all at alignment 0, all the way at 1.
+glm::quat scatterRotation(const glm::vec3& groundNormal, float alignment, float yaw)
+{
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::quat turn = glm::angleAxis(yaw, up);
+    const glm::vec3 axis = glm::cross(up, groundNormal);
+    const float axisLength = glm::length(axis);
+    if (axisLength < 1e-5f)
+    {
+        return turn;  // level ground: there is no way to tilt
+    }
+    const float slope = std::atan2(axisLength, groundNormal.y);
+    return glm::angleAxis(slope * alignment, axis / axisLength) * turn;
+}
+
 } // namespace
 
 FoliageManager::FoliageManager()
@@ -290,6 +306,7 @@ std::vector<std::pair<uint64_t, ScatterInstance>> FoliageManager::paintScatter(
     std::uniform_real_distribution<float> angleDist(0.0f, glm::two_pi<float>());
     std::uniform_real_distribution<float> radiusDist(0.0f, 1.0f);
     std::uniform_real_distribution<float> scaleDist(config.minScale, config.maxScale);
+    std::uniform_real_distribution<float> yawDist(0.0f, glm::two_pi<float>());
 
     added.reserve(static_cast<size_t>(targetCount));
 
@@ -327,7 +344,8 @@ std::vector<std::pair<uint64_t, ScatterInstance>> FoliageManager::paintScatter(
 
         ScatterInstance inst;
         inst.position = glm::vec3(x, terrain ? groundHeightAt(terrain, x, z) : center.y, z);
-        inst.rotation = glm::quat(1, 0, 0, 0);  // Upright for now (surface alignment in later phase)
+        inst.rotation = scatterRotation(groundNormalAt(terrain, x, z), config.surfaceAlignment,
+                                        yawDist(rng));
         inst.scale = scaleDist(rng);
         inst.meshIndex = meshIndex;
 

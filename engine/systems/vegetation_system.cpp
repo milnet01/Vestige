@@ -7,11 +7,14 @@
 #include "core/engine.h"
 #include "core/logger.h"
 
+#include <algorithm>
+
 namespace Vestige
 {
 
 bool VegetationSystem::initialize(Engine& engine)
 {
+    m_engine = &engine;
     const std::string& assetPath = engine.getAssetPath();
 
     if (!m_foliageRenderer.init(assetPath))
@@ -42,7 +45,27 @@ void VegetationSystem::shutdown()
     m_treeRenderer.shutdown();
     m_grassRenderer.shutdown();
     m_foliageRenderer.shutdown();
+    m_scatterPalette.clear();
+    m_engine = nullptr;
     Logger::info("[VegetationSystem] Shut down");
+}
+
+void VegetationSystem::collectScatter(const glm::vec3& cameraPos, SceneRenderData& renderData)
+{
+    m_foliageManager.getAllChunks(m_scatterChunks);
+    m_scatterChunks.erase(std::remove_if(m_scatterChunks.begin(), m_scatterChunks.end(),
+                                         [](const FoliageChunk* chunk)
+                                         { return chunk->getScatter().empty(); }),
+                          m_scatterChunks.end());
+    if (m_scatterChunks.empty() || m_engine == nullptr)
+    {
+        return;
+    }
+    if (!m_scatterPalette.isLoaded())
+    {
+        m_scatterPalette.loadBuiltInTypes(m_engine->getResourceManager(), m_engine->getAssetPath());
+    }
+    m_scatterPalette.appendRenderItems(m_scatterChunks, cameraPos, renderData.renderItems);
 }
 
 void VegetationSystem::update(float /*deltaTime*/)

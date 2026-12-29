@@ -34,4 +34,8 @@ bool groundUnderRay(const Ray& ray, const Terrain* terrain, GroundHit& outHit);
 ///        or when there is none.
 float groundHeightAt(const Terrain* terrain, float worldX, float worldZ);
 
+/// @brief The way the ground faces at a world position: straight up off the
+///        terrain, or without one.
+glm::vec3 groundNormalAt(const Terrain* terrain, float worldX, float worldZ);
+
 } // namespace Vestige

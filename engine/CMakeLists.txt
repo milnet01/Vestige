@@ -210,6 +210,7 @@ set(ENGINE_SOURCES
     environment/biome_preset.cpp
     environment/terrain.cpp
     environment/ground_query.cpp
+    environment/scatter_palette.cpp
     environment/terrain_material_set.cpp
     environment/meadow_terrain.cpp
     environment/scene_environment_reset.cpp
