@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 using namespace Vestige;
@@ -90,18 +91,27 @@ TEST(ReverbZoneSelect, SingleZoneFalloffScalesWetByDepth)
 
 TEST(ReverbZoneSelect, WinnerIsTheHighestWeightedZone)
 {
-    ReverbParams a = reverbPresetParams(ReverbPreset::SmallRoom);
-    ReverbParams b = reverbPresetParams(ReverbPreset::Cave);
-    // core 0, band 10: zone0 at 2 → weight 0.8; zone1 at 5 → weight 0.5.
-    std::vector<ReverbZoneEval> zones{
-        evalAt(2.0f, 0.0f, 10.0f, a, 0.3f),
-        evalAt(5.0f, 0.0f, 10.0f, b, 0.9f)};
-    const ReverbSelection sel = selectReverbZone(zones);
-    EXPECT_EQ(sel.winner, 0);
-    EXPECT_EQ(sel.neighbour, 1);
-    EXPECT_NEAR(sel.winnerWeight, 0.8f, kEps);
-    EXPECT_GT(sel.blendT, 0.0f);
-    EXPECT_LE(sel.blendT, 0.5f);   // winner always weighs ≥ neighbour.
+    // core 0, band 10: the near zone at 2 weighs 0.8, the far one at 5 weighs
+    // 0.5. The near one wins wherever it stands in the list.
+    const ReverbZoneEval nearZone =
+        evalAt(2.0f, 0.0f, 10.0f, reverbPresetParams(ReverbPreset::SmallRoom), 0.3f);
+    const ReverbZoneEval farZone =
+        evalAt(5.0f, 0.0f, 10.0f, reverbPresetParams(ReverbPreset::Cave), 0.9f);
+    for (const int nearIndex : {0, 1})
+    {
+        SCOPED_TRACE(nearIndex);
+        std::vector<ReverbZoneEval> zones{nearZone, farZone};
+        if (nearIndex == 1)
+        {
+            std::swap(zones[0], zones[1]);
+        }
+        const ReverbSelection sel = selectReverbZone(zones);
+        EXPECT_EQ(sel.winner, nearIndex);
+        EXPECT_EQ(sel.neighbour, 1 - nearIndex);
+        EXPECT_NEAR(sel.winnerWeight, 0.8f, kEps);
+        EXPECT_GT(sel.blendT, 0.0f);
+        EXPECT_LE(sel.blendT, 0.5f);   // winner always weighs ≥ neighbour.
+    }
 }
 
 TEST(ReverbZoneSelect, DoorwayBlendsParamsAndGainAtMidpoint)

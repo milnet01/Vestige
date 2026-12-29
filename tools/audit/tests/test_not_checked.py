@@ -18,6 +18,7 @@ from lib import (tier1_build, tier1_clangtidy, tier1_cppcheck, tier2_patterns,
                  tier3_changes)
 from lib.ci_output import format_step_summary
 from lib.config import Config
+from lib.findings import Finding, Severity
 from lib.runner import AuditRunner
 
 
@@ -94,11 +95,18 @@ class TestCrashedTier:
         report = runner.build_report(results)
         assert "build" in [g.check for g in results.gaps if g.failed]
         assert "did not run" in report
+        assert results.tier1_summary.get("build", {}).get("build_ok") is not True
+        assert "**Build:** Clean" not in report
 
     def test_crashed_research_tier_keeps_the_other_results(self, tmp_path: Path, monkeypatch):
-        config = _config(tmp_path, tiers=[5])
+        config = _config(tmp_path, tiers=[2, 5])
+        (tmp_path / "a.cpp").write_text("int a;\n")
+        found = Finding("a.cpp", 1, Severity.HIGH, "bug", 2, "a real finding")
+        monkeypatch.setattr(tier2_patterns, "run", lambda c: [found])
         monkeypatch.setattr("lib.tier5_research.run", _boom)
-        assert AuditRunner(config).run().incomplete
+        results = AuditRunner(config).run()
+        assert results.incomplete
+        assert [f.title for f in results.findings] == ["a real finding"]
 
 
 class TestSourceFolders:
@@ -231,9 +239,14 @@ class TestTier1:
         config.raw["static_analysis"]["cppcheck"]["args"] = '-DX="'
         tier1_cppcheck.run(config)  # must not raise
 
-    def test_unwritable_compile_db_falls_back(self, tmp_path: Path):
+    def test_compile_db_with_an_unbalanced_quote_falls_back(self, tmp_path: Path):
         (tmp_path / "compile_commands.json").write_text(
             json.dumps([{"file": "a.cpp", "command": 'c++ -DX="'}]))
+        assert tier1_clangtidy._write_pch_free_compile_db(tmp_path, tmp_path / "d") is None
+
+    def test_unwritable_compile_db_falls_back(self, tmp_path: Path):
+        (tmp_path / "compile_commands.json").write_text(
+            json.dumps([{"file": "a.cpp", "command": "c++ -c a.cpp"}]))
         blocker = tmp_path / "file"
         blocker.write_text("")
         assert tier1_clangtidy._write_pch_free_compile_db(tmp_path, blocker / "d") is None

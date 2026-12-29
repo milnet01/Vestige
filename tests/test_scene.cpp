@@ -211,13 +211,19 @@ TEST(SceneEntityLifecycle, RemoveDescendantCameraEntityNullsActiveCamera_S1)
     // the top-level entity being removed.
     Scene scene("RemoveParent");
     Entity* rig = scene.createEntity("CameraRig");
-    Entity* cam = rig->addChild(std::make_unique<Entity>("NestedCamera"));
+    Entity* cam = scene.createEntity("NestedCamera");
+    const uint32_t camId = cam->getId();
+    ASSERT_TRUE(scene.reparentEntity(camId, rig->getId()));
     auto* camComp = cam->addComponent<CameraComponent>();
     scene.setActiveCamera(camComp);
+    ASSERT_EQ(scene.getActiveCamera(), camComp);
 
     const bool removed = scene.removeEntity(rig->getId());
 
     EXPECT_TRUE(removed);
+    // Checked first: a scene that still knew the camera would hand out a
+    // pointer to a deleted one below.
+    ASSERT_EQ(scene.findEntityById(camId), nullptr);
     EXPECT_EQ(scene.getActiveCamera(), nullptr)
         << "removing a parent whose descendant owns the active camera "
            "must still null the active-camera pointer";

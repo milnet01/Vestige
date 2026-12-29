@@ -51,6 +51,62 @@ TestBounds computeBounds(const ProceduralMeshData& data)
     return b;
 }
 
+/// How many triangles of the front and back faces cover the point @p x metres
+/// from the wall's left end and @p y above its foot. Edges count as covered.
+int faceTrianglesAt(const ProceduralMeshData& wall, float wallWidth, float x, float y)
+{
+    const glm::vec2 point(x - wallWidth * 0.5f, y);
+    int covering = 0;
+    for (size_t i = 0; i + 2 < wall.indices.size(); i += 3)
+    {
+        std::array<glm::vec2, 3> corner;
+        for (size_t c = 0; c < 3; ++c)
+        {
+            corner[c] = glm::vec2(wall.vertices[wall.indices[i + c]].position);
+        }
+        if (std::abs(wall.vertices[wall.indices[i]].normal.z) < 0.5f)
+        {
+            continue;
+        }
+        bool isLeftOfAll = true;
+        bool isRightOfAll = true;
+        for (size_t c = 0; c < 3; ++c)
+        {
+            const glm::vec2 edge = corner[(c + 1) % 3] - corner[c];
+            const glm::vec2 toPoint = point - corner[c];
+            const float side = edge.x * toPoint.y - edge.y * toPoint.x;
+            isLeftOfAll = isLeftOfAll && side >= 0.0f;
+            isRightOfAll = isRightOfAll && side <= 0.0f;
+        }
+        covering += (isLeftOfAll || isRightOfAll) ? 1 : 0;
+    }
+    return covering;
+}
+
+/// Neither face covers any part of @p opening, and both cover the same places
+/// in a wall without it.
+void expectHole(const ProceduralMeshData& wall, float width, float height,
+                const WallOpening& opening)
+{
+    const auto solid = ProceduralMeshBuilder::generateWall(width, height, 0.3f);
+    for (const float across : {0.02f, 0.5f, 0.98f})
+    {
+        for (const float up : {0.02f, 0.5f, 0.98f})
+        {
+            const float x = opening.xOffset + opening.width * across;
+            const float y = opening.yOffset + opening.height * up;
+            SCOPED_TRACE(testing::Message() << "at " << x << ", " << y);
+            EXPECT_EQ(faceTrianglesAt(wall, width, x, y), 0);
+            EXPECT_GE(faceTrianglesAt(solid, width, x, y), 2);
+        }
+    }
+    // Beside and above the opening the wall is still there, front and back.
+    EXPECT_GE(faceTrianglesAt(wall, width, opening.xOffset - 0.05f,
+                              opening.yOffset + opening.height * 0.5f), 2);
+    EXPECT_GE(faceTrianglesAt(wall, width, opening.xOffset + opening.width * 0.5f,
+                              (opening.yOffset + opening.height + height) * 0.5f), 2);
+}
+
 } // anonymous namespace
 
 // =============================================================================
@@ -116,6 +172,7 @@ TEST(ProceduralMeshTest, WallWithDoorOpening)
 
     auto solid = ProceduralMeshBuilder::generateWall(3.0f, 3.0f, 0.3f);
     EXPECT_GT(wall.indices.size(), solid.indices.size());
+    expectHole(wall, 3.0f, 3.0f, openings[0]);
 
     auto size = computeBounds(wall).getSize();
     EXPECT_NEAR(size.x, 3.0f, 0.01f);
@@ -130,6 +187,7 @@ TEST(ProceduralMeshTest, WallWithWindowOpening)
 
     auto wall = ProceduralMeshBuilder::generateWallWithOpenings(3.0f, 3.0f, 0.3f, openings);
     EXPECT_GT(wall.indices.size(), 0u);
+    expectHole(wall, 3.0f, 3.0f, openings[0]);
 
     // Window has a sill (bottom reveal) so more faces than a door
     std::vector<WallOpening> doorOpening;
@@ -146,6 +204,8 @@ TEST(ProceduralMeshTest, WallWithMultipleOpenings)
 
     auto wall = ProceduralMeshBuilder::generateWallWithOpenings(3.0f, 3.0f, 0.3f, openings);
     EXPECT_GT(wall.indices.size(), 0u);
+    expectHole(wall, 3.0f, 3.0f, openings[0]);
+    expectHole(wall, 3.0f, 3.0f, openings[1]);
 
     std::vector<WallOpening> singleOpening;
     singleOpening.push_back({1.0f, 0.0f, 1.0f, 2.1f});

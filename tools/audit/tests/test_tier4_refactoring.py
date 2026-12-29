@@ -180,8 +180,9 @@ class TestDetectSwitchChains:
         assert len(result) == 1
 
     def test_separate_switches_independent(self):
-        cases1 = "\n".join(f"    case {i}: break;" for i in range(3))
-        cases2 = "\n".join(f"    case {i}: break;" for i in range(3))
+        # Together they pass the limit of 7.
+        cases1 = "\n".join(f"    case {i}: break;" for i in range(5))
+        cases2 = "\n".join(f"    case {i}: break;" for i in range(5))
         code = f"switch(a) {{\n{cases1}\n}}\nswitch(b) {{\n{cases2}\n}}"
         result = _detect_switch_chains(code, "cpp", "test.cpp",
                                         max_cases=7, max_elifs=5)

@@ -131,11 +131,9 @@ TEST_F(ScriptContextTest, GetVariablePureNode)
     EXPECT_EQ(outIt->second.asInt(), 99);
 }
 
-// Regression test for AUDIT.md §H7 / FIXPLAN D3.
-// GetVariable is classified isPure (for lazy eval) but must NOT be memoized,
-// because the blackboard it reads can be mutated mid-chain. Before the fix,
-// two sequential reads of the same variable returned the cached first value
-// even after SetVariable had updated it.
+// GetVariable is pure, so it runs only when an input asks for it, but it must
+// not be memoized: the variable it reads can change within a chain. Only a read
+// through a connection goes past the memo cache, so the test reads that way.
 TEST_F(ScriptContextTest, GetVariableNotMemoizedAcrossMutation)
 {
     ScriptGraph graph;
@@ -143,34 +141,21 @@ TEST_F(ScriptContextTest, GetVariableNotMemoizedAcrossMutation)
     graph.variables.push_back({"x", ScriptDataType::INT,
                                ScriptValue(0), VariableScope::GRAPH});
 
-    uint32_t get1Id = graph.addNode("GetVariable");
-    graph.findNode(get1Id)->properties["Name"] = ScriptValue(std::string("x"));
-    uint32_t get2Id = graph.addNode("GetVariable");
-    graph.findNode(get2Id)->properties["Name"] = ScriptValue(std::string("x"));
+    const uint32_t getId = graph.addNode("GetVariable");
+    graph.findNode(getId)->properties["Name"] = ScriptValue(std::string("x"));
+    const uint32_t readerId = graph.addNode("SetVariable");
+    ASSERT_NE(graph.addConnection(getId, "Value", readerId, "Value"), 0u);
 
     ScriptInstance instance;
     instance.initialize(graph, 1);
-
     ScriptContext ctx(instance, m_registry, nullptr);
+    const ScriptNodeInstance* reader = instance.getNodeInstance(readerId);
+    ASSERT_NE(reader, nullptr);
 
-    // First read: variable is 0.
-    ctx.executeNode(get1Id);
-    auto* n1 = instance.getNodeInstance(get1Id);
-    EXPECT_EQ(n1->outputValues.at(internPin("Value")).asInt(), 0);
-
-    // Mutate the variable mid-chain. (Simulates what SetVariable would do
-    // in a real ForLoop body.)
+    EXPECT_EQ(ctx.readInput(*reader, std::string("Value")).asInt(), 0);
     ctx.setVariable("x", VariableScope::GRAPH, ScriptValue(42));
-
-    // Second read of a *different* GetVariable node for the same name.
-    // If memoization were honoured by type, we might expect 0 from a cache
-    // keyed on typeName — but D3 keys by nodeId, so this alone doesn't
-    // prove anything. The critical check: if we call get1Id AGAIN, we
-    // should see the updated value, not the memoized 0.
-    ctx.executeNode(get1Id);
-    EXPECT_EQ(n1->outputValues.at(internPin("Value")).asInt(), 42)
-        << "GetVariable was memoized — blackboard mutation didn't show up "
-           "on re-evaluation. This is AUDIT.md §H7 regressing.";
+    EXPECT_EQ(ctx.readInput(*reader, std::string("Value")).asInt(), 42)
+        << "the second read gave the memoized first value";
 }
 
 TEST_F(ScriptContextTest, DelayCreatesLatentAction)
@@ -264,8 +249,8 @@ TEST_F(ScriptContextTest, CallDepthLimit)
     ScriptContext ctx(instance, m_registry, nullptr);
     ctx.executeNode(id1);
 
-    // Should have been stopped by the safety limit
-    EXPECT_LE(ctx.nodesExecuted(), ScriptContext::MAX_NODES_PER_CHAIN);
+    // Each node runs one call deeper than the one before it.
+    EXPECT_EQ(ctx.nodesExecuted(), ScriptContext::MAX_CALL_DEPTH);
 }
 
 TEST_F(ScriptContextTest, ScheduleDelayClampsNegative)
@@ -393,7 +378,7 @@ TEST_F(ScriptContextTest, PureEvaluationStopsAtTheNodeLimit)
     ASSERT_NE(top, nullptr);
     ctx.readInput(*top, std::string("A"));
 
-    EXPECT_LE(ctx.nodesExecuted(), ScriptContext::MAX_NODES_PER_CHAIN);
+    EXPECT_EQ(ctx.nodesExecuted(), ScriptContext::MAX_NODES_PER_CHAIN);
 }
 
 // The pin-name table has a fixed size; names past it are refused, not stored.

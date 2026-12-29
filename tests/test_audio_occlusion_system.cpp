@@ -28,6 +28,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 using namespace Vestige;
 
 namespace
@@ -190,27 +192,30 @@ TEST(AudioOcclusionSystem, MultiRayPartialCoverGivesIntermediateFraction)
 
 // When two walls both block, the material comes from the NEAREST one (smallest
 // hit distance across every blocked ray), not whichever ray happened to be
-// last.
+// first or last.
 TEST(AudioOcclusionSystem, MultiRayPicksNearestBlockerMaterial)
 {
-    PhysicsWorld world;
-    ASSERT_TRUE(world.initialize());
+    // The far Stone wall stands before the whole source and the near Metal one
+    // before one half of it, just off the centre ray. Every ray meets Stone on
+    // at least one of the two sides, so no fixed choice of ray gives Metal on
+    // both.
+    for (const float nearSide : {-1.0f, 1.0f})
+    {
+        SCOPED_TRACE(nearSide);
+        PhysicsWorld world;
+        ASSERT_TRUE(world.initialize());
+        makeWall(world, glm::vec3(2.02f * nearSide, 0.0f, 3.0f),
+                 glm::vec3(2.0f, 4.0f, 0.5f), SurfaceMaterial::Metal);
+        makeWall(world, glm::vec3(0.0f, 0.0f, 7.0f), glm::vec3(4.0f, 4.0f, 0.5f),
+                 SurfaceMaterial::Stone);
 
-    const glm::vec3 listener(0.0f);
-    const glm::vec3 source(0.0f, 0.0f, 10.0f);
-    // Near wall (Metal) at z = 3, far wall (Stone) at z = 7. Both fully cover
-    // the source sphere, so every ray hits the near wall first.
-    makeWall(world, glm::vec3(0.0f, 0.0f, 3.0f), glm::vec3(4.0f, 4.0f, 0.5f),
-             SurfaceMaterial::Metal);
-    makeWall(world, glm::vec3(0.0f, 0.0f, 7.0f), glm::vec3(4.0f, 4.0f, 0.5f),
-             SurfaceMaterial::Stone);
+        const OcclusionMeasurement m = measureOcclusion(
+            world, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 10.0f), 8, 0.5f);
+        EXPECT_TRUE(m.blocked);
+        EXPECT_EQ(m.material, occlusionPresetForSurface(SurfaceMaterial::Metal));
 
-    const OcclusionMeasurement m =
-        measureOcclusion(world, listener, source, 8, 0.5f);
-    EXPECT_TRUE(m.blocked);
-    EXPECT_EQ(m.material, occlusionPresetForSurface(SurfaceMaterial::Metal));
-
-    world.shutdown();
+        world.shutdown();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +305,11 @@ TEST(AudioOcclusionSystem, BudgetPlanRoundRobinsWhenOverBudget)
     EXPECT_EQ(f1.serviced.front(), 5);
     EXPECT_EQ(f1.serviced.back(), 9);
     EXPECT_EQ(f1.nextCursor, 0);  // (5 + 5) % 10
+
+    // A batch that starts near the end goes on from the first source.
+    const OcclusionServicingPlan wrapped = planOcclusionServicing(10, 8, 40, 8);
+    EXPECT_EQ(wrapped.serviced, (std::vector<int>{8, 9, 0, 1, 2}));
+    EXPECT_EQ(wrapped.nextCursor, 3);
 }
 
 // The offset table is the deterministic point set the fan samples: fixed size,

@@ -428,21 +428,30 @@ TEST_F(NodeLibraryTest, ToStringConvertsNumericValue)
 
 TEST_F(NodeLibraryTest, SwitchIntRoutesByCase)
 {
-    ScriptGraph graph;
-    uint32_t switchId = graph.addNode("SwitchInt");
-    uint32_t c0 = graph.addNode("PrintToScreen");
-    uint32_t c2 = graph.addNode("PrintToScreen");
-    graph.findNode(switchId)->properties["Value"] = ScriptValue(2);
-    graph.addConnection(switchId, "Case 0", c0, "Exec");
-    graph.addConnection(switchId, "Case 2", c2, "Exec");
+    const std::vector<std::pair<int, std::string>> cases = {
+        {0, "Case 0"}, {1, "Case 1"}, {2, "Case 2"}, {3, "Case 3"}, {4, "Default"}};
+    for (const auto& [value, expectedPin] : cases)
+    {
+        SCOPED_TRACE(value);
+        ScriptGraph graph;
+        const uint32_t switchId = graph.addNode("SwitchInt");
+        graph.findNode(switchId)->properties["Value"] = ScriptValue(value);
+        for (const auto& [unused, pin] : cases)
+        {
+            const uint32_t sink = graph.addNode("SetVariable");
+            graph.findNode(sink)->properties["Name"] = ScriptValue("path");
+            graph.findNode(sink)->properties["Value"] = ScriptValue(pin);
+            ASSERT_NE(graph.addConnection(switchId, pin, sink, "Exec"), 0u);
+        }
 
-    ScriptInstance instance;
-    instance.initialize(graph, 1);
-    ScriptContext ctx(instance, m_registry, nullptr);
-    ctx.executeNode(switchId);
+        ScriptInstance instance;
+        instance.initialize(graph, 1);
+        ScriptContext ctx(instance, m_registry, nullptr);
+        ctx.executeNode(switchId);
 
-    // Switch + Case2's PrintToScreen = 2 nodes executed
-    EXPECT_EQ(ctx.nodesExecuted(), 2);
+        EXPECT_EQ(instance.graphBlackboard().get("path").asString(), expectedPin);
+        EXPECT_EQ(ctx.nodesExecuted(), 2);
+    }
 }
 
 TEST_F(NodeLibraryTest, SwitchIntRoutesToDefault)

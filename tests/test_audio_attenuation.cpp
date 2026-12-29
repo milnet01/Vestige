@@ -200,11 +200,11 @@ TEST(AudioAttenuation, NegativeDistanceTreatedAsZero)
 TEST(AudioAttenuation, ZeroSpanLinearReturnsUnity)
 {
     // If refDist == maxDist the linear span is zero; avoid division
-    // by zero and return full gain.
+    // by zero and return full gain. Up to refDist the gain is 1 without it.
     AttenuationParams p;
     p.referenceDistance = 5.0f;
     p.maxDistance       = 5.0f;
-    EXPECT_NEAR(computeAttenuation(AttenuationModel::Linear, p, 5.0f), 1.0f, kEps);
+    EXPECT_NEAR(computeAttenuation(AttenuationModel::Linear, p, 10.0f), 1.0f, kEps);
 }
 
 TEST(AudioAttenuation, RolloffZeroFlattensInverseDistance)

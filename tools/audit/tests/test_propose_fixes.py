@@ -96,7 +96,7 @@ class TestMineSignatures:
     def test_skips_tokens_already_in_existing_exclude(self):
         details = ["new tinygltf::Image()"] * 3
         sigs, _ = _mine_signatures(details, "tinygltf", DEFAULT_PROPOSE_POLICY)
-        assert "tinygltf" not in sigs
+        assert sigs == []
 
     def test_short_tokens_below_min_len_are_dropped(self):
         # "ab" is 2 chars (< default min_token_len 4) and has no "::".
