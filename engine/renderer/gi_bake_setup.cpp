@@ -6,9 +6,15 @@
 #include "renderer/gi_bake_setup.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Vestige
 {
+
+int shGridProbesAlong(float extent)
+{
+    return std::max(2, static_cast<int>(std::ceil(extent / kGiBakeProbeSpacing)) + 1);
+}
 
 bool sceneRenderBounds(const SceneRenderData& data, AABB& outBounds)
 {
@@ -43,8 +49,7 @@ SHGridConfig makeSHGridConfigForBounds(const AABB& bounds)
     const glm::vec3 size = config.worldMax - config.worldMin;
     auto probes = [](float extent)
     {
-        const int n = static_cast<int>(extent / kGiBakeProbeSpacing);
-        return std::clamp(n, 2, kGiBakeMaxProbesPerAxis);
+        return std::min(shGridProbesAlong(extent), kGiBakeMaxProbesPerAxis);
     };
     config.resolution = glm::ivec3(probes(size.x), probes(size.y), probes(size.z));
     return config;

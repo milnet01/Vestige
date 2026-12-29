@@ -44,6 +44,18 @@ TEST(GiBakeSetup, GridCoversBoundsWithMarginAtAboutTwoMetres)
     EXPECT_GE(g.resolution.y, 2);
 }
 
+TEST(GiBakeSetup, ProbesStandNoFurtherApartThanAskedBelowTheCap_1654)
+{
+    for (const float width : {0.5f, 4.0f, 11.0f, 20.0f, 25.9f})
+    {
+        const SHGridConfig g = makeSHGridConfigForBounds(
+            AABB{glm::vec3(0.0f), glm::vec3(width)});
+        ASSERT_LE(g.resolution.x, kGiBakeMaxProbesPerAxis);
+        const float spacing = (g.worldMax.x - g.worldMin.x) / static_cast<float>(g.resolution.x - 1);
+        EXPECT_LE(spacing, kGiBakeProbeSpacing) << width << " m wide";
+    }
+}
+
 TEST(GiBakeSetup, HugeSceneStaysUnderTheProbeCap)
 {
     const AABB bounds{glm::vec3(0.0f), glm::vec3(5000.0f, 100.0f, 5000.0f)};

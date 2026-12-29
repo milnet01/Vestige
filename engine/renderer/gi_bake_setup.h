@@ -21,6 +21,11 @@ inline constexpr float kGiBakeProbeSpacing = 2.0f;
 /// @brief Most probes along one axis; bounds the bake time on a big scene.
 inline constexpr int kGiBakeMaxProbesPerAxis = 16;
 
+/// @brief How many probes cover @p extent metres no more than
+///        kGiBakeProbeSpacing apart: one at each end, so one more than the
+///        gaps between them. At least 2.
+int shGridProbesAlong(float extent);
+
 /// @brief Union of every opaque and transparent item's world bounds.
 /// @return false when the scene draws nothing.
 bool sceneRenderBounds(const SceneRenderData& data, AABB& outBounds);

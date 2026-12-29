@@ -5771,12 +5771,12 @@ void Engine::setupTabernacleScene()
         gridConfig.worldMax = glm::vec3(courtW / 2.0f + 2.0f, tentH + 2.0f, courtEastZ + 5.0f);
         // ~2m probe spacing: good balance between quality and bake time.
         // Radiosity bounces re-capture the entire grid, so probe count matters.
-        // 2m gives ~1000 probes instead of ~8000 at 1m.
+        // 2 m gives about 2000 probes; 1 m would give about 12000.
         glm::vec3 gridSize = gridConfig.worldMax - gridConfig.worldMin;
         gridConfig.resolution = glm::ivec3(
-            glm::max(2, static_cast<int>(gridSize.x / 2.0f)),
-            glm::max(2, static_cast<int>(gridSize.y / 2.0f)),
-            glm::max(2, static_cast<int>(gridSize.z / 2.0f)));
+            shGridProbesAlong(gridSize.x),
+            shGridProbesAlong(gridSize.y),
+            shGridProbesAlong(gridSize.z));
 
         shGrid->initialize(gridConfig);
 
