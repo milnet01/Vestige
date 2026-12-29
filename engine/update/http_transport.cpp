@@ -163,7 +163,7 @@ HttpResult CurlTransport::get(const std::string& url, std::size_t maxBytes,
     }
     else if (code == CURLE_ABORTED_BY_CALLBACK)
     {
-        result.error = "cancelled";
+        result.error = CANCELLED_ERROR;
     }
     else if (code != CURLE_OK)
     {

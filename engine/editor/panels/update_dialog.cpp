@@ -224,7 +224,7 @@ void UpdateDialog::onInstallDone(const std::string& error, Update::IInstaller* i
     m_installedBeforeFailure = false;
     if (!error.empty())
     {
-        m_message = error == "cancelled" ? "The update was cancelled." : error;
+        m_message = error == Update::CANCELLED_ERROR ? "The update was cancelled." : error;
         m_stage = Stage::Failed;
         m_openPopup = true;
         return;
