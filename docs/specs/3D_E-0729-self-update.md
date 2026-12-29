@@ -244,9 +244,10 @@ folder and starts the old `vestige.exe` the same way. Windows will not rename a 
 while a file in it is open, so the helper tries for 15 s, then moves the old
 files back one by one around the open one. The
 editor exits once the helper has started. The helper never deletes a `.old` it
-finds: it renames it to a free `<install>.old-kept-<n>`. The helper in 0.1.76
-cannot swap, because Windows PowerShell refuses its `Split-Path` calls: it
-starts the old version again, so 0.1.76 is updated by hand (3D_E-1755).
+finds: it renames it to a free `<install>.old-kept-<n>`. The helper starts
+with a hidden console, never `DETACHED_PROCESS`: without a console, Windows
+PowerShell ends at once with exit code 0 and runs nothing. Versions 0.1.76 to
+0.1.79 start it that way, so on Windows they are updated by hand (3D_E-1755).
 
 **The user's files (Windows zip).** The editor saves inside the install folder,
 so the new build copies the user's files out of `.old` and every

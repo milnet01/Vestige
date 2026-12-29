@@ -651,9 +651,10 @@ public:
         // Start the helper outside the install folder: Windows will not rename
         // a folder that is a running process's working directory.
         const std::wstring workDir = m_ctx.installDir.parent_path().wstring();
+        // Not DETACHED_PROCESS: without a console, Windows PowerShell ends at
+        // once with exit code 0 and runs nothing. This gives it a hidden one.
         const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
-                                            DETACHED_PROCESS | CREATE_NO_WINDOW, nullptr,
-                                            workDir.c_str(), &si, &pi);
+                                            CREATE_NO_WINDOW, nullptr, workDir.c_str(), &si, &pi);
         SetEnvironmentVariableW(RELAUNCH_ARGUMENTS_VARIABLE, nullptr);  // only for the helper
         if (!started)
         {
