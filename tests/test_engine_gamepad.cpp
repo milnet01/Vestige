@@ -62,11 +62,17 @@ protected:
     InputManager& input() { return *m_engine->m_inputManager; }
 
     /// What the engine does with the gamepad in one frame.
-    void frame()
+    void frame(float seconds = 1.0f / 60.0f)
     {
+        m_engine->m_secondsSinceMenuPress += seconds;
+        if (m_isEscapePressed)
+        {
+            m_isEscapePressed = false;
+            m_engine->runEscapeOnGameScreen();
+        }
         input().pollGamepads();
         m_engine->runHotkeysFromButtons();
-        m_engine->runMenuGamepad(1.0f / 60.0f);
+        m_engine->runMenuGamepad(seconds);
     }
 
     /// Presses a button and lets it go; returns the keys the engine sent.
@@ -108,6 +114,7 @@ protected:
     GamepadState m_gamepad;
     std::vector<int> m_keys;
     int m_timesAsked = 0;
+    bool m_isEscapePressed = false;  ///< Arrives with the next frame's events.
 };
 
 TEST_F(EngineGamepadTest, StartOpensAndClosesThePauseMenu_1628)
@@ -115,6 +122,7 @@ TEST_F(EngineGamepadTest, StartOpensAndClosesThePauseMenu_1628)
     m_ui.setRootScreen(GameScreen::Playing);
     press(GLFW_GAMEPAD_BUTTON_START);
     EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Paused);
+    frame(0.2f);
     press(GLFW_GAMEPAD_BUTTON_START);
     EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Playing);
     EXPECT_FALSE(takeScreenshotRequest()) << "Start did two things at once";
@@ -126,6 +134,35 @@ TEST_F(EngineGamepadTest, StartOpensAndClosesThePauseMenu_1628)
     m_ui.setRootScreen(GameScreen::Playing);
     press(GLFW_GAMEPAD_BUTTON_START);
     EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Playing);
+}
+
+// A controller program can send Escape for the press of Start the engine sees too.
+TEST_F(EngineGamepadTest, StartAndEscapeTogetherAreOnePress_1628)
+{
+    m_ui.setRootScreen(GameScreen::Playing);
+    m_isEscapePressed = true;
+    press(GLFW_GAMEPAD_BUTTON_START);
+    EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Paused) << "both in one frame";
+    frame(0.2f);
+    m_isEscapePressed = true;
+    press(GLFW_GAMEPAD_BUTTON_START);
+    EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Playing) << "both in one frame, to resume";
+
+    frame(0.2f);
+    press(GLFW_GAMEPAD_BUTTON_START);
+    m_isEscapePressed = true;
+    frame();
+    EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Paused) << "Escape a few frames after Start";
+    frame(0.2f);
+    m_isEscapePressed = true;
+    frame();
+    press(GLFW_GAMEPAD_BUTTON_START);
+    EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Playing) << "Start a frame after Escape";
+
+    frame(0.2f);
+    m_isEscapePressed = true;
+    frame();
+    EXPECT_EQ(m_ui.getCurrentScreen(), GameScreen::Paused) << "a press of its own";
 }
 
 // The pause menu frees the mouse and closing it captures it, without the mouse

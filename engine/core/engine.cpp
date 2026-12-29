@@ -1157,27 +1157,7 @@ bool Engine::initialize(const EngineConfig& config)
                 // legacy behaviour when the flag is off.
                 if (m_enableGameScreens && m_uiSystem)
                 {
-                    const GameScreen current = m_uiSystem->getCurrentScreen();
-                    switch (current)
-                    {
-                        case GameScreen::Playing:
-                            m_uiSystem->applyIntent(GameScreenIntent::Pause);
-                            break;
-                        case GameScreen::Paused:
-                            m_uiSystem->applyIntent(GameScreenIntent::Resume);
-                            break;
-                        case GameScreen::Settings:
-                            m_uiSystem->applyIntent(GameScreenIntent::CloseSettings);
-                            break;
-                        case GameScreen::MainMenu:
-                            m_uiSystem->applyIntent(GameScreenIntent::QuitToDesktop);
-                            break;
-                        case GameScreen::None:
-                        case GameScreen::Loading:
-                        case GameScreen::Exiting:
-                            // No ESC meaning for these screens — ignore.
-                            break;
-                    }
+                    runEscapeOnGameScreen();
                 }
                 else if (m_editor)
                 {
@@ -1728,6 +1708,44 @@ bool Engine::isTakenByMenu(int gamepadButton) const
     return isPauseButton || (isMenuScreenActive() && MenuGamepad::isMenuButton(gamepadButton));
 }
 
+void Engine::runEscapeOnGameScreen()
+{
+    switch (m_uiSystem->getCurrentScreen())
+    {
+        case GameScreen::Playing:
+            applyMenuPress(GameScreenIntent::Pause);
+            break;
+        case GameScreen::Paused:
+            applyMenuPress(GameScreenIntent::Resume);
+            break;
+        case GameScreen::Settings:
+            applyMenuPress(GameScreenIntent::CloseSettings);
+            break;
+        case GameScreen::MainMenu:
+            applyMenuPress(GameScreenIntent::QuitToDesktop);
+            break;
+        case GameScreen::None:
+        case GameScreen::Loading:
+        case GameScreen::Exiting:
+            // No ESC meaning for these screens — ignore.
+            break;
+    }
+}
+
+void Engine::applyMenuPress(GameScreenIntent intent)
+{
+    if (m_secondsSinceMenuPress < SAME_MENU_PRESS_SECONDS)
+    {
+        return;
+    }
+    const GameScreen before = m_uiSystem->getCurrentScreen();
+    m_uiSystem->applyIntent(intent);
+    if (m_uiSystem->getCurrentScreen() != before)
+    {
+        m_secondsSinceMenuPress = 0.0f;
+    }
+}
+
 void Engine::runMenuGamepad(float deltaTime)
 {
     const std::vector<MenuGamepad::Press> presses = m_menuGamepad.poll(
@@ -1744,8 +1762,8 @@ void Engine::runMenuGamepad(float deltaTime)
         if (press.button == GLFW_GAMEPAD_BUTTON_START)
         {
             // Neither intent does anything on another screen.
-            m_uiSystem->applyIntent(screen == GameScreen::Paused ? GameScreenIntent::Resume
-                                                                : GameScreenIntent::Pause);
+            applyMenuPress(screen == GameScreen::Paused ? GameScreenIntent::Resume
+                                                        : GameScreenIntent::Pause);
         }
         // Escape on the main menu ends the game; B, pressed to go back, must not.
         else if (press.key != GLFW_KEY_ESCAPE || screen != GameScreen::MainMenu)
@@ -2094,6 +2112,7 @@ bool Engine::run()
         tickUpdateStartup(deltaTime);
 
         // 2. Window — poll OS events
+        m_secondsSinceMenuPress += deltaTime;  // before the events, which may hold one
         m_window->pollEvents();
         m_inputManager->pollGamepads();
         runHotkeysFromButtons();

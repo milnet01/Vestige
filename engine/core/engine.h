@@ -42,6 +42,7 @@
 #include "core/system_registry.h"
 #include "core/job_system.h"
 #include "ui/caption_map.h"
+#include "ui/game_screen.h"
 #include "ui/menu_gamepad.h"
 #include "ui/subtitle.h"
 
@@ -276,6 +277,14 @@ private:
     ///        and closes the pause menu with Start.
     void runMenuGamepad(float deltaTime);
 
+    /// @brief What Escape does on the game screen shown now.
+    void runEscapeOnGameScreen();
+
+    /// @brief Applies what Escape, B or Start asks for, unless one of them
+    ///        changed the screen less than SAME_MENU_PRESS_SECONDS ago: a
+    ///        controller program may send Escape for the same press of Start.
+    void applyMenuPress(GameScreenIntent intent);
+
     /// @brief True for a gamepad button that a menu, or opening one, takes now.
     bool isTakenByMenu(int gamepadButton) const;
 
@@ -500,6 +509,8 @@ private:
     InputActionMap m_inputActionMap;
     ButtonPressWatcher m_hotkeyButtons;  ///< Engine hotkeys on a mouse or gamepad button.
     MenuGamepad m_menuGamepad;
+    static constexpr float SAME_MENU_PRESS_SECONDS = 0.1f;
+    float m_secondsSinceMenuPress = SAME_MENU_PRESS_SECONDS;  ///< Since applyMenuPress() changed the screen.
 
     // Cached pointers to domain system-owned subsystems (set during registration)
     EnvironmentForces* m_environmentForces = nullptr;
