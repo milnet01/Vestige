@@ -182,7 +182,8 @@ std::string dumpLibraryJsonString(const FormulaLibrary& library);
 
 /// @brief ``--dump-library [<library.json>...]``: prints the built-in library
 /// with the formulas of each file added, or in place of their namesakes.
-/// Returns 1 when a file holds no formula, 2 for an unknown flag.
+/// Returns 1, with no JSON printed, when a file cannot be used in full; 2 for
+/// an unknown flag.
 std::optional<int> runDumpLibraryCli(int argc, char** argv);
 
 /// @brief 3D_E-0009 — headless GLSL export for an external Vulkan project.

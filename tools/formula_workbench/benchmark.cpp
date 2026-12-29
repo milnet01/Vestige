@@ -1005,8 +1005,14 @@ std::optional<int> runDumpLibraryCli(int argc, char** argv)
             continue;
         if (argument.rfind("-", 0) == 0)
             return refuseArgument(argument);
-        if (!loadLibraryArgument(argument, library))
+        // Refused as a whole when one formula is: a project would pin a library
+        // that lacks it, and the logged reason goes to stdout, before the JSON.
+        std::string problem;
+        if (!loadLibraryFile(argument, library, problem) || !problem.empty())
+        {
+            std::fprintf(stderr, "error: %s\n", problem.c_str());
             return 1;
+        }
     }
     dumpLibraryJson(library);
     return 0;

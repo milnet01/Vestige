@@ -878,11 +878,17 @@ TEST(DumpLibrary, HoldsTheFormulasOfTheFilesGiven_1706)
     ASSERT_NE(dumped.findByName("beer_lambert"), nullptr);
     EXPECT_EQ(dumped.findByName("beer_lambert")->coefficients.at("alpha"), 0.625f);
 
-    // Nothing is printed when a file cannot be used: a build would pin it.
+    // No JSON is printed when a file cannot be used in full: a project would pin it.
+    const std::string refused = (dir.path() / "refused.json").string();
+    nlohmann::json partlyBad = nlohmann::json::parse(dumpLibraryJsonString(fitted));
+    partlyBad["formulas"].push_back(nlohmann::json::object());
+    std::ofstream(refused) << partlyBad;
     ::testing::internal::CaptureStdout();
+    EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", refused}), 1);
     EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", "no_such.json"}), 1);
     EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", "--fit"}), 2);
-    EXPECT_EQ(::testing::internal::GetCapturedStdout(), "");
+    // The library's own warnings go to stdout.
+    EXPECT_EQ(::testing::internal::GetCapturedStdout().find("beer_lambert"), std::string::npos);
 }
 
 TEST(SelfBenchmark, FitsTheFormulasOfTheLibraryGiven_1706)
