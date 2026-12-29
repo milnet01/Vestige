@@ -14,6 +14,7 @@ version that has one.
 <summary><strong>Table of Contents</strong> (versions)</summary>
 
 - [[Unreleased]](#unreleased)
+- [[0.1.79] - 2026-12-29](#0179---2026-12-29)
 - [[0.1.78] - 2026-12-28](#0178---2026-12-28)
 - [[0.1.77] - 2026-12-27](#0177---2026-12-27)
 - [[0.1.76] - 2026-10-12](#0176---2026-10-12)
@@ -29,6 +30,10 @@ version that has one.
 </details>
 
 ## [Unreleased]
+
+## [0.1.79] - 2026-12-29
+
+**Theme:** Sturdier file loading, better 2D games, and a calmer picture
 
 ### 2026-12-28 Changed — check your 2D scenes and your sensors
 
@@ -99,7 +104,7 @@ version that has one.
   zero normals no longer spoil the picture (3D_E-1602, 3D_E-1646, 3D_E-1653).
 - **Fixed**: parts of a character with too many bones are no longer pulled to
   its middle. The log says when a second skeleton or an animation of something
-  that is not a joint is not used (3D_E-1369, 3D_E-1603).
+  that is not a joint is not used (part of 3D_E-1369, 3D_E-1603).
 - **Fixed**: things no longer catch on the seams of a flat floor whose model has
   no normals (3D_E-1604).
 - **Fixed**: OBJ files with lines continued by a backslash load correctly
@@ -109,7 +114,7 @@ version that has one.
 
 - **Fixed, lost work**: an object or component you switched off stays off after
   you save and reopen. Scenes with very many models keep them all, and the fog's
-  sun glow is saved (3D_E-1370, 3D_E-1432, 3D_E-1767).
+  sun glow is saved (3D_E-1370, part of 3D_E-1432, 3D_E-1767).
 - **Fixed, lost work**: saving a scene no longer removes the landscape files of
   a copy or a neighbouring scene. When a drive cannot confirm a save, the work
   from just before it is kept (3D_E-1533, 3D_E-1536).
@@ -132,7 +137,7 @@ version that has one.
 - **Fixed**: Escape closes an open list first, then the box around it. New from
   Template and the first-run wizard appear in fullscreen too, and a minimised
   window loses neither your typing nor a message on screen (3D_E-1572,
-  3D_E-1819, 3D_E-1821).
+  3D_E-1819, part of 3D_E-1821).
 
 ### 2026-12-29 Fixed — editor handles
 
@@ -163,7 +168,7 @@ version that has one.
   to read it (3D_E-1441, 3D_E-1442).
 - **Fixed**: the dark plate behind a caption covers whole letters, also the
   tails of g and y. Hebrew text of several lines lines up on the right
-  (3D_E-1615, 3D_E-1747).
+  (3D_E-1615, part of 3D_E-1747).
 - **Fixed**: high contrast changes an open menu and any notification at once
   (3D_E-1442, 3D_E-1622).
 - **Fixed**: changing the text size or the language by keyboard keeps your place
@@ -233,7 +238,7 @@ version that has one.
   right length; an old bake plays at a normal level (3D_E-1789).
 - **Fixed**: walking into another room with a baked echo no longer makes the
   picture hitch. A room whose echo takes long to load plays a standard one until
-  it is ready (3D_E-1789, 3D_E-1794).
+  it is ready (3D_E-1789, part of 3D_E-1794).
 - **Fixed**: footsteps and knocks echo in rooms that have an echo, and no longer
   end with a click or carry a rumble (3D_E-1790, 3D_E-1792).
 - **Fixed**: in a collapse the loudest hit is heard, your own footsteps are
@@ -245,11 +250,11 @@ version that has one.
   restarted, and says what it did. Its notice also shows in the menus
   (3D_E-1793).
 - **Fixed**: every download includes the licence of the OpenAL Soft sound
-  library (3D_E-1794).
+  library (part of 3D_E-1794).
 - Workaround: OpenAL Soft is built with one changed file, so that it prepares a
   room's echo four to five times faster. `external/openal_fast_ir.cmake` makes
   the change and stops the build when a new version no longer fits it
-  (3D_E-1794).
+  (part of 3D_E-1794).
 
 ### 2026-12-28 Changed — menus, captions and 2D games
 
@@ -317,9 +322,9 @@ version that has one.
 ### 2026-12-28 Changed — Formula Workbench 1.20.0 and libraries
 
 - **Fixed, lost work**: the Workbench asks before Quit, or closing its window,
-  loses work. A preset keeps the data you loaded (3D_E-1134, 3D_E-1299).
+  loses work. A preset keeps the data you loaded (3D_E-1134, part of 3D_E-1299).
 - **Fixed**: the window stays live while a file dialog is open, and Fit does far
-  less work (3D_E-1198, 3D_E-1299).
+  less work (3D_E-1198, part of 3D_E-1299).
 - **Added**: `--run-reference-cases` checks that no formula has drifted. Its own
   changelog, `tools/formula_workbench/CHANGELOG.md`, lists the rest
   (3D_E-1132, 3D_E-1133, 3D_E-1215, 3D_E-1300, 3D_E-1301).
