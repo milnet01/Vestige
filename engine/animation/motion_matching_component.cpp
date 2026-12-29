@@ -7,6 +7,7 @@
 
 #include "animation/skeleton_pose.h"
 #include "scene/entity.h"
+#include "scene/joint_space.h"
 
 #include <glm/gtc/constants.hpp>
 
@@ -24,6 +25,10 @@ namespace
 static_assert(MotionDatabase::MAX_ROOT_SPEED >= 4.0f * MotionMatchingComponent::MAX_SPEED,
               "a clip may be as fast as a character, with room to spare");
 
+constexpr const char* NOT_UPRIGHT =
+    "Will not walk: the skeleton does not stand upright facing +Z, both by itself and in the "
+    "model. Turn it in the program it was made with, and apply the turn there.";
+
 // How it moves. TODO: revisit via Formula Workbench
 constexpr float CORNER_RADIUS = 0.15f;       ///< A point this near counts as passed (m).
 constexpr float CORNER_SECONDS = 0.3f;       ///< And one it would reach within this time.
@@ -36,6 +41,12 @@ constexpr float FASTEST_PLAYBACK = 1.6f;
 glm::vec2 groundOf(const glm::vec3& v)
 {
     return glm::vec2(v.x, v.z);
+}
+
+/// Whether a person with these directions stands on the ground, facing ahead.
+bool isUpright(const glm::vec3& up, const glm::vec3& front)
+{
+    return up.y >= 0.9f && glm::dot(front, CHARACTER_FORWARD) >= 0.7f;
 }
 
 } // namespace
@@ -96,10 +107,9 @@ void MotionMatchingComponent::examineRig(const std::shared_ptr<Skeleton>& skelet
         m_rigProblem = "Will not walk: the first joint of the skeleton is not the one that "
                        "carries the hips.";
     }
-    else if (m_rig.up.y < 0.9f || glm::dot(m_rig.front, CHARACTER_FORWARD) < 0.7f)
+    else if (!isUpright(m_rig.up, m_rig.front))
     {
-        m_rigProblem = "Will not walk: the model does not stand upright facing +Z. Turn it in "
-                       "the program it was made with.";
+        m_rigProblem = NOT_UPRIGHT;
     }
 }
 
@@ -118,6 +128,12 @@ const char* MotionMatchingComponent::problem() const
     if (m_rigProblem)
     {
         return m_rigProblem;
+    }
+    const glm::mat3 toCharacter(jointSpaceToCharacter(*getOwner()));
+    if (!isUpright(glm::normalize(toCharacter * m_rig.up),
+                   glm::normalize(toCharacter * m_rig.front)))
+    {
+        return NOT_UPRIGHT;
     }
     const auto& clips = animator->getClips();
     const bool hasClip = std::any_of(clips.begin(), clips.end(), [this](const auto& clip)
@@ -168,6 +184,7 @@ void MotionMatchingComponent::takeAnimator(SkeletonAnimator& animator)
     animator.setLooping(true);
     m_matcher.setDatabase(m_shared->database);
     m_matcher.setAnimator(&animator);
+    m_jointScale = glm::length(glm::vec3(jointSpaceToCharacter(*getOwner())[1]));
     float slowest = 0.0f;
     for (int i = 0; i < animator.getClipCount(); ++i)
     {
@@ -308,7 +325,7 @@ float MotionMatchingComponent::travelSpeedOf(int clipIndex) const
     const ClipSpan& span = m_shared->database->getClipSpan(clipIndex);
     const float speed = span.duration > 0.0f
         ? glm::length(groundOf(span.endRoot - span.startRoot)) / span.duration : 0.0f;
-    return speed < TRAVELLING_CLIP ? 0.0f : speed;
+    return speed * m_jointScale < TRAVELLING_CLIP ? 0.0f : speed;
 }
 
 void MotionMatchingComponent::matchPlaybackSpeed(SkeletonAnimator& animator, float modelSpeed) const

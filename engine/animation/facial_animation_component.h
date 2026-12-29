@@ -24,11 +24,9 @@ namespace Vestige
 class Mesh;
 
 /// @brief What a face does. Put it on a model's root entity (or on the face
-///        mesh itself): FacialAnimationSystem finds the first mesh with blend
-///        shapes at or below it and drives the ones with ARKit names.
-///
-/// The other meshes with blend shapes under it, such as teeth and a beard, take
-/// the weight of every shape they share a name with.
+///        mesh itself): FacialAnimationSystem finds the meshes with blend shapes
+///        at or below it, such as a head, teeth and a beard, and drives the
+///        shapes with ARKit names. Shapes of one name move together.
 class FacialAnimationComponent : public Component
 {
 public:
@@ -72,7 +70,10 @@ public:
     FacialAnimator& animator() { return m_animator; }
 
     /// @brief Whether a mesh with blend shapes was found when last driven.
-    bool hasFace() const { return !m_mesh.expired(); }
+    bool hasFace() const
+    {
+        return !m_parts.empty() && !m_parts.front().mesh.expired();
+    }
 
     /// @brief Number of these components alive in the process, so the system
     ///        can skip its scene walk when there are none.
@@ -82,15 +83,14 @@ private:
     friend class FacialAnimationSystem;
 
     FacialAnimator m_animator;
-    std::weak_ptr<Mesh> m_mesh;  ///< The mesh m_animator's shape names were read from.
 
-    /// Another mesh of the model, whose shapes follow the face's.
-    struct Follower
+    /// A mesh of the face.
+    struct Part
     {
         std::weak_ptr<Mesh> mesh;
-        std::vector<std::pair<int, int>> shapes;  ///< Index in the face, and in this mesh.
+        std::vector<std::pair<int, int>> shapes;  ///< Index in m_animator, and in this mesh.
     };
-    std::vector<Follower> m_followers;
+    std::vector<Part> m_parts;  ///< m_animator's shapes are the names of all of these.
 
     static inline std::atomic<int> s_liveCount{0};
 };

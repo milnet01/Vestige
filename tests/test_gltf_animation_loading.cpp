@@ -8,6 +8,7 @@
 #include "animation/skeleton_pose.h"
 #include "core/logger.h"
 #include "gl_test_fixture.h"
+#include "gltf_figure_file.h"
 #include "renderer/mesh.h"
 #include "resource/model.h"
 #include "resource/resource_manager.h"
@@ -19,121 +20,21 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <glm/gtc/type_ptr.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
 
 using namespace Vestige;
-using Vestige::Test::GLTestFixture;
-using nlohmann::json;
+using namespace Vestige::Test;
 
 namespace
 {
-
-/// Builds a .glb a number list at a time.
-class GlbWriter
-{
-public:
-    json gltf = {{"asset", {{"version", "2.0"}}}, {"scene", 0},
-                 {"bufferViews", json::array()}, {"accessors", json::array()},
-                 {"materials", json::array({json::object()})}};
-
-    /// @return The index of an accessor of these floats.
-    int floats(const std::vector<float>& values, const std::string& type)
-    {
-        const std::size_t width = type == "SCALAR" ? 1 : type == "VEC3" ? 3
-                                : type == "VEC4" ? 4 : 16;
-        json accessor = {{"componentType", 5126}, {"type", type}, {"count", values.size() / width}};
-        if (type == "VEC3")
-        {
-            accessor["min"] = {-1000.0f, -1000.0f, -1000.0f};
-            accessor["max"] = {1000.0f, 1000.0f, 1000.0f};
-        }
-        return add(values.data(), values.size() * sizeof(float), accessor);
-    }
-
-    /// @return The index of an accessor of four bytes a vertex.
-    int bytes4(const std::vector<std::uint8_t>& values)
-    {
-        return add(values.data(), values.size(),
-                   {{"componentType", 5121}, {"type", "VEC4"}, {"count", values.size() / 4}});
-    }
-
-    void setScene(const json& nodes)
-    {
-        json scene;
-        scene["nodes"] = nodes;
-        gltf["scenes"] = json::array({scene});
-    }
-
-    /// The one animation of the file.
-    void setClip(const std::string& name, const json& samplers, const json& channels)
-    {
-        const json clip = {{"name", name}, {"samplers", samplers}, {"channels", channels}};
-        gltf["animations"] = json::array({clip});
-    }
-
-    void save(const std::filesystem::path& path)
-    {
-        gltf["buffers"] = json::array({json{{"byteLength", m_data.size()}}});
-        std::string text = gltf.dump();
-        text.resize((text.size() + 3) / 4 * 4, ' ');
-        std::ofstream out(path, std::ios::binary);
-        const auto word = [&out](std::size_t value)
-        {
-            const auto number = static_cast<std::uint32_t>(value);
-            out.write(reinterpret_cast<const char*>(&number), sizeof number);
-        };
-        word(0x46546C67);
-        word(2);
-        word(12 + 8 + text.size() + 8 + m_data.size());
-        word(text.size());
-        word(0x4E4F534A);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        word(m_data.size());
-        word(0x004E4942);
-        out.write(m_data.data(), static_cast<std::streamsize>(m_data.size()));
-    }
-
-private:
-    int add(const void* values, std::size_t size, json accessor)
-    {
-        gltf["bufferViews"].push_back(
-            {{"buffer", 0}, {"byteOffset", m_data.size()}, {"byteLength", size}});
-        const char* start = static_cast<const char*>(values);
-        m_data.insert(m_data.end(), start, start + size);
-        accessor["bufferView"] = gltf["bufferViews"].size() - 1;
-        gltf["accessors"].push_back(accessor);
-        return static_cast<int>(gltf["accessors"].size()) - 1;
-    }
-
-    std::vector<char> m_data;
-};
-
-/// One channel of an animation.
-json channel(int sampler, int node, const std::string& path)
-{
-    const json target = {{"node", node}, {"path", path}};
-    return {{"sampler", sampler}, {"target", target}};
-}
-
-std::vector<float> numbersOf(const std::vector<glm::mat4>& matrices)
-{
-    std::vector<float> numbers;
-    for (const glm::mat4& matrix : matrices)
-    {
-        numbers.insert(numbers.end(), glm::value_ptr(matrix), glm::value_ptr(matrix) + 16);
-    }
-    return numbers;
-}
 
 class GltfAnimationTest : public GLTestFixture
 {
@@ -164,10 +65,10 @@ protected:
 
     Entity* load(GlbWriter& file) { return load(file, m_scene); }
 
-    Entity* load(GlbWriter& file, Scene& scene)
+    Entity* load(GlbWriter& file, Scene& scene, const std::string& name = "model.glb")
     {
-        file.save(m_folder / "model.glb");
-        const std::shared_ptr<Model> model = m_resources.loadModel("model.glb");
+        file.save(m_folder / name);
+        const std::shared_ptr<Model> model = m_resources.loadModel(name);
         return model ? model->instantiate(scene, nullptr, "Model") : nullptr;
     }
 
@@ -184,96 +85,6 @@ protected:
     ResourceManager m_resources;
     Scene m_scene{"Models"};
 };
-
-// ---------------------------------------------------------------------------
-// A figure modelled in centimetres and lying down, under an armature node that
-// makes it metres and stands it up. Its two joints have a plain node between.
-// ---------------------------------------------------------------------------
-
-const glm::quat kStandUp = glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0));
-
-glm::mat4 armature()
-{
-    return glm::mat4_cast(kStandUp) * glm::scale(glm::mat4(1.0f), glm::vec3(0.01f));
-}
-
-/// Where glTF puts the two joints, above the armature node.
-std::vector<glm::mat4> jointsAt(const glm::vec3& rootPlace, const glm::quat& armTurn)
-{
-    const glm::mat4 root = glm::translate(glm::mat4(1.0f), rootPlace);
-    const glm::mat4 between = glm::translate(glm::mat4(1.0f), glm::vec3(0, 20, 0));
-    return {root, root * between * glm::translate(glm::mat4(1.0f), glm::vec3(0, 80, 0))
-                      * glm::mat4_cast(armTurn)};
-}
-
-const std::vector<glm::mat4> kBindJoints =
-    jointsAt(glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-
-/// The tip of the arm, as modelled.
-const glm::vec3 kTip(0.0f, 150.0f, 0.0f);
-
-enum class MeshPlace
-{
-    BELOW_THE_ARMATURE,
-    BESIDE_THE_ARMATURE,
-};
-
-/// The figure. Its clip lasts a second: the root goes along a curve to x = 50
-/// and the arm turns a quarter to the side.
-GlbWriter figureFile(MeshPlace place)
-{
-    const bool below = place == MeshPlace::BELOW_THE_ARMATURE;
-    // The exporter bakes the armature into the vertices of a mesh beside it.
-    const glm::mat4 baked = below ? glm::mat4(1.0f) : armature();
-    std::vector<float> positions;
-    for (const glm::vec3& corner : {glm::vec3(0.0f), glm::vec3(10.0f, 0.0f, 0.0f), kTip})
-    {
-        const glm::vec3 vertex(baked * glm::vec4(corner, 1.0f));
-        positions.insert(positions.end(), {vertex.x, vertex.y, vertex.z});
-    }
-    std::vector<glm::mat4> inverseBinds;
-    for (const glm::mat4& joint : kBindJoints)
-    {
-        inverseBinds.push_back(glm::inverse(baked * joint));
-    }
-
-    GlbWriter file;
-    const int position = file.floats(positions, "VEC3");
-    const int joints = file.bytes4({0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0});
-    const int weights = file.floats({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, "VEC4");
-    const int inverses = file.floats(numbersOf(inverseBinds), "MAT4");
-    const int times = file.floats({0, 1}, "SCALAR");
-    const float half = glm::one_over_root_two<float>();
-    const int turns = file.floats({0, 0, 0, 1, 0, 0, half, half}, "VEC4");
-    // In-tangent, value, out-tangent of each key.
-    const int moves = file.floats({0, 0, 0, 0, 0, 0, 0, 40, 0,
-                                   0, 0, 0, 50, 0, 0, 0, 0, 0}, "VEC3");
-    const int sizes = file.floats({1, 1, 1, 1, 1, 1}, "VEC3");
-    json part;
-    part["attributes"] = {{"POSITION", position}, {"JOINTS_0", joints}, {"WEIGHTS_0", weights}};
-    part["material"] = 0;
-    json mesh;
-    mesh["primitives"] = json::array({part});
-    file.gltf["meshes"] = json::array({mesh});
-    const json skin = {{"joints", {1, 3}}, {"inverseBindMatrices", inverses}};
-    file.gltf["skins"] = json::array({skin});
-    file.gltf["nodes"] = {
-        {{"name", "Armature"}, {"scale", {0.01f, 0.01f, 0.01f}},
-         {"rotation", {kStandUp.x, kStandUp.y, kStandUp.z, kStandUp.w}},
-         {"children", below ? json::array({1, 4}) : json::array({1})}},
-        {{"name", "Root"}, {"children", json::array({2})}},
-        {{"name", "Between"}, {"translation", {0, 20, 0}}, {"children", json::array({3})}},
-        {{"name", "Arm"}, {"translation", {0, 80, 0}}},
-        {{"name", "Figure"}, {"mesh", 0}, {"skin", 0}},
-    };
-    file.setScene(below ? json::array({0}) : json::array({0, 4}));
-    file.setClip("Reach",
-        {{{"input", times}, {"output", turns}},
-         {{"input", times}, {"output", moves}, {"interpolation", "CUBICSPLINE"}},
-         {{"input", times}, {"output", sizes}}},
-        {channel(0, 3, "rotation"), channel(1, 1, "translation"), channel(2, 1, "scale")});
-    return file;
-}
 
 /// Where the scene hands the renderer the tip of the arm, in the world.
 glm::vec3 drawnTip(const Scene& scene, MeshPlace place)
@@ -481,4 +292,135 @@ TEST_F(GltfAnimationTest, ABlendShapeClipPlaysWithoutASkeleton_1426)
     ASSERT_NE(loaded, nullptr);
     loaded->getComponent<SkeletonAnimator>()->updateInEditor(0.1f);
     expectHalfWay(later);
+}
+
+// ---------------------------------------------------------------------------
+// Several skinned meshes, each below a node of its own
+// ---------------------------------------------------------------------------
+
+// Where a skinned mesh's node is says nothing of where the mesh is drawn: that
+// is where the joints are.
+TEST_F(GltfAnimationTest, EverySkinnedMeshIsDrawnWhereItsJointsAre_1482)
+{
+    GlbWriter file = figureFile(MeshPlace::BELOW_THE_ARMATURE);
+    json& nodes = file.gltf["nodes"];
+    // The hair comes before the body in the file, has the second skin, and hangs
+    // elsewhere. So do the shoes, with the first skin.
+    nodes.push_back(nodes[4]);
+    nodes[4] = {{"name", "Hair"}, {"mesh", 0}, {"skin", 1}, {"translation", {7, 0, 0}},
+                {"rotation", {0, 1, 0, 0}}, {"children", json::array({6})}};
+    nodes.push_back({{"name", "Lamp"}, {"translation", {0, 2, 0}}});
+    nodes.push_back({{"name", "Shoes"}, {"mesh", 0}, {"skin", 0}, {"translation", {0, 0, 50}},
+                     {"scale", {3, 3, 3}}});
+    nodes[0]["children"] = json::array({1, 5, 7});
+    file.setScene({0, 4});
+    file.gltf["skins"].push_back(file.gltf["skins"][0]);
+    Entity* figure = load(file);
+    ASSERT_NE(figure, nullptr);
+    auto* animator = figure->getComponent<SkeletonAnimator>();
+    ASSERT_NE(animator, nullptr);
+    animator->playIndex(0);
+    animator->setCurrentTime(0.5f);
+    m_scene.update(0.0f);
+
+    const glm::vec3 right = rightTip(jointsAt(
+        glm::vec3(25, 5, 0), glm::angleAxis(glm::radians(45.0f), glm::vec3(0, 0, 1))));
+    const SceneRenderData data = m_scene.collectRenderData();
+    ASSERT_EQ(data.renderItems.size(), 3u);
+    for (std::size_t i = 0; i < data.renderItems.size(); ++i)
+    {
+        const auto& item = data.renderItems[i];
+        ASSERT_NE(item.boneMatrices, nullptr);
+        expectSamePlace(
+            glm::vec3(item.worldMatrix * (*item.boneMatrices)[1] * glm::vec4(kTip, 1.0f)), right,
+            "mesh " + std::to_string(i));
+    }
+    const Entity* lamp = figure->findDescendant("Lamp");
+    ASSERT_NE(lamp, nullptr);
+    expectSamePlace(lamp->getWorldPosition(), glm::vec3(7, 2, 0), "what hangs from the hair's node");
+
+    // The box round the model, which the Model Viewer shows, holds one figure.
+    const AABB box = m_resources.loadModel("model.glb")->getBounds();
+    GlbWriter alone = figureFile(MeshPlace::BELOW_THE_ARMATURE);
+    Scene other("Other");
+    ASSERT_NE(load(alone, other, "alone.glb"), nullptr);
+    const AABB boxAlone = m_resources.loadModel("alone.glb")->getBounds();
+    expectSamePlace(box.min, boxAlone.min, "the box's near corner");
+    expectSamePlace(box.max, boxAlone.max, "the box's far corner");
+}
+
+// ---------------------------------------------------------------------------
+// Meshes of two files below one animator
+// ---------------------------------------------------------------------------
+
+TEST_F(GltfAnimationTest, AMeshOfAnotherFileKeepsItsOwnBlendShapeWeights_1480)
+{
+    GlbWriter head = facesFile(false);
+    Entity* figure = load(head, m_scene, "head.glb");
+    ASSERT_NE(figure, nullptr);
+    GlbWriter beardFile = facesFile(false);
+    beardFile.gltf.erase("animations");
+    beardFile.gltf["meshes"][1]["weights"] = {0.9f, 0.1f};
+    beardFile.save(m_folder / "beard.glb");
+    const auto beard = m_resources.loadModel("beard.glb");
+    ASSERT_NE(beard, nullptr);
+    beard->instantiate(m_scene, figure, "Beard");
+    auto* animator = figure->getComponent<SkeletonAnimator>();
+    ASSERT_NE(animator, nullptr);
+    animator->setCurrentTime(0.5f);
+    m_scene.update(0.0f);
+    expectHalfWay(m_scene);
+
+    const SceneRenderData data = m_scene.collectRenderData();
+    const Mesh* beardMesh = beard->m_primitives.at(1).mesh.get();
+    const auto drawn = std::find_if(data.renderItems.begin(), data.renderItems.end(),
+                                    [beardMesh](const auto& item) { return item.mesh == beardMesh; });
+    ASSERT_NE(drawn, data.renderItems.end());
+    ASSERT_NE(drawn->morphWeights, nullptr);
+    EXPECT_EQ(*drawn->morphWeights, (std::vector<float>{0.9f, 0.1f}))
+        << "the head's clip moves the beard";
+
+    // Loaded afresh, a file's meshes still fit clips and scenes loaded before.
+    const std::uint64_t before = beardMesh->getMorphSet();
+    m_resources.clearAll();
+    const auto again = m_resources.loadModel("beard.glb");
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->m_primitives.at(1).mesh->getMorphSet(), before);
+}
+
+// ---------------------------------------------------------------------------
+// glTF's default material
+// ---------------------------------------------------------------------------
+
+TEST_F(GltfAnimationTest, AMeshWithoutAMaterialIsDrawnInTheDefaultOne)
+{
+    for (const bool fileHasOne : {false, true})
+    {
+        SCOPED_TRACE(fileHasOne ? "one mesh of three has none" : "no materials in the file");
+        Scene scene("Bare");
+        GlbWriter file = facesFile(false);
+        if (fileHasOne)
+        {
+            file.gltf["materials"][0]["pbrMetallicRoughness"]["roughnessFactor"] = 0.25f;
+            file.gltf["meshes"][1]["primitives"][0].erase("material");
+        }
+        else
+        {
+            file.gltf.erase("materials");
+            for (json& mesh : file.gltf["meshes"])
+            {
+                mesh["primitives"][0].erase("material");
+            }
+        }
+        ASSERT_NE(load(file, scene, fileHasOne ? "one.glb" : "none.glb"), nullptr);
+        const SceneRenderData data = scene.collectRenderData();
+        ASSERT_EQ(data.renderItems.size(), 4u) << "a mesh without a material is not drawn";
+        for (const auto& item : data.renderItems)
+        {
+            const bool isDefault = !fileHasOne || item.morphTargetCount == 2;
+            EXPECT_EQ(item.material->getAlbedo(), glm::vec3(1.0f));
+            EXPECT_FLOAT_EQ(item.material->getMetallic(), 1.0f);
+            EXPECT_FLOAT_EQ(item.material->getRoughness(), isDefault ? 1.0f : 0.25f);
+        }
+    }
 }

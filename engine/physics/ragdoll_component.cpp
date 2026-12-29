@@ -14,6 +14,7 @@
 #include "physics/physics_scene_sync.h"
 #include "physics/rigid_body.h"
 #include "scene/entity.h"
+#include "scene/joint_space.h"
 #include "scene/mesh_renderer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -36,24 +37,6 @@ constexpr float STILL_SPEED = 0.2f;
 
 /// How far below the hips the ground is looked for (m).
 constexpr float GROUND_REACH = 4.0f;
-
-/// The first entity at or below @a root that draws a mesh.
-Entity* findMeshEntity(Entity& root)
-{
-    const auto* renderer = root.getComponent<MeshRenderer>();
-    if (renderer && renderer->getMesh())
-    {
-        return &root;
-    }
-    for (const auto& child : root.getChildren())
-    {
-        if (Entity* found = findMeshEntity(*child))
-        {
-            return found;
-        }
-    }
-    return nullptr;
-}
 
 /// The height of the ground under a point; nothing when there is none within
 /// reach.
@@ -174,7 +157,7 @@ RagdollComponent::Character RagdollComponent::findCharacter() const
     if (owner)
     {
         character.animator = owner->getComponent<SkeletonAnimator>();
-        character.mesh = findMeshEntity(*owner);
+        character.mesh = findPosedMesh(*owner);
     }
     return character;
 }

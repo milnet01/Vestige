@@ -25,7 +25,7 @@ For the engine's primary use case — first-person walkthroughs of biblical stru
 
 **Clip events.** A clip can hold named instants, such as a footstep. The glTF loader reads them from an animation's `extras.bonedry.events`: a list of `{name, time, value}`. The animator lists those it passes in each update, and `AnimationEventSystem` publishes them as `AnimationClipEvent`.
 
-**Faces.** `FacialAnimationComponent` gives a model with ARKit-named blend shapes an expression, blinks and a gaze; `LipSyncComponent` beside it moves the mouth, following the entity's `AudioSourceComponent` or a cue track on its own clock. `FacialAnimationSystem` (`engine/systems/`) drives both each frame, and the other meshes with blend shapes below that entity by the names of their shapes, after the animators have posed and AudioSystem has run. `FacialAnimator`, `EyeController`, `LipSyncPlayer`, `AudioAnalyzer` and `VisemeMap` do the work behind them.
+**Faces.** `FacialAnimationComponent` gives a model with ARKit-named blend shapes an expression, blinks and a gaze; `LipSyncComponent` beside it moves the mouth, following the entity's `AudioSourceComponent` or a cue track on its own clock. `FacialAnimationSystem` (`engine/systems/`) drives both each frame, and the shapes of all meshes with blend shapes at or below that entity by their names, after the animators have posed and AudioSystem has run. `FacialAnimator`, `EyeController`, `LipSyncPlayer`, `AudioAnalyzer` and `VisemeMap` do the work behind them.
 
 ## 2. Scope
 
@@ -224,10 +224,10 @@ public:
     bool                          hasBones() const;
 
     // Morph weights (sampled from WEIGHTS channels OR set procedurally)
-    // One set for each mesh of the model that has blend shapes: Mesh::getMorphSet()
-    const std::vector<float>& getMorphWeights(int morphSet = 0) const;
-    void setMorphWeight(int index, float weight, int morphSet = 0);
-    void setMorphTargetCount(int count, int morphSet = 0);
+    // One set for each mesh with blend shapes, by its id: Mesh::getMorphSet()
+    const std::vector<float>& getMorphWeights(std::uint64_t morphSet = 0) const;
+    void setMorphWeight(int index, float weight, std::uint64_t morphSet = 0);
+    void setMorphTargetCount(int count, std::uint64_t morphSet = 0);
 };
 ```
 
@@ -362,8 +362,8 @@ public:
 - **`Skeleton::buildUpdateOrder()` MUST be called after `m_joints` and `m_rootJoints` are populated.** glTF's `skin.joints` array is not required to be parent-before-child; iterating storage order produced silent corruption pre-A1. `gltf_loader::loadSkin` calls it; hand-built skeletons in tests must call it themselves.
 - **`SkeletonAnimator` shares its `Skeleton` and `AnimationClip`s via `std::shared_ptr` across instances.** Only the per-instance pose buffers (`m_localTranslations`, `m_globalTransforms`, `m_boneMatrices`, `m_morphWeights`, source crossfade buffers) are owned by the animator. `clone()` deep-copies the pointer state (skeleton + clips remain shared), allocates fresh pose buffers, resets `m_currentTime` to 0.
 - **`crossfadeTo` keeps advancing the source clip during the blend** — the source's own playback time progresses by `dt * speed`, so if you crossfade out of a walk the source walk keeps walking until the blend completes. A fade that starts in the middle of another, or after a one-shot clip has ended, starts from the pose that shows, which then holds still (`m_sourceClipIndex == -1`).
-- **`AnimationStateMachine::update` evaluates one transition per frame.** Transitions are checked in declaration order; first one whose conditions are all true (AND logic) and whose `exitTime` constraint passes fires. `exitTime` counts in the clip's first pass: once a looping clip has passed its end, every exit time has passed. `setTrigger` is consumed when a transition that references the trigger fires.
-- **Root motion delta is computed AFTER sampling/blending and BEFORE bone-matrix computation.** `extractRootMotion` takes the root bone's X/Z travel and its turn about the vertical axis out of the local pose, so that the mesh stays centred and faces ahead; the caller applies the delta to the entity transform. While one clip fades into another, the delta blends the step each clip's own root takes, so a gap between the two roots is no travel. The root keeps its height, its lean and its bind-pose rotation.
+- **`AnimationStateMachine::update` evaluates one transition per frame.** Transitions are checked in declaration order; first one whose conditions are all true (AND logic) and whose `exitTime` constraint passes fires. `exitTime` is the share of the clip that has been played, forward or backward, in its first pass: once a looping clip has been through a round, every exit time has passed. `setTrigger` is consumed when a transition that references the trigger fires.
+- **Root motion delta is computed AFTER sampling/blending and BEFORE bone-matrix computation.** `extractRootMotion` takes the root bone's X/Z travel and its turn about the vertical axis out of the local pose, so that the mesh stays centred and faces ahead; the caller applies the delta to the entity transform. Vertical, horizontal and the delta's units are the entity's, whatever way the model file holds the skeleton. While one clip fades into another, the delta blends the step each clip's own root takes, so a gap between the two roots is no travel. The root keeps its height, its lean and its bind-pose rotation.
 - **A joint the playing clip has no channel for shows its bind pose**, whatever clip played before. **A blend shape that clip has no channel for** goes back to its mesh's rest weight (`AnimationChannel::restWeights`) when an earlier clip drove it. A weight that no clip drove keeps what the face or lip sync set.
 - **Who poses a character.** While motion matching drives the animator (`isDriven`), it wins over an `AnimationStateMachineComponent`, which starts afresh once let go, and over any clip played by hand. A limp ragdoll wins over motion matching; while a character gets up it stands still. IK bends the pose last. An animator that is paused or switched off pauses the walk.
 - **Motion matching works without a character controller**: it follows the ground up and down small steps, but walks through walls, and past an edge with no ground within reach it walks on through the air.
@@ -372,7 +372,8 @@ public:
 - **A tween of the entity's transform** (`tweenTransform`) replaces the one already moving that property. Such tweens run only while the scene plays and end with the component or its entity, so none writes to an entity that is gone. A copy of the component takes the `startTween` setting, not the running tweens. The script nodes `TweenPosition`, `TweenRotation`, `TweenScale` and `StopTweens` call it.
 - **`evaluateEasing` for `EASE_*_ELASTIC` / `EASE_*_BACK` deliberately overshoots [0,1].** Callers that animate a clamped-range target must clamp themselves.
 - **`SpriteAnimation::play(name)` always resets to the first frame**, even if `name` is the currently-playing clip — call `isPlayingClip(name)` first if you want to preserve playback state across identical transitions (e.g. running into a transition that re-asserts "run").
-- **IK solvers are stateless and analytic.** They do not mutate the input request; they return a result struct. `IKComponent::apply` writes the corrected rotations of a two-bone or look-at solve back into the animator, which calls it after sampling a pose; any other caller does so itself. For a look-at it works out which way the joint faces from the bind pose, in which the character faces +Z.
+- **IK solvers are stateless and analytic.** They do not mutate the input request; they return a result struct. `IKComponent::apply` writes the corrected rotations of a two-bone or look-at solve back into the animator, which calls it after sampling a pose; any other caller does so itself. For a look-at it works out which way the joint faces from the bind pose, in which the character faces +Z. Its target is in the world, its pole vector in the entity's space.
+- **The joints are in the space of the mesh they pose**, which a model file may turn, scale or move inside the character. `engine/scene/joint_space.h` alone says where that is; IK, root motion, motion matching, ragdolls and dismemberment ask it. The loader puts all skinned meshes of a model in that one space, whatever nodes they hang from.
 
 **Stability:** the facade above is semver-respecting for `v0.x`. `SkeletonAnimator` exposes its pose-buffer members and `m_clips` as public for the loader's convenience (a smell — the renderer reads `getBoneMatrices()` only, but `gltf_loader` mutates `m_clips` via `addClip`); migrating to a friend-class or builder is on the open-questions list. Audit-driven changes since `v0.1.0` (A1 / A2 / A4 / A5) were behaviour-preserving for correct inputs and behaviour-changing for inputs that previously hit the bugs.
 
@@ -399,7 +400,7 @@ public:
 **State machine driving an animator (`update(animator, dt)`):**
 
 1. Walk transitions; first one with `fromState ∈ {currentState, ANY}` whose `evaluateTransition` returns true fires.
-2. `evaluateTransition`: `exitTime` clamp on source clip's normalised time, then AND of all conditions (`evaluateCondition` reads `m_params` / `m_triggers`).
+2. `evaluateTransition`: `exitTime` against the share of the source clip played (`getClipProgress`), then AND of all conditions (`evaluateCondition` reads `m_params` / `m_triggers`).
 3. On fire: `animator.crossfadeToIndex(targetState.clipIndex, transition.crossfadeDuration)`, `animator.setSpeed/setLooping`, consume any triggers referenced by the conditions.
 4. Only one transition per frame.
 

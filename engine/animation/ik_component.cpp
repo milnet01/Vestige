@@ -11,10 +11,13 @@
 #include "animation/skeleton_animator.h"
 #include "animation/skeleton_pose.h"
 #include "scene/entity.h"
+#include "scene/joint_space.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -83,7 +86,15 @@ bool IKComponent::apply(SkeletonAnimator& animator) const
         return false;
     }
 
-    // Target in world space, then into the animator entity's model space.
+    // The solvers work where the joints are.
+    const glm::mat4 toCharacter = jointSpaceToCharacter(*owner);
+    const glm::mat4 toWorld = owner->getWorldMatrix() * toCharacter;
+    if (std::abs(glm::determinant(glm::mat3(toWorld))) < std::numeric_limits<float>::min())
+    {
+        return false;  // scaled to nothing: the target has no place in there
+    }
+    const glm::mat3 directionToJoints = glm::inverse(glm::mat3(toCharacter));
+
     glm::vec3 worldTarget = targetPosition;
     if (targetEntityId != 0)
     {
@@ -99,7 +110,7 @@ bool IKComponent::apply(SkeletonAnimator& animator) const
         }
         worldTarget = target->getWorldPosition();
     }
-    const glm::vec3 target = glm::vec3(glm::inverse(owner->getWorldMatrix()) * glm::vec4(worldTarget, 1.0f));
+    const glm::vec3 target = glm::vec3(glm::inverse(toWorld) * glm::vec4(worldTarget, 1.0f));
 
     const int start = skeleton->findJoint(startJoint);
     if (start < 0)
@@ -122,7 +133,8 @@ bool IKComponent::apply(SkeletonAnimator& animator) const
         req.jointLocalRot = locals[si];
         req.target = target;
         // A rig's joints point any way; at rest the character faces its front.
-        req.forwardAxis = glm::inverse(bindTurn(*skeleton, start)) * CHARACTER_FORWARD;
+        req.forwardAxis = glm::inverse(bindTurn(*skeleton, start))
+                        * glm::normalize(directionToJoints * CHARACTER_FORWARD);
         req.maxAngle = glm::radians(maxAngleDeg);
         req.weight = weight;
         locals[si] = solveLookAtIK(req).localRot;
@@ -151,7 +163,7 @@ bool IKComponent::apply(SkeletonAnimator& animator) const
     req.startLocalRot = locals[si];
     req.midLocalRot = locals[mi];
     req.target = target;
-    req.poleVector = poleVector;
+    req.poleVector = directionToJoints * poleVector;
     req.weight = weight;
     const TwoBoneIKResult result = solveTwoBoneIK(req);
     locals[si] = result.startLocalRot;

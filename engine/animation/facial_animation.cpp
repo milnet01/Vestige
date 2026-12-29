@@ -22,7 +22,7 @@ FacialAnimator::~FacialAnimator() = default;
 
 void FacialAnimator::update(float deltaTime)
 {
-    if (!m_animator || m_totalTargets == 0)
+    if (m_totalTargets == 0)
     {
         return;
     }
@@ -43,16 +43,15 @@ void FacialAnimator::update(float deltaTime)
     // 2. Update eye controller
     m_eyeController.update(deltaTime);
 
-    // 3. Merge all layers and write to animator
+    // 3. Merge all layers
     mergeAndApply();
 }
 
 // --- Setup ---
 
-void FacialAnimator::setAnimator(SkeletonAnimator* animator, int morphSet)
+void FacialAnimator::setAnimator(SkeletonAnimator* animator)
 {
     m_animator = animator;
-    m_morphSet = morphSet;
 }
 
 void FacialAnimator::mapBlendShapes(const MorphTargetData& morphData)
@@ -92,6 +91,7 @@ void FacialAnimator::mapBlendShapes(const std::vector<std::string>& shapeNames)
     m_totalTargets = static_cast<int>(shapeNames.size());
 
     auto targetCount = static_cast<size_t>(m_totalTargets);
+    m_weights.assign(targetCount, 0.0f);
     m_sourceWeights.assign(targetCount, 0.0f);
     m_targetWeights.assign(targetCount, 0.0f);
     m_lipSyncWeights.assign(targetCount, 0.0f);
@@ -133,7 +133,7 @@ void FacialAnimator::mapBlendShapes(const std::vector<std::string>& shapeNames)
 
     if (m_animator)
     {
-        m_animator->setMorphTargetCount(m_totalTargets, m_morphSet);
+        m_animator->setMorphTargetCount(m_totalTargets);
     }
 
     Logger::info("FacialAnimator: mapped " + std::to_string(m_shapeNameToIndex.size()) +
@@ -351,7 +351,11 @@ void FacialAnimator::mergeAndApply()
         }
 
         finalW = glm::clamp(finalW, 0.0f, 1.0f);
-        m_animator->setMorphWeight(shape.index, finalW, m_morphSet);
+        m_weights[idx] = finalW;
+        if (m_animator)
+        {
+            m_animator->setMorphWeight(shape.index, finalW);
+        }
     }
 }
 

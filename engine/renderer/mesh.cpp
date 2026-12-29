@@ -6,6 +6,7 @@
 #include "renderer/mesh.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <utility>
@@ -127,6 +128,7 @@ Mesh::Mesh(Mesh&& other) noexcept
     , m_morphTargetCount(other.m_morphTargetCount)
     , m_morphVertexCount(other.m_morphVertexCount)
     , m_morphSet(other.m_morphSet)
+    , m_isSkinned(other.m_isSkinned)
     , m_morphTargetNames(std::move(other.m_morphTargetNames))
     , m_morphDefaultWeights(std::move(other.m_morphDefaultWeights))
     , m_recipe(std::move(other.m_recipe))
@@ -157,6 +159,7 @@ Mesh& Mesh::operator=(Mesh&& other) noexcept
         m_morphTargetCount = other.m_morphTargetCount;
         m_morphVertexCount = other.m_morphVertexCount;
         m_morphSet = other.m_morphSet;
+        m_isSkinned = other.m_isSkinned;
         m_morphTargetNames = std::move(other.m_morphTargetNames);
         m_morphDefaultWeights = std::move(other.m_morphDefaultWeights);
         m_recipe = std::move(other.m_recipe);
@@ -258,6 +261,11 @@ void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_
     glEnableVertexArrayAttrib(m_vao, 11);
     glVertexArrayAttribFormat(m_vao, 11, 4, GL_FLOAT, GL_FALSE, offsetof(Vertex, boneWeights));
     glVertexArrayAttribBinding(m_vao, 11, 0);
+
+    m_isSkinned = std::any_of(vertices.begin(), vertices.end(), [](const Vertex& vertex)
+    {
+        return vertex.boneWeights != glm::vec4(0.0f);
+    });
 
     // Compute local-space AABB from vertex positions
     if (!vertices.empty())

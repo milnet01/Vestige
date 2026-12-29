@@ -11,6 +11,7 @@
 #include "core/job_system.h"
 #include "core/logger.h"
 #include "scene/entity.h"
+#include "scene/joint_space.h"
 #include "scene/mesh_renderer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -148,7 +149,8 @@ std::optional<glm::mat4> DismemberableComponent::jointPlace(int joint) const
 {
     const Entity* owner = getOwner();
     const auto* animator = owner ? owner->getComponent<SkeletonAnimator>() : nullptr;
-    const Entity* mesh = owner ? firstMeshEntity(*owner) : nullptr;
+    // Nothing is left of a character that draws no mesh.
+    const Entity* mesh = owner && firstMeshEntity(*owner) ? findPosedMesh(*owner) : nullptr;
     if (!animator || !mesh || joint < 0
         || static_cast<std::size_t>(joint) >= animator->getJointGlobalTransforms().size())
     {
@@ -162,7 +164,7 @@ std::optional<glm::mat4> DismemberableComponent::jointPlace(int joint) const
 
 int DismemberableComponent::zoneAt(const glm::vec3& worldPoint) const
 {
-    const Entity* mesh = firstMeshEntity(*getOwner());
+    const Entity* mesh = firstMeshEntity(*getOwner()) ? findPosedMesh(*getOwner()) : nullptr;
     const auto* animator = getOwner()->getComponent<SkeletonAnimator>();
     if (!mesh || !animator || !animator->getSkeleton())
     {

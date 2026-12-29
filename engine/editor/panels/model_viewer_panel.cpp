@@ -14,7 +14,9 @@
 
 #include <cstdio>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 
 namespace Vestige
@@ -38,7 +40,9 @@ static constexpr float MIN_DISTANCE = 0.05f;
 static constexpr float MAX_DISTANCE = 10.0f;
 static constexpr float NEAR_PLANE = 0.005f;
 
-static constexpr GLuint POSE_BINDING = 2;  // BoneMatrices in model_preview.vert.glsl
+// Storage blocks in model_preview.vert.glsl.
+static constexpr GLuint POSE_BINDING = 2;    // BoneMatrices
+static constexpr GLuint SHAPES_BINDING = 3;  // MorphDeltas
 
 // ============================================================================
 // Initialization
@@ -135,10 +139,13 @@ void ModelViewerPanel::openModel(std::shared_ptr<Model> model, const std::string
     // Set up animation if available
     m_animator.reset();
     m_selectedClip = -1;
-    if (model->m_skeleton && !model->m_animationClips.empty())
+    if (!model->m_animationClips.empty())
     {
         m_animator = std::make_unique<SkeletonAnimator>();
-        m_animator->setSkeleton(model->m_skeleton);
+        if (model->m_skeleton)  // or else the clips move blend shapes only
+        {
+            m_animator->setSkeleton(model->m_skeleton);
+        }
         for (const auto& clip : model->m_animationClips)
         {
             m_animator->addClip(clip);
@@ -199,6 +206,41 @@ void ModelViewerPanel::uploadPose()
                              static_cast<GLsizeiptr>(count * sizeof(glm::mat4)), pose.data());
     }
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, POSE_BINDING, m_poseBuffer);
+}
+
+void ModelViewerPanel::uploadShapes(const Mesh& mesh)
+{
+    static const std::vector<float> s_none;
+    const std::vector<float>& played =
+        m_animator ? m_animator->getMorphWeights(mesh.getMorphSet()) : s_none;
+    const std::vector<float>& weights = played.empty() ? mesh.getMorphDefaultWeights() : played;
+
+    std::array<glm::vec4, Mesh::MAX_MORPH_TARGETS> active;
+    int activeCount = 0;
+    if (mesh.getMorphSSBO() != 0)
+    {
+        const std::size_t count = std::min({weights.size(), active.size(),
+                                            static_cast<std::size_t>(mesh.getMorphTargetCount())});
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (weights[i] != 0.0f)
+            {
+                active[static_cast<std::size_t>(activeCount)] =
+                    glm::vec4(static_cast<float>(i), weights[i], 0.0f, 0.0f);
+                ++activeCount;
+            }
+        }
+    }
+    m_previewShader.setInt("u_morphActiveCount", activeCount);
+    if (activeCount > 0)
+    {
+        m_previewShader.setInt("u_morphVertexCount", mesh.getMorphVertexCount());
+        m_previewShader.setInt("u_morphTargetCount", mesh.getMorphTargetCount());
+        m_previewShader.setVec4Array("u_activeMorphs", active.data(), activeCount);
+    }
+    // Something must be bound; without active shapes nothing reads it.
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, SHAPES_BINDING,
+                     activeCount > 0 ? mesh.getMorphSSBO() : m_poseBuffer);
 }
 
 // ============================================================================
@@ -316,7 +358,7 @@ void ModelViewerPanel::drawModelInfo()
 
     // Toolbar
     ImGui::Checkbox("Bounds", &m_showBounds);
-    if (m_animator)
+    if (m_animator && m_model->m_skeleton)
     {
         sameLineIfFits(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x
                        + ImGui::CalcTextSize("Skeleton").x);
@@ -458,6 +500,8 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
     GLint prevPoseBuffer = 0;
     glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, POSE_BINDING, &prevPoseBuffer);
+    GLint prevShapesBuffer = 0;
+    glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, SHAPES_BINDING, &prevShapesBuffer);
 
     // The engine's depth test runs reversed; this camera's projection does not.
     // Under the reversed test the far side of a model covered the near side.
@@ -497,6 +541,7 @@ void ModelViewerPanel::renderPreview(float deltaTime)
         }
 
         m_previewShader.setMat4("u_model", part.transform);
+        uploadShapes(*prim.mesh);
 
         // Set material properties
         if (prim.materialIndex >= 0 &&
@@ -585,9 +630,16 @@ void ModelViewerPanel::renderPreview(float deltaTime)
         const auto& skeleton = m_animator->getSkeleton();
         const auto& boneMatrices = m_animator->getBoneMatrices();
         int jointCount = skeleton->getJointCount();
-        // The joints pose the mesh inside its node, so the lines go there too.
+        // The joints are where the skinned meshes are.
+        const auto skinned = std::find_if(m_parts.begin(), m_parts.end(),
+            [this](const Model::PlacedPrimitive& part)
+            {
+                const auto& mesh =
+                    m_model->m_primitives[static_cast<std::size_t>(part.index)].mesh;
+                return mesh && mesh->isSkinned();
+            });
         const glm::mat4 meshTransform =
-            m_parts.empty() ? glm::mat4(1.0f) : m_parts.front().transform;
+            skinned != m_parts.end() ? skinned->transform : glm::mat4(1.0f);
         const auto toModelSpace = [&meshTransform](const glm::mat4& joint)
         { return glm::vec3(meshTransform * joint[3]); };
 
@@ -658,6 +710,8 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     glClearColor(prevClearColor[0], prevClearColor[1],
                  prevClearColor[2], prevClearColor[3]);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, POSE_BINDING, static_cast<GLuint>(prevPoseBuffer));
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, SHAPES_BINDING,
+                     static_cast<GLuint>(prevShapesBuffer));
 }
 
 // ============================================================================

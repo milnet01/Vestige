@@ -16,12 +16,14 @@
 #include "editor/play_session.h"
 #include "environment/foliage_manager.h"
 #include "physics/ground_probe.h"
+#include "scene/joint_space.h"
 #include "systems/audio_system.h"
 #include "systems/footstep_system.h"
 #include "utils/entity_serializer.h"
 #include "utils/gltf_loader.h"
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -985,6 +987,76 @@ TEST_F(MotionMatchingSystemTest, ItSaysWhyItWillNotWalk)
     frames(30);
     EXPECT_FALSE(onCrate->isMatching() || onFox->isMatching() || onBiped->isMatching());
     EXPECT_NEAR(fox->getWorldPosition().z, 0.0f, 1e-5f);
+}
+
+// 3D_E-1482: a model may hold its skeleton in centimetres, below a node that makes
+// it metres. The character walks as fast, and steps the same.
+TEST_F(MotionMatchingSystemTest, AFigureInCentimetresWalksLikeOneInMetres_1482)
+{
+    std::map<std::string, float> playbackSpeed;
+    std::map<std::string, float> way;
+    for (const std::string unit : {"metres", "centimetres"})
+    {
+        Entity* figure = addBiped();
+        ASSERT_NE(figure, nullptr);
+        if (unit == "centimetres")
+        {
+            findPosedMesh(*figure)->transform.setLocalMatrix(
+                glm::scale(glm::mat4(1.0f), glm::vec3(0.01f)));
+            auto* animator = figure->getComponent<SkeletonAnimator>();
+            auto skeleton = std::make_shared<Skeleton>(*animator->getSkeleton());
+            for (Joint& joint : skeleton->m_joints)
+            {
+                joint.localBindTransform[3] *= glm::vec4(100.0f, 100.0f, 100.0f, 1.0f);
+                joint.inverseBindMatrix[3] *= glm::vec4(100.0f, 100.0f, 100.0f, 1.0f);
+            }
+            std::vector<std::shared_ptr<AnimationClip>> clips;
+            for (const auto& clip : animator->getClips())
+            {
+                clips.push_back(std::make_shared<AnimationClip>(*clip));
+                for (AnimationChannel& channel : clips.back()->m_channels)
+                {
+                    if (channel.targetPath == AnimTargetPath::TRANSLATION)
+                    {
+                        for (float& value : channel.values)
+                        {
+                            value *= 100.0f;
+                        }
+                    }
+                }
+            }
+            animator->setModel("", skeleton, clips);
+            animator->play("idle");
+        }
+        auto* walker = figure->addComponent<MotionMatchingComponent>();
+        ASSERT_EQ(walker->problem(), nullptr) << walker->problem();
+        ASSERT_TRUE(framesUntil(2000, [&]() { return walker->isMatching(); }));
+        walker->walk(glm::vec2(0.0f, 1.0f), 1.2f);
+        frames(120);
+        way[unit] = figure->getWorldPosition().z;
+        playbackSpeed[unit] = figure->getComponent<SkeletonAnimator>()->getSpeed();
+        EXPECT_NE(clipOf(*figure).substr(0, 4), "idle") << unit << ": it glides";
+        EXPECT_NEAR(walker->getGroundSpeed(), 1.2f, 0.05f) << unit;
+        figure->setActive(false);
+    }
+    EXPECT_NEAR(way["centimetres"], way["metres"], 0.02f);
+    EXPECT_NEAR(playbackSpeed["centimetres"], playbackSpeed["metres"], 0.02f);
+}
+
+// The mesh may lie on its side though the skeleton by itself stands.
+TEST_F(MotionMatchingSystemTest, AFigureItsModelLaysDownDoesNotWalk_1482)
+{
+    Entity* figure = addBiped();
+    ASSERT_NE(figure, nullptr);
+    auto* walker = figure->addComponent<MotionMatchingComponent>();
+    ASSERT_EQ(walker->problem(), nullptr);
+    Entity* mesh = findPosedMesh(*figure);
+    const glm::mat4 upright = mesh->transform.getLocalMatrix();
+    mesh->transform.setLocalMatrix(
+        glm::rotate(upright, glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)));
+    EXPECT_NE(walker->problem(), nullptr);
+    mesh->transform.setLocalMatrix(upright);
+    EXPECT_EQ(walker->problem(), nullptr);
 }
 
 // One bad key spoils one clip; a bad key in each leaves nothing to walk with.

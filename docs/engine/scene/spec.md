@@ -88,6 +88,7 @@ Key abstractions:
 | `SceneRenderData` | struct (POD) | What the renderer pulls per frame: opaque + transparent items, lights, particle emitters, water surfaces, cloth. `engine/scene/scene.h:36` |
 | `Scene::ScopedUpdate` | nested Resource Acquisition Is Initialization (RAII) class | Marks a scene as "currently iterating" so `createEntity` / `removeEntity` queue rather than mutate the tree. `engine/scene/scene.h:242` |
 | `Entity` | class | Tree node — transform, parent, children, component map, world matrix cache. `engine/scene/entity.h:72` |
+| `findPosedMesh` / `jointSpaceToCharacter` | free functions | Which mesh a character's joints pose, and where that mesh is in the character. `engine/scene/joint_space.h` |
 | `Transform` | struct | Position / Euler / scale + matrix-override escape hatch (skeletal authors set the matrix directly). `engine/scene/entity.h:23` |
 | `Component` | abstract base | Per-type attached behaviour; pure-virtual `clone()` so `Entity::clone` deep-copies every subclass. `engine/scene/component.h:33` |
 | `ComponentTypeId` | utility class | Process-stable atomic id per `T`; the entity map keys on it. `engine/scene/component.h:18` |

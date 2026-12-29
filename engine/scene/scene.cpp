@@ -453,7 +453,7 @@ void Scene::collectRenderDataRecursive(
             item.prevBoneMatrices = &animator->getPrevBoneMatrices();  // animated motion vectors (R2)
         }
         auto mesh = meshRenderer->getMesh();
-        const int morphSet = mesh->getMorphSet();
+        const auto morphSet = mesh->getMorphSet();
         if (animator && animator->isEnabled() && !animator->getMorphWeights(morphSet).empty())
         {
             item.morphWeights = &animator->getMorphWeights(morphSet);

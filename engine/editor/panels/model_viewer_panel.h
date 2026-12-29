@@ -85,6 +85,9 @@ private:
     void autoFitCamera();
     void stopClip();
     void uploadPose();
+    /// @brief Hands the shader the blend shape weights of a mesh: the clip's, or
+    ///        else the file's own.
+    void uploadShapes(const Mesh& mesh);
 
     // Orbit camera math
     glm::vec3 computeCameraPosition() const;

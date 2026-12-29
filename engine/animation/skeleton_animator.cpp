@@ -9,11 +9,13 @@
 #include "animation/ik_component.h"
 #include "animation/skeleton_pose.h"
 #include "scene/entity.h"
+#include "scene/joint_space.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace Vestige
@@ -103,14 +105,17 @@ static void sampleMorphWeights(const AnimationChannel& channel, float time,
     }
 }
 
-SkeletonAnimator::MorphSet& SkeletonAnimator::morphSetAt(int morphSet)
+SkeletonAnimator::MorphSet& SkeletonAnimator::morphSetAt(std::uint64_t morphSet)
 {
-    const auto index = static_cast<size_t>(std::max(morphSet, 0));
-    if (index >= m_morphSets.size())
+    const auto found = std::find_if(m_morphSets.begin(), m_morphSets.end(),
+                                    [morphSet](const MorphSet& set) { return set.id == morphSet; });
+    if (found != m_morphSets.end())
     {
-        m_morphSets.resize(index + 1);
+        return *found;
     }
-    return m_morphSets[index];
+    m_morphSets.emplace_back();
+    m_morphSets.back().id = morphSet;
+    return m_morphSets.back();
 }
 
 void SkeletonAnimator::noteClipDrivesWeights(MorphSet& set, const AnimationChannel& channel,
@@ -314,7 +319,7 @@ void SkeletonAnimator::update(float deltaTime)
 
         // Sample target (incoming) clip into primary buffers
         int targetWraps = sampleActiveClip(deltaTime);
-        m_passedClipEnd = m_passedClipEnd || targetWraps > 0;
+        m_passedClipEnd = m_passedClipEnd || isRoundDone(timeBefore, deltaTime * m_speed);
         // Each clip's own step is blended, not the step of the blended root:
         // that would count the gap between the two roots as travel.
         const RootStep sourceStep =
@@ -360,7 +365,7 @@ void SkeletonAnimator::update(float deltaTime)
     {
         // Single clip playback
         int wraps = sampleActiveClip(deltaTime);
-        m_passedClipEnd = m_passedClipEnd || wraps > 0;
+        m_passedClipEnd = m_passedClipEnd || isRoundDone(timeBefore, deltaTime * m_speed);
         rootStep = rootStepOf(m_activeClipIndex, timeBefore, m_currentTime, wraps);
         notePassedEvents(timeBefore, m_currentTime, deltaTime * m_speed, wraps);
 
@@ -532,7 +537,8 @@ float SkeletonAnimator::getClipTravelSpeed() const
             && channel.targetPath == AnimTargetPath::TRANSLATION)
         {
             const glm::vec3 travel =
-                sampleVec3(channel, clip->getDuration()) - sampleVec3(channel, 0.0f);
+                jointsToEntity()
+                * (sampleVec3(channel, clip->getDuration()) - sampleVec3(channel, 0.0f));
             return std::hypot(travel.x, travel.z) / clip->getDuration() * std::abs(m_speed);
         }
     }
@@ -543,7 +549,10 @@ void SkeletonAnimator::updateInEditor(float /*deltaTime*/)
 {
     const bool hasPose = m_skeleton && m_activeClipIndex >= 0;
     const bool bends = hasPose && findWorkingIk() != nullptr;
-    if (!bends && !m_ikHeld)
+    // A scene file gives the animator its pose before the mesh is there.
+    const bool meshTurned = hasPose && m_rootMotionMode != RootMotionMode::IGNORE
+        && jointsToEntity() != m_rootMotionSpace;
+    if (!bends && !m_ikHeld && !meshTurned)
     {
         // The pose is still, so last frame's equals this one's: the previous-
         // pose getters return the current pose while this is false.
@@ -649,6 +658,15 @@ SkeletonAnimator::RootStep SkeletonAnimator::rootStepOf(int clipIndex, float bef
     return step;
 }
 
+glm::mat3 SkeletonAnimator::jointsToEntity() const
+{
+    const glm::mat3 space =
+        getOwner() ? glm::mat3(jointSpaceToCharacter(*getOwner())) : glm::mat3(1.0f);
+    const bool hasWayBack =
+        std::abs(glm::determinant(space)) >= std::numeric_limits<float>::min();
+    return hasWayBack ? space : glm::mat3(1.0f);
+}
+
 void SkeletonAnimator::extractRootMotion(const RootStep& step)
 {
     m_rootMotionDeltaPos = glm::vec3(0.0f);
@@ -665,25 +683,31 @@ void SkeletonAnimator::extractRootMotion(const RootStep& step)
         return;
     }
     size_t ridx = static_cast<size_t>(ri);
+    m_rootMotionSpace = jointsToEntity();
+    const glm::mat3& toEntity = m_rootMotionSpace;
+    const glm::mat3 toJoints = glm::inverse(toEntity);
 
     // The first update after a start or a seek reports no travel.
     if (m_rootMotionInitialized)
     {
-        m_rootMotionDeltaPos = step.travel;
+        m_rootMotionDeltaPos = toEntity * step.travel;
         m_rootMotionDeltaRot = step.turn;
     }
     m_rootMotionInitialized = true;
 
     // Zero out the root bone's horizontal motion so the skeleton stays centered
     // Keep Y translation for vertical movement (jumps, stairs)
-    m_localTranslations[ridx].x = 0.0f;
-    m_localTranslations[ridx].z = 0.0f;
+    const float height = (toEntity * m_localTranslations[ridx]).y;
+    m_localTranslations[ridx] = toJoints * glm::vec3(0.0f, height, 0.0f);
     // Only the turn is motion. A root joint at rest need not be unrotated, and
     // its lean belongs to the pose.
-    const float heading = FeatureExtractor::headingFrom(m_bindRotations[ridx],
-                                                        m_localRotations[ridx]);
-    m_localRotations[ridx] =
-        glm::angleAxis(-heading, glm::vec3(0.0f, 1.0f, 0.0f)) * m_localRotations[ridx];
+    const glm::quat fromRest = m_localRotations[ridx] * glm::inverse(m_bindRotations[ridx]);
+    const glm::vec3 ahead = toEntity * (fromRest * (toJoints * CHARACTER_FORWARD));
+    const float heading = FeatureExtractor::headingYaw(glm::vec2(ahead.x, ahead.z));
+    // Seen in a mirrored space, the same turn goes the other way round.
+    const float turnBack = glm::determinant(toEntity) < 0.0f ? heading : -heading;
+    const glm::vec3 up = glm::normalize(toJoints * glm::vec3(0.0f, 1.0f, 0.0f));
+    m_localRotations[ridx] = glm::angleAxis(turnBack, up) * m_localRotations[ridx];
 }
 
 // ---------------------------------------------------------------------------
@@ -1077,6 +1101,38 @@ bool SkeletonAnimator::isAtEndOfOneShot() const
         && (m_speed < 0.0f ? m_currentTime <= 0.0f : m_currentTime >= clip->getDuration());
 }
 
+bool SkeletonAnimator::isRoundDone(float before, float step) const
+{
+    const auto& clip = getClip(m_activeClipIndex);
+    const float duration = clip ? clip->getDuration() : 0.0f;
+    if (!m_looping || duration <= 0.0f)
+    {
+        return false;
+    }
+    if (step >= 0.0f)
+    {
+        return before + step >= duration;
+    }
+    // Backward, a round goes from the clip's end to its start, and time 0 is
+    // both: a step from there begins a round.
+    return (before > 0.0f ? before : duration) + step <= 0.0f;
+}
+
+float SkeletonAnimator::getClipProgress() const
+{
+    const auto& clip = getClip(m_activeClipIndex);
+    if (!clip || clip->getDuration() <= 0.0f)
+    {
+        return 1.0f;
+    }
+    const float place = m_currentTime / clip->getDuration();
+    if (m_speed >= 0.0f)
+    {
+        return place;
+    }
+    return m_looping && place <= 0.0f ? 0.0f : 1.0f - place;
+}
+
 void SkeletonAnimator::noteStoppedAtEdge()
 {
     // A clip without length has one time only, so no speed leads away from it.
@@ -1250,34 +1306,42 @@ bool SkeletonAnimator::hasBones() const
 // ---------------------------------------------------------------------------
 // Morph Targets
 // ---------------------------------------------------------------------------
-const std::vector<float>& SkeletonAnimator::getMorphWeights(int morphSet) const
+const std::vector<float>& SkeletonAnimator::getMorphWeights(std::uint64_t morphSet) const
 {
     const MorphSet* set = findMorphSet(morphSet);
     return set ? set->weights : NO_WEIGHTS;
 }
 
-const std::vector<float>& SkeletonAnimator::getPrevMorphWeights(int morphSet) const
+const std::vector<float>& SkeletonAnimator::getPrevMorphWeights(std::uint64_t morphSet) const
 {
     const MorphSet* set = findMorphSet(morphSet);
     return !set ? NO_WEIGHTS : m_prevPoseValid ? set->previous : set->weights;
 }
 
-const SkeletonAnimator::MorphSet* SkeletonAnimator::findMorphSet(int morphSet) const
+const SkeletonAnimator::MorphSet* SkeletonAnimator::findMorphSet(std::uint64_t morphSet) const
 {
-    const auto index = static_cast<size_t>(morphSet);
-    return morphSet >= 0 && index < m_morphSets.size() ? &m_morphSets[index] : nullptr;
+    for (const MorphSet& set : m_morphSets)
+    {
+        if (set.id == morphSet)
+        {
+            return &set;
+        }
+    }
+    return nullptr;
 }
 
-void SkeletonAnimator::setMorphWeight(int index, float weight, int morphSet)
+void SkeletonAnimator::setMorphWeight(int index, float weight, std::uint64_t morphSet)
 {
-    const MorphSet* set = findMorphSet(morphSet);
-    if (set && index >= 0 && index < static_cast<int>(set->weights.size()))
+    for (MorphSet& set : m_morphSets)
     {
-        m_morphSets[static_cast<size_t>(morphSet)].weights[static_cast<size_t>(index)] = weight;
+        if (set.id == morphSet && index >= 0 && index < static_cast<int>(set.weights.size()))
+        {
+            set.weights[static_cast<size_t>(index)] = weight;
+        }
     }
 }
 
-void SkeletonAnimator::setMorphTargetCount(int count, int morphSet)
+void SkeletonAnimator::setMorphTargetCount(int count, std::uint64_t morphSet)
 {
     if (count > 0)
     {

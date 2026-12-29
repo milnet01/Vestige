@@ -61,14 +61,13 @@ private:
 
     void driveFace(Scene& scene, Entity& entity, FacialAnimationComponent& face, float deltaTime);
 
-    /// @brief Finds the meshes at or below @a root that show the same face as
-    ///        face.m_mesh, and which of its shapes each has.
-    /// @param skeleton The animator that holds the weights of all of them.
-    static void findFollowers(Entity& root, const SkeletonAnimator& skeleton,
-                              FacialAnimationComponent& face);
+    /// @brief Makes m_faceMeshes the face's parts, unless they are already: its
+    ///        shapes are then the names found in any of them.
+    void mapParts(FacialAnimationComponent& face);
 
-    /// @brief Gives the followers the face's weights.
-    void driveFollowers(SkeletonAnimator& skeleton, const FacialAnimationComponent& face);
+    /// @brief Gives the parts the face's weights, by name.
+    /// @param skeleton The animator that holds the weights of all of them.
+    void showWeights(SkeletonAnimator& skeleton, const FacialAnimationComponent& face);
 
     /// @brief Aims the eyes at the component's gaze target.
     /// @param faceMesh The entity that draws the face.
@@ -102,6 +101,7 @@ private:
     AudioSystem* m_audio = nullptr;
     std::vector<DrivenFace> m_driven;      ///< This frame's faces.
     std::vector<DrivenFace> m_wasDriven;   ///< Last frame's.
+    std::vector<std::shared_ptr<Mesh>> m_faceMeshes;  ///< Of the face being driven.
     std::array<float, LOUDNESS_WINDOW> m_window{};
 };
 

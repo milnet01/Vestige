@@ -87,50 +87,36 @@ Entity* Model::instantiateNode(Scene& scene, Entity* parent,
     // Set transform via matrix override (preserves quaternion precision)
     entityPtr->transform.setLocalMatrix(node.computeLocalMatrix());
 
-    // Attach mesh renderer(s) for this node's primitives
-    if (node.primitiveIndices.size() == 1)
+    // One primitive goes on the node's own entity. Several, or one that is not at
+    // the node's origin, get a child entity each.
+    const bool onChildren = node.primitiveIndices.size() > 1 || node.primitiveTransform;
+    int subIndex = 0;
+    for (int primIdx : node.primitiveIndices)
     {
-        // Single primitive — attach directly to this entity
-        int primIdx = node.primitiveIndices[0];
-        if (primIdx >= 0 && primIdx < static_cast<int>(m_primitives.size()))
+        if (primIdx < 0 || primIdx >= static_cast<int>(m_primitives.size()))
         {
-            const auto& prim = m_primitives[static_cast<size_t>(primIdx)];
-            std::shared_ptr<Material> mat = nullptr;
-            if (prim.materialIndex >= 0
-                && prim.materialIndex < static_cast<int>(m_materials.size()))
-            {
-                mat = m_materials[static_cast<size_t>(prim.materialIndex)];
-            }
-            auto* renderer = entityPtr->addComponent<MeshRenderer>(prim.mesh, mat);
-            renderer->setBounds(prim.bounds);
+            continue;
         }
-    }
-    else if (node.primitiveIndices.size() > 1)
-    {
-        // Multiple primitives — create a child entity for each
-        int subIndex = 0;
-        for (int primIdx : node.primitiveIndices)
+        const auto& prim = m_primitives[static_cast<size_t>(primIdx)];
+        std::shared_ptr<Material> mat = nullptr;
+        if (prim.materialIndex >= 0
+            && prim.materialIndex < static_cast<int>(m_materials.size()))
         {
-            if (primIdx < 0 || primIdx >= static_cast<int>(m_primitives.size()))
-            {
-                continue;
-            }
-            const auto& prim = m_primitives[static_cast<size_t>(primIdx)];
-            std::shared_ptr<Material> mat = nullptr;
-            if (prim.materialIndex >= 0
-                && prim.materialIndex < static_cast<int>(m_materials.size()))
-            {
-                mat = m_materials[static_cast<size_t>(prim.materialIndex)];
-            }
-
-            auto subEntity = std::make_unique<Entity>(
-                nodeName + "_prim" + std::to_string(subIndex));
-            Entity* subPtr = subEntity.get();
-            auto* renderer = subPtr->addComponent<MeshRenderer>(prim.mesh, mat);
-            renderer->setBounds(prim.bounds);
-            entityPtr->addChild(std::move(subEntity));
-            subIndex++;
+            mat = m_materials[static_cast<size_t>(prim.materialIndex)];
         }
+        Entity* drawing = entityPtr;
+        if (onChildren)
+        {
+            drawing = entityPtr->addChild(std::make_unique<Entity>(
+                nodeName + "_prim" + std::to_string(subIndex)));
+            if (node.primitiveTransform)
+            {
+                drawing->transform.setLocalMatrix(*node.primitiveTransform);
+            }
+            ++subIndex;
+        }
+        auto* renderer = drawing->addComponent<MeshRenderer>(prim.mesh, mat);
+        renderer->setBounds(prim.bounds);
     }
 
     // Add this entity to parent — use returned pointer (safe after move)
@@ -210,7 +196,8 @@ void Model::placeNode(int nodeIndex, const glm::mat4& parentTransform, int depth
     {
         if (primitive >= 0 && primitive < static_cast<int>(m_primitives.size()))
         {
-            placed.push_back({primitive, transform});
+            placed.push_back({primitive, node.primitiveTransform
+                                             ? transform * *node.primitiveTransform : transform});
         }
     }
     for (int child : node.childIndices)

@@ -5,6 +5,7 @@
 /// @brief Animation clip data — keyframe channels loaded from glTF animations.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -45,8 +46,8 @@ struct AnimationChannel
     /// target. One past the end rests at 0.
     std::vector<float> restWeights;
 
-    /// WEIGHTS only: which mesh of the model it moves. See Mesh::getMorphSet().
-    int morphSet = 0;
+    /// WEIGHTS only: which mesh it moves. See Mesh::getMorphSet().
+    std::uint64_t morphSet = 0;
 
     /// @brief False when a key's time or value is not finite, or absurdly large.
     ///        One such key breaks the pose, if only for a frame.

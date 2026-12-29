@@ -162,11 +162,14 @@ private:
     /// @param toGo The way there, in the world.
     /// @param speed That of the way to the point (m/s).
     Wish landAt(const glm::vec2& toGo, float speed, float scale, float deltaTime);
+    /// How fast a clip travels, in the joints' units per second; 0 for one that
+    /// stays in place.
     float travelSpeedOf(int clipIndex) const;
     void matchPlaybackSpeed(SkeletonAnimator& animator, float modelSpeed) const;
 
     MotionMatcher m_matcher;
     std::shared_ptr<SharedMotionDatabase> m_shared;
+    float m_jointScale = 1.0f;  ///< The joints' unit, in the entity's units.
 
     /// What the skeleton was found to be, looked up once per skeleton.
     mutable std::shared_ptr<Skeleton> m_rigSkeleton;

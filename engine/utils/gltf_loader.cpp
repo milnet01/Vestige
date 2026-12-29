@@ -24,8 +24,10 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -766,6 +768,31 @@ static void loadMaterials(const tinygltf::Model& gltfModel, Model& outModel)
     }
 }
 
+/// @brief Gives each part without a material, or with one the file lacks, glTF's
+///        default: white, and as rough and metallic as can be.
+static void addDefaultMaterial(tinygltf::Model& gltfModel)
+{
+    const int fileCount = static_cast<int>(gltfModel.materials.size());
+    for (tinygltf::Mesh& mesh : gltfModel.meshes)
+    {
+        for (tinygltf::Primitive& part : mesh.primitives)
+        {
+            if (part.material >= 0 && part.material < fileCount)
+            {
+                continue;
+            }
+            if (static_cast<int>(gltfModel.materials.size()) == fileCount)
+            {
+                tinygltf::Material material;
+                material.name = "Default";
+                material.emissiveFactor = {0.0, 0.0, 0.0};
+                gltfModel.materials.push_back(material);
+            }
+            part.material = fileCount;
+        }
+    }
+}
+
 /// @brief Gives each corner of each triangle a vertex of its own, with the morph
 ///        target moves that go with it, so a face's normal can be its alone.
 static void unshareVertices(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices,
@@ -1069,33 +1096,34 @@ struct MeshPrimRange
     int count;
 };
 
-/// @brief The set of blend shape weights each glTF mesh takes: its place among
-///        the meshes that have blend shapes. Its parts share one.
-static std::vector<int> morphSetsOfMeshes(const tinygltf::Model& gltfModel)
+/// @brief The id of the blend shape weights of each glTF mesh (Mesh::getMorphSet).
+///        It comes from the file and the mesh's place in it, so meshes of two
+///        files never share one, and loading a file again gives the same.
+static std::vector<std::uint64_t> morphSetsOfMeshes(const tinygltf::Model& gltfModel,
+                                                    const std::string& filePath)
 {
-    std::vector<int> sets;
+    std::vector<std::uint64_t> sets;
     sets.reserve(gltfModel.meshes.size());
-    int next = 0;
-    for (const tinygltf::Mesh& mesh : gltfModel.meshes)
+    for (size_t i = 0; i < gltfModel.meshes.size(); ++i)
     {
-        const bool hasShapes = std::any_of(mesh.primitives.begin(), mesh.primitives.end(),
-            [](const tinygltf::Primitive& part) { return !part.targets.empty(); });
-        sets.push_back(hasShapes ? next++ : 0);
+        // Never 0, which is for meshes built in code.
+        sets.push_back(std::hash<std::string>{}(filePath + '#' + std::to_string(i)) | 1u);
     }
     return sets;
 }
 
 /// @brief Loads all mesh primitives from a glTF model.
+/// @param morphSets morphSetsOfMeshes()'s answer.
 /// @return Per-glTF-mesh `{startIdx, count}` ranges into `outModel.m_primitives`.
 static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                                              Model& outModel,
                                              const GltfLoadLimits& limits,
+                                             const std::vector<std::uint64_t>& morphSets,
                                              bool& overBudget)
 {
     std::vector<MeshPrimRange> ranges;
     ranges.reserve(gltfModel.meshes.size());
     overBudget = false;
-    const std::vector<int> morphSets = morphSetsOfMeshes(gltfModel);
 
     // Primitives may share one large accessor, so each primitive's own bounds
     // checks do not bound the model (3D_E-1037).
@@ -1871,6 +1899,21 @@ static void warnAboutOtherSkins(const tinygltf::Model& gltfModel)
     }
 }
 
+/// @brief The mesh a node shows, or null.
+static const tinygltf::Mesh* meshOfNode(const tinygltf::Model& gltfModel, int node)
+{
+    if (node < 0 || static_cast<size_t>(node) >= gltfModel.nodes.size())
+    {
+        return nullptr;
+    }
+    const int mesh = gltfModel.nodes[static_cast<size_t>(node)].mesh;
+    if (mesh < 0 || static_cast<size_t>(mesh) >= gltfModel.meshes.size())
+    {
+        return nullptr;
+    }
+    return &gltfModel.meshes[static_cast<size_t>(mesh)];
+}
+
 /// @brief Each node's parent, or -1.
 static std::vector<int> nodeParents(const tinygltf::Model& gltfModel)
 {
@@ -1912,36 +1955,81 @@ static int climb(const tinygltf::Model& gltfModel, const std::vector<int>& paren
     return -1;
 }
 
-/// @brief Where the file places the mesh of its first skin. Our entity for that
-///        node has the same place, and glTF says a skinned mesh does not follow
-///        its node: the skeleton takes the place out again.
+/// @brief Where the file places a node.
+static glm::mat4 nodePlace(const tinygltf::Model& gltfModel, const std::vector<int>& parents,
+                           int node)
+{
+    glm::mat4 above;
+    climb(gltfModel, parents, node, [](int) { return false; }, above);
+    return above * computeGltfNodeMatrix(gltfModel.nodes[static_cast<size_t>(node)]);
+}
+
+/// @brief Whether a place has a way back: nothing is squashed flat there.
+static bool isInvertible(const glm::mat4& place)
+{
+    return std::abs(glm::determinant(glm::mat3(place))) > std::numeric_limits<float>::min();
+}
+
+/// @brief Where the file places the mesh of its first skin, or else its first
+///        skinned mesh. The skeleton is made for a mesh there: our entity for
+///        that node has the same place, and glTF says a skinned mesh does not
+///        follow its node, so the joints take the place out again.
 static glm::mat4 skinnedMeshPlace(const tinygltf::Model& gltfModel, const std::vector<int>& parents)
 {
-    std::optional<glm::mat4> place;
+    std::optional<glm::mat4> ofAnotherSkin;
     for (size_t i = 0; i < gltfModel.nodes.size(); ++i)
     {
-        const tinygltf::Node& node = gltfModel.nodes[i];
-        if (node.mesh < 0 || node.skin < 0)
+        const int skin = gltfModel.nodes[i].skin;
+        if (skin < 0 || !meshOfNode(gltfModel, static_cast<int>(i)))
         {
             continue;
         }
-        glm::mat4 above;
-        climb(gltfModel, parents, static_cast<int>(i), [](int) { return false; }, above);
-        const glm::mat4 meshPlace = above * computeGltfNodeMatrix(node);
-        if (!place)
+        const glm::mat4 place = nodePlace(gltfModel, parents, static_cast<int>(i));
+        if (!isInvertible(place))
         {
-            place = meshPlace;
+            continue;
         }
-        else if (!isNearly(meshPlace, *place))
+        if (skin == 0)
         {
-            Logger::warning("glTF: the model's skinned meshes hang from nodes in different places; "
-                            "those unlike the first are drawn out of place");
-            break;
+            return place;
+        }
+        if (!ofAnotherSkin)
+        {
+            ofAnotherSkin = place;
         }
     }
-    const bool usable = place && std::abs(glm::determinant(glm::mat3(*place)))
-        > std::numeric_limits<float>::min();
-    return usable ? *place : glm::mat4(1.0f);
+    return ofAnotherSkin.value_or(glm::mat4(1.0f));
+}
+
+/// @brief Puts every skinned mesh where the skeleton was made for, whatever node
+///        it hangs from.
+static void placeSkinnedMeshes(const tinygltf::Model& gltfModel, Model& outModel)
+{
+    if (!outModel.m_skeleton)
+    {
+        return;
+    }
+    const std::vector<int> parents = nodeParents(gltfModel);
+    const glm::mat4 rightPlace = skinnedMeshPlace(gltfModel, parents);
+    for (size_t i = 0; i < gltfModel.nodes.size(); ++i)
+    {
+        if (gltfModel.nodes[i].skin < 0 || !meshOfNode(gltfModel, static_cast<int>(i)))
+        {
+            continue;
+        }
+        const glm::mat4 place = nodePlace(gltfModel, parents, static_cast<int>(i));
+        if (!isInvertible(place))
+        {
+            Logger::warning("glTF: skinned mesh node \"" + gltfModel.nodes[i].name
+                + "\" is scaled to nothing; it is not drawn");
+            continue;
+        }
+        const glm::mat4 toRightPlace = glm::inverse(place) * rightPlace;
+        if (place != rightPlace && !isNearly(toRightPlace, glm::mat4(1.0f)))
+        {
+            outModel.m_nodes[i].primitiveTransform = toRightPlace;
+        }
+    }
 }
 
 /// @brief Loads skeletal data from the first glTF skin.
@@ -2176,21 +2264,6 @@ static std::vector<ClipEvent> readClipEvents(const tinygltf::Value& extras, floa
     return events;
 }
 
-/// @brief The mesh a node shows, or null.
-static const tinygltf::Mesh* meshOfNode(const tinygltf::Model& gltfModel, int node)
-{
-    if (node < 0 || static_cast<size_t>(node) >= gltfModel.nodes.size())
-    {
-        return nullptr;
-    }
-    const int mesh = gltfModel.nodes[static_cast<size_t>(node)].mesh;
-    if (mesh < 0 || static_cast<size_t>(mesh) >= gltfModel.meshes.size())
-    {
-        return nullptr;
-    }
-    return &gltfModel.meshes[static_cast<size_t>(mesh)];
-}
-
 /// @brief The blend shape weights a node's mesh has while nothing animates it.
 static std::vector<float> meshRestWeights(const tinygltf::Model& gltfModel, int node)
 {
@@ -2308,9 +2381,11 @@ static size_t animationNumberCount(const tinygltf::Model& gltfModel,
 
 /// @brief Loads animation clips from glTF: those of joints and of blend shapes.
 /// @param placesAbove loadSkin()'s answer.
+/// @param morphSets morphSetsOfMeshes()'s answer.
 static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
                            const GltfLoadLimits& limits,
-                           const std::vector<glm::mat4>& placesAbove)
+                           const std::vector<glm::mat4>& placesAbove,
+                           const std::vector<std::uint64_t>& morphSets)
 {
     // Build node → joint lookup from the first skin, if there is one
     std::unordered_map<int, int> nodeToJoint;
@@ -2318,7 +2393,6 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
     {
         nodeToJoint[gltfModel.skins[0].joints[i]] = static_cast<int>(i);
     }
-    const std::vector<int> morphSets = morphSetsOfMeshes(gltfModel);
 
     // Channels may share one large accessor, so the file's size does not bound
     // what they hold together.
@@ -3025,16 +3099,19 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
     // Load in dependency order: textures → materials → meshes → skins → animations → nodes
     loadTextures(gltfModel, gltfDir, resourceManager, *model, srgbImages, limits, externalFiles);
     warnAboutIgnoredTextureSettings(gltfModel, filePath);
+    addDefaultMaterial(gltfModel);
     loadMaterials(gltfModel, *model);
     bool overBudget = false;
-    auto meshRanges = loadMeshes(gltfModel, *model, limits, overBudget);
+    const std::vector<std::uint64_t> morphSets = morphSetsOfMeshes(gltfModel, filePath);
+    auto meshRanges = loadMeshes(gltfModel, *model, limits, morphSets, overBudget);
     if (overBudget)
     {
         return nullptr;
     }
     const std::vector<glm::mat4> placesAbove = loadSkin(gltfModel, *model);
-    loadAnimations(gltfModel, *model, limits, placesAbove);
+    loadAnimations(gltfModel, *model, limits, placesAbove, morphSets);
     buildNodeHierarchy(gltfModel, meshRanges, *model);
+    placeSkinnedMeshes(gltfModel, *model);
 
     Logger::info("glTF loaded: " + filePath + " ("
         + std::to_string(model->getMeshCount()) + " primitives, "

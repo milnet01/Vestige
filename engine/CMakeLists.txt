@@ -41,6 +41,7 @@ set(ENGINE_SOURCES
     core/first_person_controller.cpp
     scene/component.cpp
     scene/entity.cpp
+    scene/joint_space.cpp
     scene/mesh_renderer.cpp
     scene/scene.cpp
     scene/scene_manager.cpp

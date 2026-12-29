@@ -63,6 +63,7 @@ add_executable(vestige_tests
     test_point_shadow_map.cpp
     test_pom.cpp
     test_gltf_animation_loading.cpp
+    test_joint_space.cpp
     test_gltf_loader.cpp
     test_pbr_material.cpp
     test_subsurface.cpp

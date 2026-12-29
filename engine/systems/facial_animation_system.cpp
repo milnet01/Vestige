@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <optional>
 
 namespace Vestige
@@ -86,7 +87,7 @@ SkeletonAnimator* findAnimator(Entity& faceMesh)
 void ensureWeights(SkeletonAnimator& animator, const Mesh& mesh)
 {
     const size_t count = mesh.getMorphTargetNames().size();
-    const int morphSet = mesh.getMorphSet();
+    const std::uint64_t morphSet = mesh.getMorphSet();
     if (animator.getMorphWeights(morphSet).size() >= count)
     {
         return;
@@ -96,6 +97,25 @@ void ensureWeights(SkeletonAnimator& animator, const Mesh& mesh)
     for (size_t i = 0; i < defaults.size(); ++i)
     {
         animator.setMorphWeight(static_cast<int>(i), defaults[i], morphSet);
+    }
+}
+
+/// The meshes with blend shapes at or below @a root that take their weights from
+/// @a animator, one for each set of weights.
+void collectFaceMeshes(Entity& root, const SkeletonAnimator& animator,
+                       std::vector<std::shared_ptr<Mesh>>& meshes)
+{
+    const auto* renderer = root.getComponent<MeshRenderer>();
+    const std::shared_ptr<Mesh> mesh = renderer ? renderer->getMesh() : nullptr;
+    if (mesh && !mesh->getMorphTargetNames().empty() && findAnimator(root) == &animator
+        && std::none_of(meshes.begin(), meshes.end(), [&mesh](const std::shared_ptr<Mesh>& other)
+                        { return other->getMorphSet() == mesh->getMorphSet(); }))
+    {
+        meshes.push_back(mesh);
+    }
+    for (const auto& child : root.getChildren())
+    {
+        collectFaceMeshes(*child, animator, meshes);
     }
 }
 
@@ -173,9 +193,12 @@ void FacialAnimationSystem::releaseFaces(Scene& scene)
 {
     for (const DrivenFace& face : m_wasDriven)
     {
-        const bool stillDriven = std::any_of(m_driven.begin(), m_driven.end(),
-            [&face](const DrivenFace& other) { return other.animatorEntity == face.animatorEntity; });
         const std::shared_ptr<Mesh> mesh = face.mesh.lock();
+        const bool stillDriven = std::any_of(m_driven.begin(), m_driven.end(),
+            [&face, &mesh](const DrivenFace& other)
+            {
+                return other.animatorEntity == face.animatorEntity && other.mesh.lock() == mesh;
+            });
         Entity* entity = scene.findEntityById(face.animatorEntity);
         auto* animator = entity ? entity->getComponent<SkeletonAnimator>() : nullptr;
         if (stillDriven || !mesh || !animator)
@@ -196,56 +219,54 @@ void FacialAnimationSystem::releaseFaces(Scene& scene)
     }
 }
 
-void FacialAnimationSystem::findFollowers(Entity& root, const SkeletonAnimator& skeleton,
-                                          FacialAnimationComponent& face)
+void FacialAnimationSystem::mapParts(FacialAnimationComponent& face)
 {
-    const auto* renderer = root.getComponent<MeshRenderer>();
-    const std::shared_ptr<Mesh> mesh = renderer ? renderer->getMesh() : nullptr;
-    const std::shared_ptr<Mesh> faceMesh = face.m_mesh.lock();
-    // A mesh of the face's own set shows the face's weights already.
-    if (mesh && faceMesh && mesh->getMorphSet() != faceMesh->getMorphSet()
-        && findAnimator(root) == &skeleton)
+    const bool unchanged = std::equal(face.m_parts.begin(), face.m_parts.end(),
+        m_faceMeshes.begin(), m_faceMeshes.end(),
+        [](const FacialAnimationComponent::Part& part, const std::shared_ptr<Mesh>& mesh)
+        { return part.mesh.lock() == mesh; });
+    if (unchanged)
     {
-        FacialAnimationComponent::Follower follower{mesh, {}};
+        return;
+    }
+    face.m_parts.clear();
+    std::vector<std::string> shapes;
+    for (const std::shared_ptr<Mesh>& mesh : m_faceMeshes)
+    {
+        FacialAnimationComponent::Part part{mesh, {}};
         const auto& names = mesh->getMorphTargetNames();
-        const auto& faceNames = faceMesh->getMorphTargetNames();
-        for (size_t i = 0; i < names.size(); ++i)
+        for (std::size_t i = 0; i < names.size(); ++i)
         {
-            const auto same = std::find(faceNames.begin(), faceNames.end(), names[i]);
-            if (same != faceNames.end() && FacialAnimator::drivesShape(names[i]))
+            if (!FacialAnimator::drivesShape(names[i]))
             {
-                follower.shapes.emplace_back(static_cast<int>(same - faceNames.begin()),
-                                             static_cast<int>(i));
+                continue;
+            }
+            const auto known = std::find(shapes.begin(), shapes.end(), names[i]);
+            part.shapes.emplace_back(static_cast<int>(known - shapes.begin()),
+                                     static_cast<int>(i));
+            if (known == shapes.end())
+            {
+                shapes.push_back(names[i]);
             }
         }
-        if (!follower.shapes.empty())
-        {
-            face.m_followers.push_back(std::move(follower));
-        }
+        face.m_parts.push_back(std::move(part));
     }
-    for (const auto& child : root.getChildren())
-    {
-        findFollowers(*child, skeleton, face);
-    }
+    face.m_animator.mapBlendShapes(shapes);
+    face.m_animator.setEmotionImmediate(face.expression);
 }
 
-void FacialAnimationSystem::driveFollowers(SkeletonAnimator& skeleton,
-                                           const FacialAnimationComponent& face)
+void FacialAnimationSystem::showWeights(SkeletonAnimator& skeleton,
+                                        const FacialAnimationComponent& face)
 {
-    const std::shared_ptr<Mesh> faceMesh = face.m_mesh.lock();
-    for (const FacialAnimationComponent::Follower& follower : face.m_followers)
+    const std::vector<float>& weights = face.m_animator.getWeights();
+    for (std::size_t i = 0; i < face.m_parts.size(); ++i)
     {
-        const std::shared_ptr<Mesh> mesh = follower.mesh.lock();
-        if (!mesh || !faceMesh)
-        {
-            continue;
-        }
+        const std::shared_ptr<Mesh>& mesh = m_faceMeshes[i];
         ensureWeights(skeleton, *mesh);
-        for (const auto& [inFace, inMesh] : follower.shapes)
+        for (const auto& [inFace, inMesh] : face.m_parts[i].shapes)
         {
-            const float weight = skeleton.getMorphWeights(
-                faceMesh->getMorphSet())[static_cast<size_t>(inFace)];
-            skeleton.setMorphWeight(inMesh, weight, mesh->getMorphSet());
+            skeleton.setMorphWeight(inMesh, weights[static_cast<std::size_t>(inFace)],
+                                    mesh->getMorphSet());
         }
         m_driven.push_back({skeleton.getOwner()->getId(), mesh});
     }
@@ -257,10 +278,9 @@ void FacialAnimationSystem::driveFace(Scene& scene, Entity& entity,
     Entity* faceMesh = findFaceMesh(entity);
     if (faceMesh == nullptr)
     {
-        face.m_mesh.reset();
+        face.m_parts.clear();
         return;
     }
-    const std::shared_ptr<Mesh> mesh = faceMesh->getComponent<MeshRenderer>()->getMesh();
     SkeletonAnimator* skeleton = findAnimator(*faceMesh);
     if (skeleton == nullptr)
     {
@@ -269,18 +289,10 @@ void FacialAnimationSystem::driveFace(Scene& scene, Entity& entity,
         skeleton = entity.addComponent<SkeletonAnimator>();
         skeleton->setWeightCarrier();
     }
-    ensureWeights(*skeleton, *mesh);
-    m_driven.push_back({skeleton->getOwner()->getId(), mesh});
-
+    m_faceMeshes.clear();
+    collectFaceMeshes(entity, *skeleton, m_faceMeshes);
+    mapParts(face);
     FacialAnimator& animator = face.m_animator;
-    if (face.m_mesh.lock() != mesh)
-    {
-        animator.mapBlendShapes(mesh->getMorphTargetNames());
-        animator.setEmotionImmediate(face.expression);
-        face.m_mesh = mesh;
-        face.m_followers.clear();
-        findFollowers(entity, *skeleton, face);
-    }
 
     const bool playing = m_playbackGate.playing();
     Emotion expression = face.expression;
@@ -316,11 +328,9 @@ void FacialAnimationSystem::driveFace(Scene& scene, Entity& entity,
         aimEyes(scene, entity, *faceMesh, *skeleton, face);
     }
 
-    // The animator belongs to the scene: it is borrowed for this call only.
-    animator.setAnimator(skeleton, mesh->getMorphSet());
     animator.update(deltaTime);
-    animator.setAnimator(nullptr);
-    driveFollowers(*skeleton, face);
+    showWeights(*skeleton, face);
+    m_faceMeshes.clear();  // it keeps none alive
 }
 
 void FacialAnimationSystem::aimEyes(Scene& scene, const Entity& entity, const Entity& faceMesh,

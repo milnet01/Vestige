@@ -13,6 +13,7 @@
 #include "physics/rigid_body.h"
 #include "physics/static_collider_bodies.h"
 #include "scene/entity.h"
+#include "scene/joint_space.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 
@@ -194,7 +195,8 @@ void MotionMatchingSystem::step(Entity& entity, MotionMatchingComponent& charact
 
     const glm::mat4& world = entity.getWorldMatrix();
     const glm::vec3 position(world[3]);
-    const float scale = glm::length(glm::vec3(world[1]));
+    // The matcher works in the joints' units.
+    const float scale = glm::length(glm::vec3((world * jointSpaceToCharacter(entity))[1]));
     if (scale < 1.0e-4f)
     {
         return;

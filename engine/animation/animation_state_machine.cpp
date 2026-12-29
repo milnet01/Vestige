@@ -215,16 +215,9 @@ bool AnimationStateMachine::evaluateTransition(
     // its time starts again below them.
     if (transition.exitTime > 0.0f && !animator.hasPassedClipEnd())
     {
-        int activeClip = animator.getActiveClipIndex();
-        if (activeClip >= 0)
+        if (animator.getClipProgress() < transition.exitTime)
         {
-            float duration = animator.getClip(activeClip)->getDuration();
-            float normalized = (duration > 0.0f)
-                ? animator.getCurrentTime() / duration : 1.0f;
-            if (normalized < transition.exitTime)
-            {
-                return false;
-            }
+            return false;
         }
     }
 

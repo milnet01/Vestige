@@ -138,7 +138,7 @@ private:
     struct Character
     {
         SkeletonAnimator* animator = nullptr;
-        Entity* mesh = nullptr;  ///< The first mesh the skeleton moves.
+        Entity* mesh = nullptr;  ///< See findPosedMesh().
     };
 
     Character findCharacter() const;

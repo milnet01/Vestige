@@ -476,6 +476,62 @@ TEST_F(StateMachineTest, AFrameLongerThanTheClipMovesOn_1448)
     EXPECT_EQ(sm.getCurrentStateIndex(), 1);
 }
 
+// An exit time is the share of the clip that has been played, whichever way.
+TEST_F(StateMachineTest, ExitTimeOfABackwardClipIsTheShareItHasPlayed_1483)
+{
+    for (const bool looping : {false, true})
+    {
+        SCOPED_TRACE(looping ? "looping" : "once");
+        AnimationStateMachine sm;
+        AnimState back;
+        back.name = "back";
+        back.clipIndex = 0;  // it lasts 2 s
+        back.playbackSpeed = -1.0f;
+        back.loop = looping;
+        sm.addState(back);
+        AnimState walk;
+        walk.name = "walk";
+        walk.clipIndex = 1;
+        sm.addState(walk);
+        AnimTransition onward;
+        onward.fromState = 0;
+        onward.toState = 1;
+        onward.exitTime = 0.9f;
+        sm.addTransition(onward);
+        sm.start(m_animator);
+        sm.update(m_animator, 0.0f);
+        ASSERT_EQ(sm.getCurrentStateIndex(), 0) << "it left before it began";
+        for (int i = 1; i <= 7; ++i)
+        {
+            m_animator.update(0.25f);
+            sm.update(m_animator, 0.25f);
+            EXPECT_EQ(sm.getCurrentStateIndex(), 0) << "after " << i * 0.25f << " of 2 s";
+        }
+        // The last quarter ends exactly at the clip's start.
+        m_animator.update(0.25f);
+        sm.update(m_animator, 0.25f);
+        EXPECT_EQ(sm.getCurrentStateIndex(), 1) << "it does not end";
+    }
+}
+
+// A frame that takes a backward loop past its start passes every exit time, as
+// one past the end does forward.
+TEST_F(StateMachineTest, ABackwardLoopMovesOnAfterOneRound_1483)
+{
+    AnimationStateMachine sm = makeLoopingChain(2);
+    sm.start(m_animator);
+    m_animator.setSpeed(-1.0f);
+    for (int i = 0; i < 6; ++i)
+    {
+        m_animator.update(0.3f);
+        sm.update(m_animator, 0.3f);
+        ASSERT_EQ(sm.getCurrentStateIndex(), 0) << "the clip lasts 2 s; step " << i;
+    }
+    m_animator.update(0.3f);
+    sm.update(m_animator, 0.3f);
+    EXPECT_EQ(sm.getCurrentStateIndex(), 1);
+}
+
 TEST_F(StateMachineTest, AClipWithoutLengthMovesOn_1448)
 {
     SkeletonAnimator animator;

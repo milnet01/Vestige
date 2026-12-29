@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -268,6 +269,51 @@ TEST_F(ModelPreview, PlayingAClipMovesTheModel_1592)
     EXPECT_GT(playing.redX, still.redX + 40.0) << "the clip did not move the mesh";
     EXPECT_NEAR(playing.greenX, still.greenX, 1.0);
     EXPECT_GT(playing.green, 200);
+}
+
+// A face may be a model of blend shapes with clips and no skeleton at all.
+TEST_F(ModelPreview, BlendShapesShowAndPlayWithoutASkeleton_1426)
+{
+    auto model = std::make_shared<Model>();
+    addNode(*model, glm::vec3(0.0f), addBox(*model, glm::vec3(1.0f), kRed));
+    // The green box's file shows its shape, and no clip moves it.
+    addNode(*model, {0.0f, 4.0f, 0.0f}, addBox(*model, glm::vec3(1.0f), kGreen));
+    const auto giveShapes = [&model](std::size_t part, const std::vector<float>& defaults)
+    {
+        MorphTargetData shapes;
+        shapes.vertexCount = 24;
+        shapes.targets.resize(2);
+        shapes.targets[0].positionDeltas.assign(24, glm::vec3(0.0f, 0.0f, 0.0f));
+        shapes.targets[1].positionDeltas.assign(24, glm::vec3(1.5f, 0.0f, 0.0f));
+        shapes.defaultWeights = defaults;
+        model->m_primitives[part].mesh->uploadMorphTargets(shapes);
+        model->m_primitives[part].mesh->setMorphSet(part + 1);
+    };
+    m_panel.openModel(model, "face.glb");
+    const Counts plain = show();
+    ASSERT_GT(plain.red, 200);
+    ASSERT_GT(plain.green, 200);
+    giveShapes(0, {});
+    giveShapes(1, {0.0f, 1.0f});
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "smile";
+    AnimationChannel channel;
+    channel.targetPath = AnimTargetPath::WEIGHTS;
+    channel.morphSet = 1;
+    channel.timestamps = {0.0f, 1.0f};
+    channel.values = {0.0f, 1.0f, 0.0f, 1.0f};
+    clip->m_channels.push_back(channel);
+    clip->computeDuration();
+    model->m_animationClips.push_back(clip);
+
+    m_panel.openModel(model, "face.glb");
+    const Counts still = show();
+    EXPECT_NEAR(still.redX, plain.redX, 3.0);
+    EXPECT_GT(still.greenX, plain.greenX + 30.0) << "the file's own weights do not show";
+    m_panel.playClip(0);
+    const Counts playing = show(5);
+    EXPECT_GT(playing.redX, still.redX + 30.0) << "the clip did not move the shape";
+    EXPECT_NEAR(playing.greenX, still.greenX, 1.0);
 }
 
 TEST_F(ModelPreview, ZoomSuitsTheModelsSize_1592)

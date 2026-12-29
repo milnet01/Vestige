@@ -35,7 +35,7 @@ public:
     std::string endJoint;
     uint32_t targetEntityId = 0;
     glm::vec3 targetPosition{0.0f};  ///< World space; used when targetEntityId is 0.
-    glm::vec3 poleVector{0.0f, 0.0f, 1.0f};
+    glm::vec3 poleVector{0.0f, 0.0f, 1.0f};  ///< Which way the middle joint points, in the entity's space.
     float maxAngleDeg = 90.0f;       ///< LOOK_AT clamp.
     float weight = 1.0f;
 

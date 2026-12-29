@@ -188,9 +188,13 @@ public:
     /// @brief Gets the current playback time.
     float getCurrentTime() const;
 
-    /// @brief True once a looping clip has passed its end since it was started
-    ///        or last sought.
+    /// @brief True once a looping clip has been through a whole round, in either
+    ///        direction, since it was started or last sought.
     bool hasPassedClipEnd() const { return m_passedClipEnd; }
+
+    /// @brief How much of the active clip's round has been played, 0 to 1. Played
+    ///        backward it grows too. 1 for a clip without length, or none.
+    float getClipProgress() const;
 
     /// @brief Gets the active clip index (-1 if none).
     int getActiveClipIndex() const;
@@ -228,14 +232,16 @@ public:
     int getRootMotionBone() const { return m_rootMotionBone; }
 
     /// @brief How fast the active clip carries its root joint over the ground,
-    ///        at the current playback speed (model units per second, never
-    ///        negative). 0 for a clip that stays in place, or none.
+    ///        at the current playback speed (per second, in the entity's units,
+    ///        never negative). 0 for a clip that stays in place, or none.
     float getClipTravelSpeed() const;
 
-    /// @brief Gets the root motion delta position accumulated this frame.
+    /// @brief Gets the root motion delta position accumulated this frame, in the
+    ///        entity's space.
     glm::vec3 getRootMotionDeltaPosition() const;
 
-    /// @brief Gets the root motion delta rotation accumulated this frame.
+    /// @brief Gets the root motion delta rotation accumulated this frame, in the
+    ///        root joint's own axes.
     glm::quat getRootMotionDeltaRotation() const;
 
     // --- Clip events ---
@@ -295,26 +301,26 @@ public:
 
     // --- Morph Targets ---
 
-    // A model with several meshes has a set of weights for each: see
-    // Mesh::getMorphSet(). A model with one uses set 0.
+    // Each mesh has a set of weights of its own: see Mesh::getMorphSet().
 
     /// @brief Gets a mesh's current morph target weights (sampled from WEIGHTS
     /// animation channels). Empty when nothing has driven them.
-    const std::vector<float>& getMorphWeights(int morphSet = 0) const;
+    const std::vector<float>& getMorphWeights(std::uint64_t morphSet = 0) const;
 
     /// @brief Gets the previous frame's morph target weights (for animated motion vectors).
     /// Equals the current weights on the first frame / frozen pose — zero motion delta then.
-    const std::vector<float>& getPrevMorphWeights(int morphSet = 0) const;
+    const std::vector<float>& getPrevMorphWeights(std::uint64_t morphSet = 0) const;
 
     /// @brief Sets a morph weight by index (for procedural control, e.g., blink, look-at).
     /// @param index Morph target index.
     /// @param weight Weight value (typically 0.0 to 1.0).
-    void setMorphWeight(int index, float weight, int morphSet = 0);
+    void setMorphWeight(int index, float weight, std::uint64_t morphSet = 0);
 
     /// @brief Resizes a set's weights (call once when the target count is known).
-    void setMorphTargetCount(int count, int morphSet = 0);
+    void setMorphTargetCount(int count, std::uint64_t morphSet = 0);
 
-    /// @brief Joint transforms in model space, as of the last pose computed.
+    /// @brief Joint transforms in the space of the mesh they pose
+    ///        (jointSpaceToCharacter), as of the last pose computed.
     const std::vector<glm::mat4>& getJointGlobalTransforms() const { return m_globalTransforms; }
 
     /// @brief Replaces the last pose's model-space joint transforms and
@@ -334,9 +340,10 @@ public:
     /// @brief Joint local rotations. IKComponent edits these, then asks for a recompute.
     std::vector<glm::quat>& getLocalRotations() { return m_localRotations; }
 private:
-    /// @brief The morph target weights of one mesh of the model.
+    /// @brief The morph target weights of one mesh.
     struct MorphSet
     {
+        std::uint64_t id = 0;  ///< The mesh's getMorphSet().
         std::vector<float> weights;
         std::vector<float> previous;  ///< Last frame's, for motion vectors.
         /// The outgoing clip's this frame, in a crossfade; those it does not
@@ -346,15 +353,24 @@ private:
         std::vector<float> clipRest;
     };
 
-    /// @brief The set of that number, made if need be.
-    MorphSet& morphSetAt(int morphSet);
+    /// @brief The set with that id, made if need be. Making one moves the others.
+    MorphSet& morphSetAt(std::uint64_t morphSet);
 
-    /// @brief The set of that number, or null when nothing has driven it.
-    const MorphSet* findMorphSet(int morphSet) const;
+    /// @brief The set with that id, or null when nothing has driven it.
+    const MorphSet* findMorphSet(std::uint64_t morphSet) const;
 
     /// @brief The skeleton's joint count, 0 without one: a model may only have
     ///        blend shapes.
     int getJointCount() const { return m_skeleton ? m_skeleton->getJointCount() : 0; }
+
+    /// @brief Whether a step takes the active clip, looping, through the end of a
+    ///        round: the clip's end, or its start when it plays backward.
+    /// @param before Playback time before the step.
+    bool isRoundDone(float before, float step) const;
+
+    /// @brief Turn and scale from the joints' space to the entity's; identity for
+    ///        a mesh squashed flat, which has no way back.
+    glm::mat3 jointsToEntity() const;
 
     /// @brief Whether a clip that does not loop is where it stops.
     bool isAtEndOfOneShot() const;
@@ -429,7 +445,7 @@ private:
 
     /// @brief Reports the root's step as this update's delta, and takes the root
     /// bone's horizontal place and its turn from the bind pose's heading out of
-    /// the pose. Its height and lean stay.
+    /// the pose. Its height and lean stay. Up is the entity's, not the joints'.
     void extractRootMotion(const RootStep& step);
 
     /// @brief Allocates pose buffers and initializes from bind pose.
@@ -517,7 +533,7 @@ private:
     std::vector<glm::quat> m_sourceRotations;
     std::vector<glm::vec3> m_sourceScales;
 
-    // --- Morph target weights, by Mesh::getMorphSet() ---
+    // --- Morph target weights, one set per mesh: a handful at most ---
     std::vector<MorphSet> m_morphSets;
 
     // --- Root motion state ---
@@ -525,6 +541,7 @@ private:
     int m_rootMotionBone = 0;
     glm::vec3 m_rootMotionDeltaPos = glm::vec3(0.0f);
     glm::quat m_rootMotionDeltaRot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    glm::mat3 m_rootMotionSpace{1.0f};     ///< jointsToEntity() when the pose was made.
     bool m_rootMotionInitialized = false;  ///< An update has run since the start or a seek.
 };
 

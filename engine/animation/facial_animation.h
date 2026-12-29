@@ -29,10 +29,10 @@ class SkeletonAnimator;
 ///   2. Eye (additive): Procedural blink, look-at gaze, and saccade noise
 ///   3. Lip sync (regional override): Overrides mouth/jaw shapes (written by LipSyncPlayer)
 ///
-/// Each frame, the layers are merged and the final weights are written to a
-/// SkeletonAnimator via setMorphWeight(). Requires mapBlendShapes() to be called
-/// once at setup time to resolve ARKit shape names to morph target indices; the
-/// per-frame merge then works on those indices and allocates nothing.
+/// Each frame, the layers are merged into getWeights(), and written to a
+/// SkeletonAnimator if one is set. Requires mapBlendShapes() to be called once at
+/// setup time to resolve ARKit shape names to indices; the per-frame merge then
+/// works on those indices and allocates nothing.
 class FacialAnimator
 {
 public:
@@ -44,9 +44,13 @@ public:
 
     // --- Setup ---
 
-    /// @brief Sets the target SkeletonAnimator that receives morph weight output.
-    /// @param morphSet The set of its weights to write: Mesh::getMorphSet().
-    void setAnimator(SkeletonAnimator* animator, int morphSet = 0);
+    /// @brief Sets a SkeletonAnimator to write the weights to, for one mesh whose
+    ///        shapes are the mapped ones and that uses set 0. Null for none.
+    void setAnimator(SkeletonAnimator* animator);
+
+    /// @brief The weight of each mapped shape, in the order mapBlendShapes() got
+    ///        them, as of the last update(). 0 for one that drivesShape() denies.
+    const std::vector<float>& getWeights() const { return m_weights; }
 
     /// @brief Builds the name-to-index mapping from the model's morph target data.
     /// Call once after loading the model. Lip sync weights already set carry
@@ -128,7 +132,8 @@ private:
     /// @brief Resolves a preset's sparse entries into a per-index weight array.
     void resolvePresetWeights(Emotion emotion, std::vector<float>& outWeights) const;
 
-    /// @brief Merges emotion + eye + lip sync layers and writes to the animator.
+    /// @brief Merges emotion + eye + lip sync layers into m_weights, and writes
+    ///        those to the animator, if any.
     void mergeAndApply();
 
     /// @brief Resolves a shape name to a morph target index (-1 if not mapped).
@@ -146,7 +151,6 @@ private:
     };
 
     SkeletonAnimator* m_animator = nullptr;
-    int m_morphSet = 0;
     std::unordered_map<std::string, int> m_shapeNameToIndex;  ///< Setup-time lookups.
     std::vector<MappedShape> m_mappedShapes;                   ///< What mergeAndApply() walks.
     std::array<int, MOUTH_SHAPE_COUNT> m_mouthShapeToIndex;    ///< -1 where unmapped.
@@ -159,6 +163,7 @@ private:
     float m_transitionTime = 0.0f;
     float m_transitionDuration = 0.0f;
     float m_intensity = 1.0f;
+    std::vector<float> m_weights;  ///< See getWeights().
     std::vector<float> m_sourceWeights;
     std::vector<float> m_targetWeights;
 

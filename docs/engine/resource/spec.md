@@ -158,7 +158,7 @@ AABB                       Model::getBounds() const;
 
 1. Caller → `loadModel("assets/models/CesiumMan.glb")`.
 2. Cache check + sandbox validate (as above).
-3. `GltfLoader::load(safePath, *this)` parses the glTF, then for every image file it names calls back into `loadTexture` (recursive cache use; an image inside the `.glb` is decoded into the `Model` itself). Each glTF material becomes a `Material` in `Model::m_materials`.
+3. `GltfLoader::load(safePath, *this)` parses the glTF, then for every image file it names calls back into `loadTexture` (recursive cache use; an image inside the `.glb` is decoded into the `Model` itself). Each glTF material becomes a `Material` in `Model::m_materials`; a part without one gets glTF's default (white, fully rough and metallic).
 4. Skeleton + animation clips populated into `Model::m_skeleton` / `m_animationClips`.
 5. `Model` stored in `m_models[key]`; returned as `shared_ptr<Model>`.
 6. Caller typically calls `model->instantiate(scene, parent, name)` to materialise entities.

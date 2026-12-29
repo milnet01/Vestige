@@ -318,6 +318,45 @@ TEST_F(FacialAnimationSystemTest, AFaceMovesTheOtherMeshesOfItsModel_1480)
     EXPECT_FLOAT_EQ(teethWeights().at(1), 0.0f);
 }
 
+// 3D_E-1480: a face's shapes are those of all its meshes, not of the first only.
+TEST_F(FacialAnimationSystemTest, AShapeOnlyASecondMeshHasIsDriven_1480)
+{
+    Entity* root = scene().createEntity("Figure");
+    const auto addPart = [&](const std::string& name, const std::shared_ptr<Mesh>& mesh,
+                             std::uint64_t set)
+    {
+        mesh->setMorphSet(set);
+        Entity* part = scene().createEntity(name);
+        part->addComponent<MeshRenderer>(mesh, m_resources->createMaterial(name));
+        EXPECT_TRUE(scene().reparentEntity(part->getId(), root->getId()));
+    };
+    auto skin = std::make_shared<Mesh>(Mesh::createCube());
+    MorphTargetData morphs;
+    morphs.vertexCount = 24;
+    morphs.targets.resize(1);
+    morphs.targets[0].name = "browInnerUp";
+    morphs.targets[0].positionDeltas.assign(morphs.vertexCount, glm::vec3(1.0f));
+    skin->uploadMorphTargets(morphs);
+    addPart("Skin", skin, 11);
+    auto* face = root->addComponent<FacialAnimationComponent>();
+    face->expression = Emotion::SURPRISED;
+    run(kFrame);
+    EXPECT_GT(drawnWeight(scene(), "browInnerUp"), 0.1f);
+
+    // The mouth is put on while the face is alive.
+    addPart("Mouth", makeMaskMesh(), 22);
+    run(kFrame);
+    EXPECT_GT(drawnWeight(scene(), "browInnerUp"), 0.1f);
+    EXPECT_GT(drawnWeight(scene(), "jawOpen"), 0.1f) << "the mouth does not open";
+    EXPECT_FLOAT_EQ(drawnWeight(scene(), "tongueOut"), 0.0f) << "the face decides it";
+    EXPECT_FLOAT_EQ(drawnWeight(scene(), "BodyFat"), 1.0f);
+
+    face->setEnabled(false);
+    run(kFrame);
+    EXPECT_FLOAT_EQ(drawnWeight(scene(), "tongueOut"), 0.4f) << "back to the file's own";
+    EXPECT_FLOAT_EQ(drawnWeight(scene(), "browInnerUp"), 0.0f);
+}
+
 // 3D_E-1425: the animator the system adds to such a mesh is its own business:
 // a scene does not save it. One the user adds is saved.
 TEST_F(FacialAnimationSystemTest, AnAnimatorAddedForAFaceIsNotSaved)

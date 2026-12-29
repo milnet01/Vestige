@@ -17,6 +17,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,10 @@ struct ModelNode
 
     // Indices into Model::m_primitives
     std::vector<int> primitiveIndices;
+
+    /// Where the primitives are in this node's space, when not at its origin. The
+    /// nodes below do not follow it.
+    std::optional<glm::mat4> primitiveTransform;
 
     // Indices into Model::m_nodes (children of this node)
     std::vector<int> childIndices;
