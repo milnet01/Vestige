@@ -49,6 +49,67 @@ TEST(BrushToolStroke, StrokeKeepsTheModeItStartedWith)
     EXPECT_EQ(manager.getTotalFoliageCount(), 0);
 }
 
+// 3D_E-1445: applying a biome set the brush to its first foliage type and left
+// out the rest.
+TEST(BrushToolStroke, ABiomeStrokePaintsEveryLayerAndUndoesAsOne_1445)
+{
+    FoliageManager manager;
+    CommandHistory history;
+    BrushTool brush;
+    brush.setEnabled(true, manager, history);
+    brush.mode = BrushTool::Mode::BIOME;
+    brush.radius = 20.0f;
+    brush.falloff = 0.0f;
+    brush.biome.foliageLayers = {{3, 2.0f}, {1, 1.0f}};
+    brush.biome.scatterLayers = {{0, 0.4f}, {2, 0.2f}};
+    brush.biome.treeLayers = {{1, 0.02f}, {3, 0.02f}};  // 25 of each expected under the brush
+    brush.treeConfig.minSpacing = 1.0f;
+
+    const auto countPlants = [&manager](int (&foliage)[4], int (&scatter)[4], int (&trees)[4])
+    {
+        for (int type = 0; type < 4; ++type)
+        {
+            foliage[type] = scatter[type] = trees[type] = 0;
+        }
+        for (const FoliageChunk* chunk : manager.getAllChunks())
+        {
+            for (uint32_t type = 0; type < 4; ++type)
+            {
+                foliage[type] += static_cast<int>(chunk->getFoliage(type).size());
+            }
+            for (const ScatterInstance& object : chunk->getScatter()) ++scatter[object.meshIndex];
+            for (const TreeInstance& tree : chunk->getTrees())
+            {
+                ++trees[tree.speciesIndex];
+                EXPECT_LE(glm::length(tree.position), 20.0f);
+            }
+        }
+    };
+    int foliage[4];
+    int scatter[4];
+    int trees[4];
+
+    brush.processInput(downAtOrigin(), true, 0.016f, manager, history);
+    brush.processInput(downAtOrigin(), false, 0.016f, manager, history);
+    countPlants(foliage, scatter, trees);
+    EXPECT_GT(foliage[1], 0);
+    EXPECT_GT(foliage[3], foliage[1]);
+    EXPECT_EQ(foliage[0] + foliage[2], 0);
+    EXPECT_GT(scatter[0], 0);
+    EXPECT_GT(scatter[2], 0);
+    EXPECT_GT(trees[1], 5);
+    EXPECT_GT(trees[3], 5);
+    EXPECT_LT(trees[1] + trees[3], 53);
+
+    history.undo();
+    countPlants(foliage, scatter, trees);
+    for (int type = 0; type < 4; ++type)
+    {
+        EXPECT_EQ(foliage[type] + scatter[type] + trees[type], 0) << "type " << type;
+    }
+    EXPECT_FALSE(history.canUndo()) << "one stroke is one step";
+}
+
 // brush_tool.h setEnabled: the editor stops calling processInput once the
 // brush is off, so disabling it mid-drag used to leave the stroke open with
 // no undo entry.

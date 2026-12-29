@@ -81,8 +81,15 @@ std::string EnvironmentPanel::saveBrushAsBiome(const BrushTool& brushTool, const
     m_biomeLibrary.mergeUserPresets(onDisk);
 
     BiomePreset preset;
+    if (brushTool.mode == BrushTool::Mode::BIOME)
+    {
+        preset = brushTool.biome;
+    }
+    else
+    {
+        preset.foliageLayers = {{brushTool.selectedTypeId, brushTool.density}};
+    }
     preset.name = name;
-    preset.foliageLayers = {{brushTool.selectedTypeId, brushTool.density}};
     if (!m_biomeLibrary.saveUserPreset(preset))
     {
         return "Not saved: type a name that no built-in biome uses.";
@@ -224,8 +231,8 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
 
     int modeInt = static_cast<int>(brushTool.mode);
     // One name per BrushTool::Mode, in order.
-    const char* modeNames[] = {"Foliage", "Scatter", "Tree", "Eraser", "Density"};
-    static_assert(static_cast<int>(BrushTool::Mode::DENSITY) + 1 == IM_ARRAYSIZE(modeNames),
+    const char* modeNames[] = {"Foliage", "Scatter", "Tree", "Eraser", "Density", "Biome"};
+    static_assert(static_cast<int>(BrushTool::Mode::BIOME) + 1 == IM_ARRAYSIZE(modeNames),
                   "modeNames must list every BrushTool::Mode");
     if (ImGui::Combo("##Mode", &modeInt, modeNames, IM_ARRAYSIZE(modeNames)))
     {
@@ -332,6 +339,14 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
         ImGui::SliderFloat("Min Spacing", &brushTool.treeConfig.minSpacing,
                            1.0f, 15.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
         ImGui::TextDisabled("Trees closer than this will be rejected");
+    }
+
+    if (brushTool.mode == BrushTool::Mode::BIOME)
+    {
+        ImGui::Text("Biome: %s", brushTool.biome.name.empty()
+                                     ? "none - pick one below and apply it"
+                                     : brushTool.biome.name.c_str());
+        ImGui::TextDisabled("Each layer has its own density");
     }
 
     // Density map controls (only in DENSITY mode)
@@ -496,25 +511,28 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
                 if (m_selectedBiome >= 0 && m_selectedBiome < m_biomeLibrary.getPresetCount())
                 {
                     const auto& preset = m_biomeLibrary.getPreset(m_selectedBiome);
-                    if (!preset.foliageLayers.empty())
-                    {
-                        brushTool.mode = BrushTool::Mode::FOLIAGE;
-                        brushTool.selectedTypeId = preset.foliageLayers[0].typeId;
-                        brushTool.density = preset.foliageLayers[0].density;
-                    }
+                    brushTool.mode = BrushTool::Mode::BIOME;
+                    brushTool.biome = preset;
+                    // The user can edit the preset file by hand.
+                    const auto keepSane = [](float& density)
+                    { density = std::clamp(density, 0.0f, MAX_BRUSH_DENSITY); };
+                    for (auto& layer : brushTool.biome.foliageLayers) keepSane(layer.density);
+                    for (auto& layer : brushTool.biome.scatterLayers) keepSane(layer.density);
+                    for (auto& layer : brushTool.biome.treeLayers) keepSane(layer.density);
                 }
             }
             ImGui::SameLine();
             ImGui::TextDisabled("(?)");
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Sets brush to the biome's primary foliage type and density");
+                ImGui::SetTooltip("The brush then paints all of the biome's plants, rocks and trees");
             }
         }
 
         ImGui::InputText("New Biome Name", m_newBiomeName, sizeof(m_newBiomeName));
-        // A preset is applied to the foliage brush, so only that brush can make one.
-        ImGui::BeginDisabled(brushTool.mode != BrushTool::Mode::FOLIAGE);
+        // Only these two modes paint with something a biome holds.
+        ImGui::BeginDisabled(brushTool.mode != BrushTool::Mode::FOLIAGE
+                             && brushTool.mode != BrushTool::Mode::BIOME);
         if (ImGui::Button("Save Brush as Biome"))
         {
             if (wouldReplaceBiome(m_newBiomeName))

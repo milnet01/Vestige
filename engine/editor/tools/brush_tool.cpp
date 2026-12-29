@@ -222,18 +222,19 @@ void BrushTool::endStroke(FoliageManager& manager, CommandHistory& history)
                 convertTreeRefs(m_treesRemoved)));
         }
     }
-    else if (m_strokeMode == Mode::FOLIAGE && !m_strokeAdded.empty())
+    // A stroke adds what its mode paints; a biome stroke adds all three kinds.
+    if (!m_strokeAdded.empty())
     {
         subCommands.push_back(std::make_unique<PaintFoliageCommand>(
             manager, std::move(m_strokeAdded), std::vector<FoliageInstanceRef>{}));
     }
-    else if (m_strokeMode == Mode::SCATTER && !m_scatterAdded.empty())
+    if (!m_scatterAdded.empty())
     {
         subCommands.push_back(std::make_unique<PaintScatterCommand>(
             manager, convertScatterRefs(m_scatterAdded),
             std::vector<ScatterInstanceRef>{}));
     }
-    else if (m_strokeMode == Mode::TREE && !m_treesAdded.empty())
+    if (!m_treesAdded.empty())
     {
         subCommands.push_back(std::make_unique<PlaceTreeCommand>(
             manager, convertTreeRefs(m_treesAdded),
@@ -281,32 +282,85 @@ void BrushTool::stampAt(const glm::vec3& position, FoliageManager& manager,
     }
     else if (m_strokeMode == Mode::FOLIAGE)
     {
-        auto added = manager.paintFoliage(
-            selectedTypeId, position, radius, density, falloff, foliageConfig, densityMap, terrain);
-        m_strokeAdded.insert(m_strokeAdded.end(), added.begin(), added.end());
+        stampFoliage(selectedTypeId, density, position, manager, terrain);
     }
     else if (m_strokeMode == Mode::SCATTER)
     {
-        auto added = manager.paintScatter(
-            scatterConfig, selectedTypeId, position, radius, density, falloff, densityMap, terrain);
-        m_scatterAdded.insert(m_scatterAdded.end(), added.begin(), added.end());
+        stampScatter(selectedTypeId, density, position, manager, terrain);
     }
     else if (m_strokeMode == Mode::TREE)
     {
-        // Tree placement: single tree per click, with minimum spacing
-        TreeInstance tree;
-        tree.position = position;
-        tree.rotation = randomFloat(0.0f, glm::two_pi<float>());
-        tree.scale = randomFloat(treeConfig.minScale, treeConfig.maxScale);
-        tree.speciesIndex = selectedSpeciesId;
-
-        auto placed = manager.placeTree(tree, treeConfig.minSpacing);
-        m_treesAdded.insert(m_treesAdded.end(), placed.begin(), placed.end());
+        // One tree per stamp, where the cursor is.
+        stampTree(selectedSpeciesId, position, manager);
+    }
+    else if (m_strokeMode == Mode::BIOME)
+    {
+        for (const FoliageLayer& layer : biome.foliageLayers)
+        {
+            stampFoliage(layer.typeId, layer.density, position, manager, terrain);
+        }
+        for (const ScatterLayer& layer : biome.scatterLayers)
+        {
+            stampScatter(layer.typeId, layer.density, position, manager, terrain);
+        }
+        for (const TreeLayer& layer : biome.treeLayers)
+        {
+            stampTreeLayer(layer, position, manager, terrain);
+        }
     }
     else if (m_strokeMode == Mode::DENSITY && densityMap)
     {
         densityMap->paint(position, radius, densityPaintValue,
                           densityPaintStrength, falloff);
+    }
+}
+
+void BrushTool::stampFoliage(uint32_t typeId, float layerDensity, const glm::vec3& position,
+                             FoliageManager& manager, const Terrain* terrain)
+{
+    const auto added = manager.paintFoliage(typeId, position, radius, layerDensity, falloff,
+                                            foliageConfig, densityMap, terrain);
+    m_strokeAdded.insert(m_strokeAdded.end(), added.begin(), added.end());
+}
+
+void BrushTool::stampScatter(uint32_t typeId, float layerDensity, const glm::vec3& position,
+                             FoliageManager& manager, const Terrain* terrain)
+{
+    const auto added = manager.paintScatter(scatterConfig, typeId, position, radius, layerDensity,
+                                            falloff, densityMap, terrain);
+    m_scatterAdded.insert(m_scatterAdded.end(), added.begin(), added.end());
+}
+
+void BrushTool::stampTree(uint32_t speciesId, const glm::vec3& position, FoliageManager& manager)
+{
+    TreeInstance tree;
+    tree.position = position;
+    tree.rotation = randomFloat(0.0f, glm::two_pi<float>());
+    tree.scale = randomFloat(treeConfig.minScale, treeConfig.maxScale);
+    tree.speciesIndex = speciesId;
+
+    const auto placed = manager.placeTree(tree, treeConfig.minSpacing);
+    m_treesAdded.insert(m_treesAdded.end(), placed.begin(), placed.end());
+}
+
+void BrushTool::stampTreeLayer(const TreeLayer& layer, const glm::vec3& position,
+                               FoliageManager& manager, const Terrain* terrain)
+{
+    // Trees are sparse, so a stamp often covers only part of one: the left-over
+    // part is the chance of one more tree.
+    const float expected = layer.density * glm::pi<float>() * radius * radius;
+    const int count = static_cast<int>(expected + randomFloat(0.0f, 1.0f));
+    for (int i = 0; i < count; ++i)
+    {
+        const float angle = randomFloat(0.0f, glm::two_pi<float>());
+        const float distance = radius * std::sqrt(randomFloat(0.0f, 1.0f));
+        glm::vec3 spot = position + distance * glm::vec3(std::cos(angle), 0.0f, std::sin(angle));
+        if (densityMap != nullptr && randomFloat(0.0f, 1.0f) >= densityMap->sample(spot.x, spot.z))
+        {
+            continue;
+        }
+        spot.y = groundHeightAt(terrain, spot.x, spot.z);
+        stampTree(layer.speciesId, spot, manager);
     }
 }
 

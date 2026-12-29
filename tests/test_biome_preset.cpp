@@ -169,6 +169,24 @@ TEST(BiomeUserPresetFile, SavedBrushIsThereNextTime)
     EXPECT_FLOAT_EQ(library.getPreset(builtIns).foliageLayers[0].density, 3.5f);
 }
 
+// 3D_E-1445: a brush that paints a biome saves all of its layers.
+TEST(BiomeUserPresetFile, SavingABiomeBrushKeepsEveryLayer_1445)
+{
+    const Testing::ScopedTempDir dir("biome_presets");
+    BrushTool brush;
+    brush.mode = BrushTool::Mode::BIOME;
+    brush.biome = BiomeLibrary().getPreset(3);  // the cedar forest: two layers of each kind
+    EnvironmentPanel panel;
+    panel.setUserPresetFile(dir.path() / "biome_presets.json");
+    ASSERT_EQ(panel.saveBrushAsBiome(brush, "My Forest"), "");
+    BiomeLibrary& library = panel.getBiomeLibrary();
+    const BiomePreset& saved = library.getPreset(library.getPresetCount() - 1);
+    EXPECT_EQ(saved.name, "My Forest");
+    EXPECT_EQ(saved.foliageLayers.size(), 2u);
+    EXPECT_EQ(saved.scatterLayers.size(), 2u);
+    EXPECT_EQ(saved.treeLayers.size(), 2u);
+}
+
 // Two editors share the file: a save keeps what the other one added.
 TEST(BiomeUserPresetFile, SavingKeepsWhatAnotherEditorSaved)
 {

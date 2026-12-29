@@ -395,7 +395,7 @@ public:
 - `paintScatter` turns each object by a random yaw and tilts it from upright towards the ground's normal by `ScatterTypeConfig::surfaceAlignment`. `VegetationSystem::collectScatter` adds the painted objects to each frame's draw list through `ScatterPalette`, so `Renderer` batches, lights and shadows them as scene objects. They have no entity and no collider.
 - `FoliageManager::removeFoliage` / `removeScatter` / `removeTrees` take one instance per listed position, matched exactly, in one pass per chunk.
 - `clearAlongPath` reaches `path.width + margin` to each side. The editor's `PathTool` calls it when a path is finished (its "Clear plants under path" box), as one undo step with the path.
-- User biome presets live in `biome_presets.json` in the config folder. `EnvironmentPanel` loads it and adds to it with "Save Brush as Biome"; a damaged file is never written over.
+- User biome presets live in `biome_presets.json` in the config folder. `EnvironmentPanel` loads it and adds to it with "Save Brush as Biome". "Apply Biome to Brush" makes `BrushTool` paint every foliage, scatter and tree layer at its own density (`Mode::BIOME`); `groundMaterialPath` is not used yet. A damaged file is never written over.
 - `SplinePath::generateStreamMesh` has no caller: there is no stream tool.
 - `BiomeLibrary::serializeUserPresets` deliberately **skips built-ins** — built-ins live in code, not on disk. `m_builtInCount` is the dividing line.
 - `SplinePath::evaluate(t)` clamps `t ∈ [0, 1]`. The spline **passes through** all waypoints (Catmull-Rom interpolating form, not B-spline). Endpoints are duplicated internally for the first/last segment.

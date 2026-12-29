@@ -52,8 +52,8 @@ public:
     ///        repaired or removed.
     void setUserPresetFile(const std::filesystem::path& path);
 
-    /// @brief Keeps the brush's foliage type and density as a biome preset
-    ///        called @a name, in the library and in the preset file.
+    /// @brief Keeps what the brush paints, one foliage type or a biome, as a
+    ///        biome preset called @a name, in the library and in the preset file.
     /// @return What went wrong, for the user; empty when it was saved.
     std::string saveBrushAsBiome(const BrushTool& brushTool, const std::string& name);
 

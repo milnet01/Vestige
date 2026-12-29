@@ -7,6 +7,7 @@
 
 #include "editor/commands/paint_scatter_command.h"
 #include "editor/commands/place_tree_command.h"
+#include "environment/biome_preset.h"
 #include "environment/density_map.h"
 #include "environment/foliage_instance.h"
 #include "environment/foliage_manager.h"
@@ -39,7 +40,8 @@ public:
         SCATTER,
         TREE,
         ERASER,
-        DENSITY     ///< Paint the density map directly.
+        DENSITY,    ///< Paint the density map directly.
+        BIOME       ///< Paint every plant layer of `biome` at once.
     };
 
     BrushTool() = default;
@@ -96,11 +98,14 @@ public:
     // --- Configuration ---
     Mode mode = Mode::FOLIAGE;
     float radius = 5.0f;           ///< Brush radius in meters.
-    float density = 2.0f;          ///< Instances per m² (foliage/scatter).
+    float density = 2.0f;          ///< Instances per m² (foliage/scatter; a biome's layers have their own).
     float stampSpacing = 0.5f;     ///< Min distance between stamps (as fraction of radius).
     float falloff = 0.5f;          ///< Edge falloff (0=sharp, 1=full taper).
     uint32_t selectedTypeId = 0;   ///< Selected foliage/scatter type.
     uint32_t selectedSpeciesId = 0; ///< Selected tree species.
+
+    /// @brief The layers BIOME mode paints.
+    BiomePreset biome;
 
     /// @brief Density map for spatial modulation (nullptr = no modulation).
     DensityMap* densityMap = nullptr;
@@ -124,6 +129,15 @@ private:
     void beginStroke();
     void endStroke(FoliageManager& manager, CommandHistory& history);
     void stampAt(const glm::vec3& position, FoliageManager& manager, const Terrain* terrain);
+    void stampFoliage(uint32_t typeId, float layerDensity, const glm::vec3& position,
+                      FoliageManager& manager, const Terrain* terrain);
+    void stampScatter(uint32_t typeId, float layerDensity, const glm::vec3& position,
+                      FoliageManager& manager, const Terrain* terrain);
+    /// @brief Places one tree, unless another stands too close.
+    void stampTree(uint32_t speciesId, const glm::vec3& position, FoliageManager& manager);
+    /// @brief Places a biome layer's trees at random spots under the brush.
+    void stampTreeLayer(const TreeLayer& layer, const glm::vec3& position,
+                        FoliageManager& manager, const Terrain* terrain);
 
     /// @brief Converts (key, instance) pairs to ScatterInstanceRef vector.
     static std::vector<ScatterInstanceRef> convertScatterRefs(
