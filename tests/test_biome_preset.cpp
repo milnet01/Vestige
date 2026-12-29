@@ -187,6 +187,18 @@ TEST(BiomeUserPresetFile, SavingABiomeBrushKeepsEveryLayer_1445)
     EXPECT_EQ(saved.treeLayers.size(), 2u);
 }
 
+TEST(BiomeUserPresetFile, ABrushWithNoPlantsIsNotSaved_1445)
+{
+    const Testing::ScopedTempDir dir("biome_presets");
+    EnvironmentPanel panel;
+    panel.setUserPresetFile(dir.path() / "biome_presets.json");
+    BrushTool brush;
+    brush.mode = BrushTool::Mode::BIOME;
+    brush.biome = BiomePreset{};
+    EXPECT_NE(panel.saveBrushAsBiome(brush, "Nothing"), "");
+    EXPECT_FALSE(panel.getBiomeLibrary().hasUserPreset("Nothing"));
+}
+
 // Two editors share the file: a save keeps what the other one added.
 TEST(BiomeUserPresetFile, SavingKeepsWhatAnotherEditorSaved)
 {

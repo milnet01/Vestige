@@ -34,6 +34,18 @@ std::mt19937 stampGenerator(const glm::vec3& center, uint32_t typeId, uint32_t s
     return std::mt19937(seed);
 }
 
+/// How many objects one stamp places. The left-over part of one is the chance
+/// of one more, so a small brush still places a sparse type now and then.
+int countForStamp(float radius, float density, std::mt19937& rng)
+{
+    const float expected = glm::pi<float>() * radius * radius * density;
+    if (!(expected > 0.0f))
+    {
+        return 0;
+    }
+    return static_cast<int>(expected + std::uniform_real_distribution<float>(0.0f, 1.0f)(rng));
+}
+
 /// Turns a scatter object by `yaw`, then tilts it from upright towards the
 /// ground's normal: not at all at alignment 0, all the way at 1.
 glm::quat scatterRotation(const glm::vec3& groundNormal, float alignment, float yaw)
@@ -68,15 +80,8 @@ std::vector<FoliageInstanceRef> FoliageManager::paintFoliage(
 {
     std::vector<FoliageInstanceRef> added;
 
-    // Calculate number of instances to place based on area and density
-    float area = glm::pi<float>() * radius * radius;
-    int targetCount = static_cast<int>(area * density);
-    if (targetCount <= 0)
-    {
-        return added;
-    }
-
     std::mt19937 rng = stampGenerator(center, typeId, m_stampCounter++);
+    const int targetCount = countForStamp(radius, density, rng);
 
     std::uniform_real_distribution<float> angleDist(0.0f, glm::two_pi<float>());
     std::uniform_real_distribution<float> radiusDist(0.0f, 1.0f);
@@ -294,14 +299,8 @@ std::vector<std::pair<uint64_t, ScatterInstance>> FoliageManager::paintScatter(
 {
     std::vector<std::pair<uint64_t, ScatterInstance>> added;
 
-    float area = glm::pi<float>() * radius * radius;
-    int targetCount = static_cast<int>(area * density);
-    if (targetCount <= 0)
-    {
-        return added;
-    }
-
     std::mt19937 rng = stampGenerator(center, meshIndex, m_stampCounter++);
+    const int targetCount = countForStamp(radius, density, rng);
 
     std::uniform_real_distribution<float> angleDist(0.0f, glm::two_pi<float>());
     std::uniform_real_distribution<float> radiusDist(0.0f, 1.0f);

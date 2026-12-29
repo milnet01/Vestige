@@ -89,6 +89,10 @@ std::string EnvironmentPanel::saveBrushAsBiome(const BrushTool& brushTool, const
     {
         preset.foliageLayers = {{brushTool.selectedTypeId, brushTool.density}};
     }
+    if (preset.foliageLayers.empty() && preset.scatterLayers.empty() && preset.treeLayers.empty())
+    {
+        return "Not saved: the brush holds no plants. Choose a biome or a plant first.";
+    }
     preset.name = name;
     if (!m_biomeLibrary.saveUserPreset(preset))
     {

@@ -110,6 +110,34 @@ TEST(BrushToolStroke, ABiomeStrokePaintsEveryLayerAndUndoesAsOne_1445)
     EXPECT_FALSE(history.canUndo()) << "one stroke is one step";
 }
 
+// A stamp of 0.5 m covers less than one plant of a sparse layer. Rounding that
+// down left such layers out for good.
+TEST(BrushToolStroke, ASmallBiomeBrushPaintsItsSparseLayers_1445)
+{
+    FoliageManager manager;
+    CommandHistory history;
+    BrushTool brush;
+    brush.setEnabled(true, manager, history);
+    brush.mode = BrushTool::Mode::BIOME;
+    brush.radius = 0.5f;
+    brush.falloff = 0.0f;
+    brush.biome.foliageLayers = {{1, 0.5f}};
+    brush.biome.scatterLayers = {{3, 0.8f}};
+    for (int stamp = 0; stamp < 1000; ++stamp)
+    {
+        brush.processInput(downAtOrigin(), true, 0.016f, manager, history);
+        brush.processInput(downAtOrigin(), false, 0.016f, manager, history);
+    }
+    int scatter = 0;
+    for (const FoliageChunk* chunk : manager.getAllChunks())
+    {
+        scatter += static_cast<int>(chunk->getScatter().size());
+    }
+    // 1000 stamps of 0.785 square meters each.
+    EXPECT_NEAR(scatter, 628, 60);
+    EXPECT_NEAR(manager.getTotalFoliageCount() - scatter, 393, 60);  // the total has both
+}
+
 // brush_tool.h setEnabled: the editor stops calling processInput once the
 // brush is off, so disabling it mid-drag used to leave the stroke open with
 // no undo entry.
