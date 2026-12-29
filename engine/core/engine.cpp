@@ -604,6 +604,7 @@ bool Engine::initialize(const EngineConfig& config)
         }
 
         Scene* activeScene = m_sceneManager->getActiveScene();
+        bool isLoaded = false;
         if (unreadable)
         {
             Logger::error("--scene path cannot be read: " + resolved.string()
@@ -620,6 +621,7 @@ bool Engine::initialize(const EngineConfig& config)
             {
                 m_editor->getFileMenu().reportLoad(resolved, result);
             }
+            isLoaded = result.success;
             if (result.success)
             {
                 applyFogSettings(fog, *m_renderer);  // the scene's own fog (3D_E-1063)
@@ -652,6 +654,12 @@ bool Engine::initialize(const EngineConfig& config)
         else
         {
             Logger::error("--scene path not found: " + config.startupScene);
+        }
+        // Nobody is watching to see that the demo is on screen instead.
+        if (!isLoaded && config.isUnattended())
+        {
+            Logger::error("This unattended run needs its --scene, so it stops here");
+            return false;
         }
     }
 

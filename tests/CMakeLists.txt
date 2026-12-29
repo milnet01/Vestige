@@ -1029,6 +1029,16 @@ if(Python3_FOUND)
         set_tests_properties(ProcessLockedScenePathKeepsTheDemo PROPERTIES
                              SKIP_RETURN_CODE 77 LABELS process TIMEOUT 330)
         add_test(
+            NAME ProcessMissingSceneFailsUnattended
+            COMMAND Python3::Interpreter -I
+                    ${CMAKE_CURRENT_SOURCE_DIR}/process/missing_scene_fails_unattended.py
+                    $<TARGET_FILE:vestige>
+                    ${CMAKE_SOURCE_DIR}/assets
+                    ${CMAKE_CURRENT_BINARY_DIR}/process/missing_scene_fails_unattended
+        )
+        set_tests_properties(ProcessMissingSceneFailsUnattended PROPERTIES
+                             LABELS process TIMEOUT 630)
+        add_test(
             NAME ProcessStillsOnAFullDiskFail
             COMMAND Python3::Interpreter -I
                     ${CMAKE_CURRENT_SOURCE_DIR}/process/stills_on_a_full_disk_fail.py

@@ -4,9 +4,10 @@
 """Whole-program test: a --scene path the engine may not read keeps the demo scene.
 
 Runs the real vestige binary with --scene pointing into a folder it may not
-read, the small --material-demo scene, and a one-spot --stills file so it
-takes one picture and exits. The engine must log that the path cannot be read
-and run the demo scene to the end, not stop at start-up (3D_E-1002).
+read and the small --material-demo scene. The engine must log that the path
+cannot be read and start with the demo scene, not stop at start-up
+(3D_E-1002). Once it has started, the test ends it. A run nobody watches does
+stop: missing_scene_fails_unattended.py.
 
 Usage: locked_scene_keeps_demo.py VESTIGE_BINARY ASSET_DIR WORK_DIR
 Needs a display (ctest runs under xvfb-run in CI). Exit 77 means skipped.
@@ -17,6 +18,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 
 CANNOT_READ = "--scene path cannot be read"
 STARTED = "Engine initialized successfully"
@@ -40,39 +42,39 @@ def main() -> int:
     config = os.path.join(work, "config")
     os.makedirs(locked)
     os.makedirs(config)
-    stills = os.path.join(work, "one.stills")
-    with open(stills, "w", encoding="utf-8") as f:
-        f.write("start 0 1.7 5 -90 0\n")
     scene = os.path.join(locked, "x.scene")
     os.chmod(locked, 0)
 
     env = dict(os.environ)
     env["VESTIGE_CONFIG_DIR"] = config
     env["XDG_CONFIG_HOME"] = config
-    # Under ASan, LeakSanitizer fails the exit code on the GL driver's
-    # process-lifetime allocations (an "<unknown module>" report; see
-    # tests/lsan_guard.h). This test judges the exit path, not leaks.
-    env["ASAN_OPTIONS"] = ":".join(filter(None, [env.get("ASAN_OPTIONS"), "detect_leaks=0"]))
-    try:
-        run = subprocess.run(
-            [binary, "--assets", assets, "--material-demo", "--scene", scene, "--stills", stills],
-            cwd=work, env=env, capture_output=True, text=True, timeout=300, check=False)
-    finally:
-        os.chmod(locked, stat.S_IRWXU)
+    lines = []
+    with subprocess.Popen(
+            [binary, "--assets", assets, "--material-demo", "--scene", scene],
+            cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True) as run:
+        too_long = threading.Timer(300, run.kill)
+        too_long.start()
+        try:
+            for line in run.stdout:
+                lines.append(line)
+                if STARTED in line or FATAL in line:
+                    break
+        finally:
+            too_long.cancel()
+            run.kill()
+            os.chmod(locked, stat.S_IRWXU)
+    console = "".join(lines)
 
-    console = run.stdout + run.stderr
-    print(f"exit code {run.returncode}")
-
-    if FATAL in console or run.returncode != 0:
-        print(f"FAIL: start-up ended (exit {run.returncode}) instead of keeping"
+    if STARTED not in console:
+        print("FAIL: start-up ended instead of keeping"
               " the demo scene. Console ends:")
         print(console[-4000:])
         return 1
-    for needed in (CANNOT_READ, STARTED):
-        if needed not in console:
-            print(f"FAIL: the console does not say {needed!r}. Console ends:")
-            print(console[-4000:])
-            return 1
+    if CANNOT_READ not in console:
+        print(f"FAIL: the console does not say {CANNOT_READ!r}. Console ends:")
+        print(console[-4000:])
+        return 1
     said = next(line for line in console.splitlines() if CANNOT_READ in line)
     print("console: " + said)
     if scene not in said:

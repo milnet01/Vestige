@@ -305,6 +305,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | Migration unknown future version | `migrate()` returns false → `LoadStatus::MigrationError`, defaults, the file copied to `<path>.v<N>` | Logger warning; engine continues. The copy survives the next save. |
 | Subscriber callback throws | Propagates to publisher; the bus ends the dispatch cleanly and stays usable | **Policy: callbacks must not throw** inside `EventBus::publish`. Treat as programmer error, fix the callback. |
 | A job on a worker thread throws | Caught on the worker, logged as an error; `JobHandle::hasFailed()` turns true | The caller checks `hasFailed()` after waiting. |
+| A `--scene` does not load | Logged as an error; the built-in demo stays. In an unattended run (`EngineConfig::isUnattended`) `initialize` returns `false` | The app exits 1 in the unattended case. |
 | GLFW reports an error | Written to the log the first time it happens; when the window cannot open, the `std::runtime_error` carries GLFW's reason | The app logs the reason and exits. |
 | Programmer error (null pointer, index OOB) | `assert` (debug) / UB (release) | Fix the caller. |
 | Out of memory | `std::bad_alloc` propagates | App aborts (matches CODING_STANDARDS §11 — OOM is treated as fatal during init; steady-state allocations are bounded). |
