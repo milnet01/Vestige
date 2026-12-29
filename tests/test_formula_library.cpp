@@ -1853,7 +1853,7 @@ TEST(PhysicsTemplates, DofCoCEvaluates)
     // At focus distance (depth=5.0): CoC = 0 (in focus)
     ExpressionEvaluator::VariableMap vars = {{"depth", 5.0f}};
     float atFocus = eval.evaluate(*def.getExpression(QualityTier::FULL), vars, coeffs);
-    EXPECT_NEAR(atFocus, 0.0f, 0.01f);
+    EXPECT_NEAR(atFocus, 0.0f, 1e-9f);  // m; the blur beyond focus is about 1e-4
 
     // Thin lens, 50 mm at f/2.8 focused at 5 m, seen at 10 m:
     // (0.05 / 2.8) * 0.05 * 5 / (10 * 4.95) = 9.02e-5 m, about 0.09 mm.
