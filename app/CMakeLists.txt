@@ -34,11 +34,14 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_version.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/atomic_write.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/config_path.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp
         ${CMAKE_SOURCE_DIR}/cmake/utf8_code_page.manifest)
     target_include_directories(vestige-setup-helper PRIVATE ${CMAKE_SOURCE_DIR}/engine)
     set_target_properties(vestige-setup-helper PROPERTIES
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    # config_path.cpp calls getenv, which MSVC warns about at this level.
+    target_compile_definitions(vestige-setup-helper PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(vestige-setup-helper PRIVATE /W4 /WX)
 endif()
 

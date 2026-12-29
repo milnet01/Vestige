@@ -33,7 +33,7 @@ namespace Vestige::Update
 enum class SetupExit
 {
     Done = 0,
-    Failed = 1,
+    Failed = 1,          ///< Also when what runs cannot be told, or a version could not be deleted.
     Running = 2,         ///< Vestige runs or is updating, or a file in `app` is held open.
     NotVestige = 3,      ///< `app`, or a folder named like an old one, is not Vestige's.
     FilesLeft = 10,      ///< removeInstall(): the user's files are in `app`.

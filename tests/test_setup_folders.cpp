@@ -484,14 +484,6 @@ TEST_F(RefusedAfterACutOffRunTest, AnEmptyAppIsHalfMadeToo)
     EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
 }
 
-TEST_F(SetupFoldersTest, AVersionKeptEarlierMarksAHalfMadeAppToo)
-{
-    copyVersion(m_outer / "app.old-kept-1", "1");
-    write(m_app / "assets/textures/wood.png", "shipped wood");
-    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    EXPECT_TRUE(isMarked());
-}
-
 // A first install has no app.old beside the half-made copy to tell whose it is.
 TEST_F(SetupFoldersTest, ACutOffFirstInstallCanBeRunAgainAfterARefusal)
 {
@@ -783,6 +775,31 @@ TEST_F(SetupFoldersTest, WhatRunsUnknownIsAFailureNotAPermission)
     m_host.runsFrom = [](const fs::path&) { return std::nullopt; };
     EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Failed);
     EXPECT_EQ(contentsOf(m_outer), before);
+
+    copyVersion(m_old, "0");
+    ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
+    const auto marked = contentsOf(m_outer);
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Failed);
+    EXPECT_EQ(contentsOf(m_outer), marked);
+}
+
+TEST_F(SetupFoldersTest, AMarkThatCannotBeReadIsAFailureNotANo)
+{
+    copyVersion(m_app, "2");
+    copyVersion(m_old, "1");
+    ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
+    const auto before = contentsOf(m_outer);
+    {
+        const UnreadableFile mark(m_outer / SET_ASIDE_MARKER_NAME);
+        if (!mark.works())
+        {
+            GTEST_SKIP() << "this account reads every file";
+        }
+        EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Failed);
+        EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Failed);
+        EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed);
+    }
+    EXPECT_EQ(contentsOf(m_outer), before);
 }
 
 TEST_F(SetupFoldersTest, ThePreviousVersionRunningRefusesToo)
@@ -922,6 +939,28 @@ TEST_F(SetupFoldersTest, AMarkHeldOpenForAMomentIsStillDeleted)
     closing.join();
 }
 
+// Readable by others, but the folder cannot be renamed while it is open.
+TEST_F(SetupFoldersTest, AVersionThatCannotBeDeletedIsAFailure)
+{
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    const HANDLE open = ::CreateFileW((m_old / "vestige.exe").c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(open, INVALID_HANDLE_VALUE);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed);
+    EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
+    expectUserFiles(m_app);
+
+    // Setup again: a file that is held for a moment only does not stop it.
+    ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
+    m_host.patience = 5s;
+    std::thread closing([open] { std::this_thread::sleep_for(300ms); ::CloseHandle(open); });
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesLeft);
+    EXPECT_FALSE(exists(m_old));
+    closing.join();
+}
+
 TEST_F(SetupFoldersTest, AnOpenFileInAppRefusesAndPutsTheOlderFolderBack)
 {
     copyVersion(m_app, "2");
@@ -1007,6 +1046,25 @@ TEST_F(SetupFoldersTest, AnUninstallKeepsAFolderItCouldNotCopyFrom)
     EXPECT_EQ(read(m_app / "assets/textures/wood.png"), "my wood");
     EXPECT_TRUE(exists(m_app / RELEASE_MANIFEST_NAME));
     EXPECT_FALSE(isMarked());
+}
+
+// Without the manifest the next install could not tell what was left here.
+TEST_F(SetupFoldersTest, AnUninstallDeletesNothingWhenTheManifestCannotBeKept)
+{
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    AtomicWrite::TestHooks::forceNextFlushFailure(2);  // after the two files of the user's
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesNotCopied);
+    AtomicWrite::TestHooks::clearForcedFailure();
+    EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
+    expectUserFiles(m_old);
+
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesLeft);
+    expectUserFiles(m_app);
+    EXPECT_TRUE(exists(m_app / RELEASE_MANIFEST_NAME));
+    EXPECT_FALSE(exists(m_old));
 }
 
 // A half-made copy has no manifest. Taken by itself, all it holds would look

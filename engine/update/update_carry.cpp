@@ -280,49 +280,6 @@ bool moveWithoutReplacing(const fs::path& temp, const fs::path& target)
     return !ec;
 }
 
-/// Copies through a temporary name. The copy counts once it is on the disk and
-/// reads back the same: the caller may then delete the original.
-bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& target,
-              const StopSignal& stop)
-{
-    std::error_code ec;
-    fs::create_directories(temp.parent_path(), ec);
-    // A leftover could be a second name for a file already carried, and
-    // writing to it would damage that file.
-    fs::remove(temp, ec);
-    if (ec)
-    {
-        return false;
-    }
-    Sha256 written;
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    const bool readAll = readInPieces(source, stop, [&](const char* data, std::size_t size)
-    {
-        written.update(data, size);
-        out.write(data, static_cast<std::streamsize>(size));
-    });
-    out.close();  // a full disk can show only here
-    if (readAll && out && AtomicWrite::flushFile(temp))
-    {
-        const auto readBack = hashFile(temp, stop);
-        if (readBack && *readBack == written.finishHex())
-        {
-            const fs::file_time_type modified = fs::last_write_time(source, ec);
-            if (!ec)
-            {
-                fs::last_write_time(temp, modified, ec);
-            }
-            fs::create_directories(target.parent_path(), ec);
-            if (moveWithoutReplacing(temp, target))
-            {
-                return true;
-            }
-        }
-    }
-    fs::remove(temp, ec);
-    return false;
-}
-
 constexpr int MAX_BESIDE_FOLDERS = 1000;
 
 /// Where a file or a link of the user's may go, in order: its own path, then the
@@ -341,6 +298,7 @@ bool carryFile(const fs::path& relative, const fs::path& oldDir, const fs::path&
     {
         const fs::path place = placeFor(relative, n);
         const Spot spot = spotAt(newDir, place);
+        bool isThere = false;
         if (spot == Spot::File)
         {
             const auto same = sameContent(oldDir / relative, newDir / place, stop);
@@ -348,28 +306,28 @@ bool carryFile(const fs::path& relative, const fs::path& oldDir, const fs::path&
             {
                 return false;
             }
-            if (*same)
+            isThere = *same;
+        }
+        else if (spot == Spot::Free)
+        {
+            if (!copyFile(oldDir / relative, temp, newDir / place, stop))
             {
-                return true;
+                return false;
             }
+            ++result.copied;
+            isThere = true;
         }
-        if (spot != Spot::Free)
-        {
-            continue;
-        }
-        if (!copyFile(oldDir / relative, temp, newDir / place, stop))
-        {
-            return false;
-        }
-        ++result.copied;
-        if (n > 0)
+        if (isThere && n > 0)
         {
             ++result.keptBeside;
-            Logger::warning("Update: the new version has its own " + nameForLog(relative)
-                            + "; your file is kept as " + nameForLog(place)
-                            + " in the Vestige folder");
+            Logger::info("Update: " + nameForLog(relative)
+                         + " has another content in the new version; your file is "
+                         + nameForLog(place) + " in the Vestige folder");
         }
-        return true;
+        if (isThere)
+        {
+            return true;
+        }
     }
     return false;
 }
@@ -429,6 +387,47 @@ ReleaseManifest parseReleaseManifest(std::string_view text)
     return manifest;
 }
 
+bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& target,
+              const StopSignal& stop)
+{
+    std::error_code ec;
+    fs::create_directories(temp.parent_path(), ec);
+    // A leftover could be a second name for a file already carried, and
+    // writing to it would damage that file.
+    fs::remove(temp, ec);
+    if (ec)
+    {
+        return false;
+    }
+    Sha256 written;
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    const bool readAll = readInPieces(source, stop, [&](const char* data, std::size_t size)
+    {
+        written.update(data, size);
+        out.write(data, static_cast<std::streamsize>(size));
+    });
+    out.close();  // a full disk can show only here
+    if (readAll && out && AtomicWrite::flushFile(temp))
+    {
+        const auto readBack = hashFile(temp, stop);
+        if (readBack && *readBack == written.finishHex())
+        {
+            const fs::file_time_type modified = fs::last_write_time(source, ec);
+            if (!ec)
+            {
+                fs::last_write_time(temp, modified, ec);
+            }
+            fs::create_directories(target.parent_path(), ec);
+            if (moveWithoutReplacing(temp, target))
+            {
+                return true;
+            }
+        }
+    }
+    fs::remove(temp, ec);
+    return false;
+}
+
 CarryPlan planCarry(const fs::path& oldDir, const fs::path& newDir, const StopSignal& stop)
 {
     CarryPlan plan;
@@ -478,42 +477,59 @@ CarryPlan planCarry(const fs::path& oldDir, const fs::path& newDir, const StopSi
     return plan;
 }
 
-CarryResult carryUserFiles(const CarryPlan& plan, const fs::path& oldDir, const fs::path& newDir,
+CarryResult carryUserFiles(std::vector<CarrySource>& sources, const fs::path& newDir,
                            const fs::path& tempDir, const StopSignal& stop)
 {
-    CarryResult result;
-    result.complete = plan.complete;
-    for (const fs::path& relative : plan.userFiles)
+    struct Item
     {
-        if (stop.requested())
+        CarrySource* source;
+        fs::path relative;
+        fs::file_time_type changed;
+    };
+    std::vector<Item> items;
+    for (CarrySource& source : sources)
+    {
+        source.hasArrived = source.plan.complete;
+        for (const fs::path& relative : source.plan.userFiles)
         {
-            result.complete = false;
-            break;
+            std::error_code ec;
+            const auto changed = fs::last_write_time(source.folder / relative, ec);
+            items.push_back({&source, relative, ec ? fs::file_time_type::min() : changed});
         }
-        if (!carryFile(relative, oldDir, newDir, tempDir / "unfinished", stop, result))
+    }
+    std::stable_sort(items.begin(), items.end(),
+                     [](const Item& a, const Item& b) { return a.changed > b.changed; });
+
+    CarryResult result;
+    for (const Item& item : items)
+    {
+        if (!stop.requested()
+            && carryFile(item.relative, item.source->folder, newDir, tempDir / "unfinished", stop,
+                         result))
         {
-            result.complete = false;
-            if (!stop.requested())
-            {
-                Logger::warning("Update: could not copy " + nameForLog(relative)
-                                + " from the previous version's folder");
-            }
+            continue;
+        }
+        item.source->hasArrived = false;
+        if (!stop.requested())
+        {
+            Logger::warning("Update: could not copy " + nameForLog(item.relative)
+                            + " from the previous version's folder");
         }
     }
     return result;
 }
 
-bool moveLinks(const CarryPlan& plan, const fs::path& oldDir, const fs::path& newDir)
+bool moveLinks(const CarrySource& source, const fs::path& newDir)
 {
     bool complete = true;
-    for (const fs::path& relative : plan.links)
+    for (const fs::path& relative : source.plan.links)
     {
-        if (!moveLink(relative, oldDir, newDir))
+        if (!moveLink(relative, source.folder, newDir))
         {
             complete = false;
             std::error_code ec;
             Logger::warning("Update: " + nameForLog(relative) + ", a link to "
-                            + nameForLog(fs::read_symlink(oldDir / relative, ec))
+                            + nameForLog(fs::read_symlink(source.folder / relative, ec))
                             + ", could not be moved to the new version; what it points at is"
                               " untouched");
         }

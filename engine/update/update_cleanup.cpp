@@ -9,6 +9,7 @@
 #include "update/update_carry.h"
 #include "update/update_folders.h"
 
+#include <algorithm>
 #include <exception>
 #include <string>
 #include <system_error>
@@ -45,49 +46,51 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     }
     deleteDoneFolders(installDir, stop);
 
-    std::vector<std::pair<fs::path, CarryPlan>> carried;
-    const fs::path tempDir = unfinishedCopiesDir(installDir);
-    for (const fs::path& oldDir : previousInstalls(installDir))
+    std::vector<CarrySource> sources;
+    for (const fs::path& folder : previousInstalls(installDir))
     {
-        CarryPlan plan = planCarry(oldDir, installDir, stop);
-        const CarryResult result = carryUserFiles(plan, oldDir, installDir, tempDir, stop);
-        if (result.copied > 0)
-        {
-            Logger::info("Update: copied " + std::to_string(result.copied)
-                         + " of your files from the previous version's folder, "
-                         + std::to_string(result.keptBeside) + " of them under another name");
-        }
-        if (stop.requested())
-        {
-            break;
-        }
-        if (result.complete)
-        {
-            carried.emplace_back(oldDir, std::move(plan));
-        }
-        else
-        {
-            Logger::warning("Update: the previous version's folder is kept, because not every file"
-                            " in it could be copied; the next start tries again");
-        }
+        sources.push_back({folder, planCarry(folder, installDir, stop)});
     }
+    const fs::path tempDir = unfinishedCopiesDir(installDir);
+    const CarryResult result = carryUserFiles(sources, installDir, tempDir, stop);
     std::error_code ec;
     fs::remove_all(tempDir, ec);
+    if (result.copied > 0)
+    {
+        Logger::info("Update: copied " + std::to_string(result.copied)
+                     + " of your files from the previous version");
+    }
+    // Setup's helper may have copied them, where the user could not see it. Said
+    // until the old folder goes, so once for a Vestige that runs that long.
+    if (result.keptBeside > 0)
+    {
+        Logger::warning("Update: " + std::to_string(result.keptBeside)
+                        + " file(s) you made or changed did not replace the ones now in use. Yours"
+                          " are in the folders your-files-from-1 and on, in the Vestige folder");
+    }
     if (isFromSetup && !stop.requested())
     {
         clearSetAsideMark(installDir.parent_path(), PATIENCE);
     }
 
-    if (carried.empty() || !stop.waitFor(watchTime))
+    const auto isIncomplete = [](const CarrySource& source) { return !source.hasArrived; };
+    const auto kept = std::remove_if(sources.begin(), sources.end(), isIncomplete);
+    if (kept != sources.end() && !stop.requested())
+    {
+        Logger::warning("Update: a previous version's folder is kept, because not every file"
+                        " in it could be copied; the next start tries again");
+    }
+    sources.erase(kept, sources.end());
+    if (sources.empty() || !stop.waitFor(watchTime))
     {
         return;
     }
-    for (const auto& [oldDir, plan] : carried)
+    for (const CarrySource& source : sources)
     {
         // A link that stays behind is logged with its target and goes too. Kept for
         // it, the folder would bring files back that the user has since deleted.
-        moveLinks(plan, oldDir, installDir);
-        if (!renameToDone(oldDir, installDir, PATIENCE))
+        moveLinks(source, installDir);
+        if (!renameToDone(source.folder, installDir, PATIENCE))
         {
             Logger::warning("Update: the previous version's folder is in use; the next start"
                             " deletes it");

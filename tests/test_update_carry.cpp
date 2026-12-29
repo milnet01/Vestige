@@ -27,6 +27,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -214,12 +215,11 @@ TEST_F(UpdateCarryTest, AFailedCopyIsReported)
     // A file where the folder for unfinished copies has to go.
     write(m_root / "blocked", "");
 
-    const CarryPlan plan = planCarry(m_old, m_install, m_stop);
-    ASSERT_TRUE(plan.complete);
-    const CarryResult result =
-        carryUserFiles(plan, m_old, m_install, m_root / "blocked", m_stop);
+    std::vector<CarrySource> sources{{m_old, planCarry(m_old, m_install, m_stop)}};
+    ASSERT_TRUE(sources[0].plan.complete);
+    carryUserFiles(sources, m_install, m_root / "blocked", m_stop);
 
-    EXPECT_FALSE(result.complete);
+    EXPECT_FALSE(sources[0].hasArrived);
     EXPECT_FALSE(fs::exists(m_install / "assets/prefabs/chair.json"));
 }
 
@@ -254,11 +254,12 @@ TEST_F(UpdateCarryTest, StoppedHalfWayTheNextStartFinishesTheJob)
     const auto before = contentsOf(m_old);
 
     // One file done, one half written, then the program is killed.
-    CarryPlan plan = planCarry(m_old, m_install, m_stop);
-    ASSERT_EQ(plan.userFiles.size(), 2u);
-    plan.userFiles.resize(1);
-    ASSERT_EQ(plan.userFiles[0], fs::path("assets/prefabs/a.json"));
-    carryUserFiles(plan, m_old, m_install, m_root / "vestige.update-carry-1", m_stop);
+    std::vector<CarrySource> sources{{m_old, planCarry(m_old, m_install, m_stop)}};
+    std::vector<fs::path>& files = sources[0].plan.userFiles;
+    ASSERT_EQ(files.size(), 2u);
+    files.resize(1);
+    ASSERT_EQ(files[0], fs::path("assets/prefabs/a.json"));
+    carryUserFiles(sources, m_install, m_root / "vestige.update-carry-1", m_stop);
     write(m_root / "vestige.update-carry-1/unfinished", "sec");
     fs::last_write_time(m_root / "vestige.update-carry-1",
                         fs::file_time_type::clock::now() - 48h);
@@ -328,6 +329,8 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     write(m_old / "assets/prefabs/chair.json", "newer chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/chair.json", "older chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/lamp.json", "my lamp");
+    fs::last_write_time(m_root / "vestige.old-kept-1/assets/prefabs/chair.json",
+                        fs::file_time_type::clock::now() - 1h);
     write(m_root / "vestige.old-photos/me.jpg", "not Vestige's");
 
     finishUpdate();
@@ -337,6 +340,45 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     EXPECT_EQ(read(m_install / "assets/prefabs/lamp.json"), "my lamp");
     EXPECT_FALSE(fs::exists(m_root / "vestige.old-kept-1"));
     EXPECT_TRUE(fs::exists(m_root / "vestige.old-photos/me.jpg"));
+}
+
+// Worked on in a version that was then set aside, and an older one came back.
+TEST_F(UpdateCarryTest, TheFileChangedLastTakesThePath)
+{
+    write(m_old / "assets/prefabs/chair.json", "older chair");
+    write(m_root / "vestige.old-kept-1/assets/prefabs/chair.json", "newer chair");
+    fs::last_write_time(m_old / "assets/prefabs/chair.json",
+                        fs::file_time_type::clock::now() - 1h);
+    finishUpdate();
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "newer chair");
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/prefabs/chair.json"), "older chair");
+}
+
+// Setup's helper copies without a window; the Console says it at the next start.
+TEST_F(UpdateCarryTest, AFileThatWasKeptBesideBeforeTheStartIsReportedOnce)
+{
+    const auto warnings = []
+    {
+        int count = 0;
+        for (const LogEntry& entry : Logger::getEntries())
+        {
+            count += entry.level == LogLevel::Warning
+                             && entry.message.find("your-files-from-1") != std::string::npos
+                         ? 1
+                         : 0;
+        }
+        return count;
+    };
+    writeManifest();
+    write(m_old / "assets/shaders/scene.vert", "my shader");
+    std::vector<CarrySource> sources{{m_old, planCarry(m_old, m_install, m_stop)}};
+    carryUserFiles(sources, m_install, m_root / "temp", m_stop);
+
+    Logger::clearEntries();
+    finishUpdate();
+    EXPECT_EQ(warnings(), 1);
+    finishUpdate();
+    EXPECT_EQ(warnings(), 1);
 }
 
 // The update helper goes back file by file, and a file held open stays behind.
@@ -396,7 +438,8 @@ TEST_F(UpdateCarryTest, ALinkIsNeverFollowed)
     {
         EXPECT_NE(file.filename(), "big.glb");
     }
-    carryUserFiles(plan, m_old, m_install, m_root / "temp", m_stop);
+    std::vector<CarrySource> sources{{m_old, plan}};
+    carryUserFiles(sources, m_install, m_root / "temp", m_stop);
     EXPECT_FALSE(fs::exists(fs::symlink_status(m_install / "assets/linked")))
         << "a link in the new folder while the helper may still delete that folder";
 

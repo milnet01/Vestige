@@ -109,7 +109,8 @@ namespace TestHooks
 void forceNextWriteFailure(Status status, int writesBefore = 0);
 
 /// @brief Causes the next call to `flushFile` to return false.
-void forceNextFlushFailure();
+/// @param flushesBefore How many calls still behave normally before that one.
+void forceNextFlushFailure(int flushesBefore = 0);
 
 /// @brief Resets any pending forced failure. Call from test TearDown
 ///        to avoid leaking state between tests.

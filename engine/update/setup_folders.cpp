@@ -149,7 +149,8 @@ class SetupRun
 {
 public:
     SetupRun(const fs::path& outer, const SetupHost& host)
-        : m_outer(outer), m_app(outer / "app"), m_old(withSuffix(m_app, ".old")), m_host(host)
+        : m_outer(outer), m_app(outer / "app"), m_old(withSuffix(m_app, ".old")), m_host(host),
+          m_mark(readSetAsideMark(outer, host.patience))
     {
     }
 
@@ -167,59 +168,52 @@ private:
     bool writeMark(SetAsideMark mark)
     {
         m_host.beforeChange();
-        return writeSetAsideMark(m_outer, mark);
+        const bool isWritten = writeSetAsideMark(m_outer, mark);
+        m_mark = isWritten ? mark : m_mark;
+        return isWritten;
     }
     bool clearMark()
     {
-        if (readSetAsideMark(m_outer) == SetAsideMark::None)
+        if (m_mark == SetAsideMark::None)
         {
             return true;
         }
         m_host.beforeChange();
-        return clearSetAsideMark(m_outer, m_host.patience);
+        const bool isCleared = clearSetAsideMark(m_outer, m_host.patience);
+        m_mark = isCleared ? SetAsideMark::None : m_mark;
+        return isCleared;
     }
     fs::path nextKept() const { return nextNumberedPath(withSuffix(m_app, ".old-kept-")); }
 
-    /// Vestige runs from `app` or `app.old`. Empty when that cannot be told.
-    std::optional<bool> isRunning() const;
-    SetupExit whyNotNow() const;
+    SetupExit whyRunning() const;
+    std::vector<CarrySource> planOldFolders(const fs::path& compareWith) const;
     std::vector<fs::path> ownPreviousInstalls() const;
-    bool hasForeignFolder() const;
     bool isHalfMade() const;
     void refuse();
     SetupExit moveToOld();
     SetupExit keepHalfMade();
     bool putAppAway();
     bool deleteDoneFolders();
-    bool keepManifest(const fs::path& from);
+    bool keepManifest(const fs::path& from, const fs::path& tempDir);
 
     fs::path m_outer;
     fs::path m_app;
     fs::path m_old;
     const SetupHost& m_host;
+    SetAsideMark m_mark;
     StopSignal m_neverStopped;
 };
 
-std::optional<bool> SetupRun::isRunning() const
+/// Done when nothing runs from `app` or `app.old`.
+SetupExit SetupRun::whyRunning() const
 {
     const std::optional<bool> fromApp = m_host.runsFrom(m_app);
     const std::optional<bool> fromOld = m_host.runsFrom(m_old);
     if (!fromApp || !fromOld)
     {
-        return std::nullopt;
-    }
-    return *fromApp || *fromOld;
-}
-
-/// Done when the folders may be renamed now.
-SetupExit SetupRun::whyNotNow() const
-{
-    const std::optional<bool> running = isRunning();
-    if (!running)
-    {
         return SetupExit::Failed;
     }
-    return *running || isUpdating(m_app) ? SetupExit::Running : SetupExit::Done;
+    return *fromApp || *fromOld ? SetupExit::Running : SetupExit::Done;
 }
 
 std::vector<fs::path> SetupRun::ownPreviousInstalls() const
@@ -229,11 +223,14 @@ std::vector<fs::path> SetupRun::ownPreviousInstalls() const
     return folders;
 }
 
-/// `app.old` or an `app.old-kept-<n>` that somebody else made.
-bool SetupRun::hasForeignFolder() const
+std::vector<CarrySource> SetupRun::planOldFolders(const fs::path& compareWith) const
 {
-    const std::vector<fs::path> kept = numberedFolders(withSuffix(m_app, ".old-kept-"));
-    return isForeign(m_old) || std::any_of(kept.begin(), kept.end(), isForeign);
+    std::vector<CarrySource> sources;
+    for (const fs::path& folder : ownPreviousInstalls())
+    {
+        sources.push_back({folder, planCarry(folder, compareWith, m_neverStopped)});
+    }
+    return sources;
 }
 
 /// Whether `app` is what a cut-off install copied, not a version. When it is
@@ -245,21 +242,11 @@ bool SetupRun::isHalfMade() const
     {
         return false;
     }
-    switch (readSetAsideMark(m_outer))
-    {
-    case SetAsideMark::FirstInstall:
-        return true;
-    case SetAsideMark::EarlierVersion:
-        // Without app.old, `app` is the earlier version: not yet moved, or back.
-        return isVersionFolder(m_old);
-    case SetAsideMark::Foreign:
-    case SetAsideMark::Unknown:
-    case SetAsideMark::None:
-        break;
-    }
-    // A refusal deletes the mark, and leaves the note or a previous version.
-    return isPlainFile(m_app / VESTIGE_FOLDER_NOTE_NAME)
-           || (!isVestigeFolder(m_app) && !ownPreviousInstalls().empty());
+    // With the mark of an earlier version and no app.old, `app` is that version:
+    // not yet moved, or back. A refusal leaves the note in place of the mark.
+    return m_mark == SetAsideMark::FirstInstall
+           || (m_mark == SetAsideMark::EarlierVersion && isVersionFolder(m_old))
+           || isPlainFile(m_app / VESTIGE_FOLDER_NOTE_NAME);
 }
 
 /// Ends a setAside() that did not move `app`: no mark, or goBack() would undo an
@@ -303,11 +290,11 @@ SetupExit SetupRun::moveToOld()
         result = exitForRename(renamePatiently(m_app, m_old, m_host.patience));
         if (result == SetupExit::Done)
         {
-            if (isRunning() == false)
+            result = whyRunning();  // it may have been started a moment ago
+            if (result == SetupExit::Done)
             {
-                return SetupExit::Done;
+                return result;
             }
-            result = SetupExit::Running;  // started a moment ago
             if (!rename(m_old, m_app))
             {
                 return result;  // the mark stays, and going back finishes this
@@ -333,23 +320,28 @@ SetupExit SetupRun::keepHalfMade()
     }
     const fs::path kept = nextKept();
     m_host.beforeChange();
-    const SetupExit result = exitForRename(renamePatiently(m_app, kept, m_host.patience));
-    if (result == SetupExit::Done && isRunning() != false)
+    SetupExit result = exitForRename(renamePatiently(m_app, kept, m_host.patience));
+    if (result == SetupExit::Done)
     {
-        rename(kept, m_app);
-        return SetupExit::Running;
+        result = whyRunning();
+        if (result != SetupExit::Done)
+        {
+            rename(kept, m_app);
+        }
     }
     return result;
 }
 
 SetupExit SetupRun::setAside()
 {
-    const SetAsideMark mark = readSetAsideMark(m_outer, m_host.patience);
-    if (mark == SetAsideMark::Foreign || mark == SetAsideMark::Unknown)
+    if (m_mark == SetAsideMark::Foreign || m_mark == SetAsideMark::Unknown)
     {
-        return mark == SetAsideMark::Foreign ? SetupExit::NotVestige : SetupExit::Failed;
+        return m_mark == SetAsideMark::Foreign ? SetupExit::NotVestige : SetupExit::Failed;
     }
-    const bool isBlocked = hasForeignFolder();
+    // previousInstalls() leaves out an app.old that is a file or a link.
+    const std::vector<fs::path> oldFolders = previousInstalls(m_app);
+    const bool isBlocked =
+        isForeign(m_old) || std::any_of(oldFolders.begin(), oldFolders.end(), isForeign);
     if (!isBlocked)
     {
         removeIfEmpty(m_app);
@@ -361,7 +353,11 @@ SetupExit SetupRun::setAside()
         refuse();
         return SetupExit::NotVestige;
     }
-    SetupExit result = whyNotNow();
+    SetupExit result = whyRunning();
+    if (result == SetupExit::Done && isUpdating(m_app))
+    {
+        result = SetupExit::Running;
+    }
     if (result == SetupExit::Done && hasApp)
     {
         result = isHalfMade() ? keepHalfMade() : moveToOld();
@@ -414,22 +410,22 @@ bool SetupRun::deleteDoneFolders()
 
 SetupExit SetupRun::goBack()
 {
-    const SetAsideMark mark = readSetAsideMark(m_outer, m_host.patience);
-    if (mark == SetAsideMark::None || mark == SetAsideMark::Foreign)
+    if (m_mark == SetAsideMark::None || m_mark == SetAsideMark::Foreign)
     {
         return SetupExit::Done;
     }
-    if (mark == SetAsideMark::Unknown)
+    if (m_mark == SetAsideMark::Unknown)
     {
         return SetupExit::Failed;
     }
     const bool hasOld = isVersionFolder(m_old);
-    const bool isMatching = hasOld == (mark == SetAsideMark::EarlierVersion);
+    const bool isMatching = hasOld == (m_mark == SetAsideMark::EarlierVersion);
     if (isMatching)
     {
-        if (isRunning() == true)
+        const SetupExit running = whyRunning();
+        if (running != SetupExit::Done)
         {
-            return SetupExit::Running;
+            return running;
         }
         if (isTaken(m_app) && (!isRealFolder(m_app) || !putAppAway()))
         {
@@ -457,15 +453,14 @@ SetupExit SetupRun::carryBack()
         return SetupExit::Failed;
     }
     const fs::path tempDir = unfinishedCopiesDir(m_app);
+    std::vector<CarrySource> sources = planOldFolders(m_app);
+    m_host.beforeChange();
+    carryUserFiles(sources, m_app, tempDir, m_neverStopped);
     bool isComplete = true;
-    for (const fs::path& old : ownPreviousInstalls())
+    for (const CarrySource& source : sources)
     {
-        const CarryPlan plan = planCarry(old, m_app, m_neverStopped);
         m_host.beforeChange();
-        isComplete =
-            carryUserFiles(plan, old, m_app, tempDir, m_neverStopped).complete && isComplete;
-        m_host.beforeChange();
-        isComplete = moveLinks(plan, old, m_app) && isComplete;
+        isComplete = moveLinks(source, m_app) && source.hasArrived && isComplete;
     }
     m_host.beforeChange();
     deleteTree(tempDir, m_neverStopped);
@@ -477,7 +472,7 @@ SetupExit SetupRun::carryBack()
 }
 
 /// Copies the manifest of @a from into `app`, unless `app` has one.
-bool SetupRun::keepManifest(const fs::path& from)
+bool SetupRun::keepManifest(const fs::path& from, const fs::path& tempDir)
 {
     const fs::path target = m_app / RELEASE_MANIFEST_NAME;
     if (isTaken(target))
@@ -485,15 +480,12 @@ bool SetupRun::keepManifest(const fs::path& from)
         return true;
     }
     m_host.beforeChange();
-    std::error_code ec;
-    fs::create_directories(m_app, ec);
-    return fs::copy_file(from / RELEASE_MANIFEST_NAME, target, ec) && !ec;
+    return copyFile(from / RELEASE_MANIFEST_NAME, tempDir / "unfinished", target, m_neverStopped);
 }
 
 SetupExit SetupRun::removeInstall()
 {
-    const SetAsideMark mark = readSetAsideMark(m_outer, m_host.patience);
-    if ((mark != SetAsideMark::FirstInstall && mark != SetAsideMark::EarlierVersion)
+    if ((m_mark != SetAsideMark::FirstInstall && m_mark != SetAsideMark::EarlierVersion)
         || (isTaken(m_app) && !isRealFolder(m_app)))
     {
         return SetupExit::Failed;
@@ -504,45 +496,38 @@ SetupExit SetupRun::removeInstall()
                      { return isPlainFile(folder / RELEASE_MANIFEST_NAME); });
     const bool hasManifest = newestWithManifest != oldFolders.end();
 
-    // Every plan first: a folder without a manifest is compared with another
-    // one, and moving the links below changes the folders.
-    std::vector<CarryPlan> plans;
-    for (const fs::path& old : oldFolders)
-    {
-        plans.push_back(planCarry(old, hasManifest ? *newestWithManifest : m_app, m_neverStopped));
-    }
+    // A folder without a manifest is compared with one that has it.
+    std::vector<CarrySource> sources = planOldFolders(hasManifest ? *newestWithManifest : m_app);
     const fs::path tempDir = unfinishedCopiesDir(m_app);
-    std::vector<bool> hasArrived;
-    for (std::size_t i = 0; i < oldFolders.size(); ++i)
+    m_host.beforeChange();
+    carryUserFiles(sources, m_app, tempDir, m_neverStopped);
+    bool isOldLeft = false;
+    for (CarrySource& source : sources)
     {
         m_host.beforeChange();
-        const bool filesArrived =
-            carryUserFiles(plans[i], oldFolders[i], m_app, tempDir, m_neverStopped).complete;
-        m_host.beforeChange();
-        hasArrived.push_back(moveLinks(plans[i], oldFolders[i], m_app) && filesArrived);
+        source.hasArrived = moveLinks(source, m_app) && source.hasArrived;
+        isOldLeft = isOldLeft || !source.hasArrived;
     }
 
-    // What the next install needs to know what is left here.
-    const bool isFileMissing =
-        std::find(hasArrived.begin(), hasArrived.end(), false) != hasArrived.end();
-    if (hasManifest && (isTaken(m_app) || isFileMissing) && !keepManifest(*newestWithManifest))
+    // By it the next install knows what is left here. Without it nothing is deleted,
+    // and the mark stays, so that uninstalling again finishes this.
+    if (hasManifest && (isTaken(m_app) || isOldLeft) && !keepManifest(*newestWithManifest, tempDir))
     {
-        hasArrived[static_cast<std::size_t>(newestWithManifest - oldFolders.begin())] = false;
+        deleteTree(tempDir, m_neverStopped);
+        return SetupExit::FilesNotCopied;
     }
-    else if (!hasManifest && isTaken(m_app))
+    if (!hasManifest && isTaken(m_app))
     {
         noteAsVestiges(m_app);
     }
 
-    bool isOldLeft = false;
     bool isDeleted = true;
-    for (std::size_t i = 0; i < oldFolders.size(); ++i)
+    for (const CarrySource& source : sources)
     {
-        isOldLeft = isOldLeft || !hasArrived[i];
-        if (hasArrived[i])
+        if (source.hasArrived)
         {
             m_host.beforeChange();
-            isDeleted = renameToDone(oldFolders[i], m_app, m_host.patience) && isDeleted;
+            isDeleted = renameToDone(source.folder, m_app, m_host.patience) && isDeleted;
         }
     }
     isDeleted = deleteDoneFolders() && isDeleted;
@@ -559,11 +544,11 @@ SetupExit SetupRun::removeInstall()
     {
         return SetupExit::FilesNotCopied;
     }
-    if (isTaken(m_app))
+    if (!isDeleted)
     {
-        return SetupExit::FilesLeft;
+        return SetupExit::Failed;
     }
-    return isDeleted ? SetupExit::Done : SetupExit::Failed;
+    return isTaken(m_app) ? SetupExit::FilesLeft : SetupExit::Done;
 }
 
 }  // namespace

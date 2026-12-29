@@ -49,31 +49,44 @@ struct CarryPlan
 CarryPlan planCarry(const std::filesystem::path& oldDir, const std::filesystem::path& newDir,
                     const StopSignal& stop);
 
+/// @brief A previous version's folder, and what is to be carried from it.
+struct CarrySource
+{
+    std::filesystem::path folder;
+    CarryPlan plan;
+    bool hasArrived = false;  ///< Every planned file is in the new folder.
+};
+
 /// @brief What carryUserFiles() did.
 struct CarryResult
 {
-    int copied = 0;         ///< Files copied, those kept beside included.
-    int keptBeside = 0;     ///< Files copied to `your-files-from-<n>/`.
-    bool complete = false;  ///< Every planned file is in the new folder.
+    int copied = 0;      ///< Files copied, those kept beside included.
+    int keptBeside = 0;  ///< Files in `your-files-from-<n>/`, also from an earlier call.
 };
 
-/// @brief Copies the planned files into @a newDir. A path already taken by
-///        other content is never overwritten: that file goes to
-///        `your-files-from-<n>/<path>`. Safe to run again after a stop.
+/// @brief Copies @a source to @a target, which must not exist, through @a temp on
+///        the same disk. True once the copy is on the disk and reads back the
+///        same, so the original may be deleted.
+bool copyFile(const std::filesystem::path& source, const std::filesystem::path& temp,
+              const std::filesystem::path& target, const StopSignal& stop);
+
+/// @brief Copies the planned files into @a newDir, the last changed first, so that
+///        of several versions of a file the newest takes its path. A path already
+///        taken by other content is never overwritten: that file goes to
+///        `your-files-from-<n>/<path>`. Safe to run again after a stop. Plan every
+///        source first: a file one of them has carried would look shipped to the next.
 /// @param tempDir A folder on the same disk as @a newDir, for unfinished
 ///        copies. Created when needed; the caller removes it.
-CarryResult carryUserFiles(const CarryPlan& plan, const std::filesystem::path& oldDir,
-                           const std::filesystem::path& newDir,
+CarryResult carryUserFiles(std::vector<CarrySource>& sources, const std::filesystem::path& newDir,
                            const std::filesystem::path& tempDir, const StopSignal& stop);
 
 /// @brief Moves the planned links to @a newDir; one whose place is taken goes to
 ///        `your-files-from-<n>/`, as a file does. A move, because Windows does not
 ///        let every account make a link. Returns false, and logs where the link
-///        pointed, when one is still in @a oldDir.
+///        pointed, when one is still in the old folder.
 ///
-/// Call it only once nothing goes back to @a oldDir: that would delete the new
+/// Call it only once nothing goes back to the old folder: that would delete the new
 /// folder, and the delete must not find a link to the user's other folders.
-bool moveLinks(const CarryPlan& plan, const std::filesystem::path& oldDir,
-               const std::filesystem::path& newDir);
+bool moveLinks(const CarrySource& source, const std::filesystem::path& newDir);
 
 }  // namespace Vestige::Update

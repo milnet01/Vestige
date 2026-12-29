@@ -352,7 +352,7 @@ bool fsyncDirOf(const fs::path& anyFile)
 static bool g_forceFailureArmed = false;
 static Status g_forceFailureStatus = Status::TempWriteFailed;
 static int g_writesBeforeForcedFailure = 0;
-static bool g_forceFlushFailure = false;
+static int g_flushesUntilFailure = -1;  // -1: none is forced
 #endif
 
 } // namespace
@@ -368,15 +368,15 @@ void forceNextWriteFailure(Status status, int writesBefore)
     g_writesBeforeForcedFailure = writesBefore;
 }
 
-void forceNextFlushFailure()
+void forceNextFlushFailure(int flushesBefore)
 {
-    g_forceFlushFailure = true;
+    g_flushesUntilFailure = flushesBefore;
 }
 
 void clearForcedFailure()
 {
     g_forceFailureArmed  = false;
-    g_forceFlushFailure = false;
+    g_flushesUntilFailure = -1;
 }
 
 std::filesystem::path nextTempPath(const std::filesystem::path& targetPath)
@@ -390,9 +390,8 @@ std::filesystem::path nextTempPath(const std::filesystem::path& targetPath)
 bool flushFile(const fs::path& path)
 {
 #ifdef VESTIGE_TEST_HOOKS
-    if (g_forceFlushFailure)
+    if (g_flushesUntilFailure >= 0 && g_flushesUntilFailure-- == 0)
     {
-        g_forceFlushFailure = false;
         return false;
     }
 #endif
