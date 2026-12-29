@@ -59,6 +59,12 @@ public:
     ///        Quit in the File menu and closing the window both come here.
     void requestQuit();
 
+    /// @brief Adds the formulas of a library, dump or export file to the ones
+    ///        shown. One of the same name is replaced, and its fit is dropped;
+    ///        the loaded data stay. The status bar says what was added or why
+    ///        nothing was.
+    void openLibrary(const std::string& path);
+
     /// @brief True once the Workbench may close.
     bool quitRequested() const { return m_quitRequested; }
 
@@ -113,7 +119,9 @@ private:
     void copyFormulaAs(CodeLanguage language);
 
     void openFileDialog();          ///< Opens the native file dialog for CSV import and returns at once
-    void pollFileDialog();          ///< Imports the file picked, once the dialog has closed
+    void openLibraryDialog();       ///< As openFileDialog, for a formula library
+    bool startFileDialog(const char* command);  ///< False, with a message, while another dialog is open
+    void pollFileDialog();          ///< Imports or opens the file picked, once the dialog has closed
     void batchFitCategory();        ///< Fit all formulas in the current category
     /// Writes a preset's values into the library and into the shown coefficients.
     /// The loaded data stay. A fit goes when the preset changes the selected
@@ -134,6 +142,7 @@ private:
     bool m_quitRequested = false;
     bool m_isAskingToQuit = false;
     AsyncDriverJob m_fileDialogJob;  ///< The open file dialog, if there is one.
+    bool m_isLibraryDialog = false;  ///< It asks for a formula library, not for data.
     std::string m_fileDialogFormula; ///< The formula that was selected when it opened.
     std::string m_csvToConfirm;      ///< A picked file waiting for an answer: another formula is selected now.
 

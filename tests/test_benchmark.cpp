@@ -17,6 +17,8 @@
 
 #include "test_helpers.h"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -838,6 +840,78 @@ TEST(DatasetCsv, ReadsBackUnchanged_1300)
         EXPECT_EQ((*back)[i].variables, data[i].variables);
         EXPECT_EQ((*back)[i].observed, data[i].observed);
     }
+}
+
+TEST(DumpLibrary, HoldsTheFormulasOfTheFilesGiven_1706)
+{
+    const Testing::ScopedTempDir dir("dump_library");
+    FormulaLibrary fitted;
+    fitted.registerBuiltinTemplates();
+    FormulaDefinition decay = fitted.findByName("beer_lambert")->clone();
+    decay.coefficients["alpha"] = 0.625f;
+    fitted.clear();
+    fitted.registerFormula(std::move(decay));
+    const std::string exported = (dir.path() / "fit.json").string();
+    ASSERT_TRUE(fitted.saveToFile(exported));
+
+    ::testing::internal::CaptureStdout();
+    const auto rc = runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", exported});
+    const std::string text = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(rc, 0);
+    FormulaLibrary builtins;
+    builtins.registerBuiltinTemplates();
+    FormulaLibrary dumped;
+    dumped.loadFromJson(nlohmann::json::parse(text));
+    EXPECT_EQ(dumped.count(), builtins.count());
+    ASSERT_NE(dumped.findByName("beer_lambert"), nullptr);
+    EXPECT_EQ(dumped.findByName("beer_lambert")->coefficients.at("alpha"), 0.625f);
+
+    // Nothing is printed when a file cannot be used: a build would pin it.
+    ::testing::internal::CaptureStdout();
+    EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", "no_such.json"}), 1);
+    EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", "--fit"}), 2);
+    EXPECT_EQ(::testing::internal::GetCapturedStdout(), "");
+}
+
+TEST(SelfBenchmark, FitsTheFormulasOfTheLibraryGiven_1706)
+{
+    const Testing::ScopedTempDir dir("benchmark_library");
+    FormulaLibrary own;
+    own.registerBuiltinTemplates();
+    FormulaDefinition decay = own.findByName("beer_lambert")->clone();
+    decay.name = "my_decay";
+    own.clear();
+    own.registerFormula(std::move(decay));
+    const std::string library = (dir.path() / "own.json").string();
+    ASSERT_TRUE(own.saveToFile(library));
+    const auto csv = dir.path() / "decay.csv";
+    std::ofstream(csv) << "I0,depth,seen\n1,0,1\n1,1,0.5\n1,2,0.25\n1,3,0.125\n";
+    const auto report = dir.path() / "report.md";
+    EXPECT_EQ(runCli(runBenchmarkCli, {"formula_workbench", "--self-benchmark", csv.string(), "--no-history",
+                                       "--output", report.string(), "--library", library}), 0);
+    std::ifstream in(report);
+    std::ostringstream text;
+    text << in.rdbuf();
+    EXPECT_NE(text.str().find("my_decay"), std::string::npos) << text.str();
+    EXPECT_EQ(text.str().find("gerstner_wave"), std::string::npos) << "the built-in library was fitted";
+}
+
+TEST(WorkbenchCliArgs, TheWindowTakesALibraryAndNothingElse_1706)
+{
+    const auto read = [](std::vector<std::string> args)
+    {
+        std::vector<char*> argv;
+        for (auto& s : args)
+            argv.push_back(s.data());
+        std::string library;
+        const auto rc = readWindowArguments(static_cast<int>(argv.size()), argv.data(), library);
+        return std::make_pair(rc, library);
+    };
+    EXPECT_EQ(read({"formula_workbench"}), std::make_pair(std::optional<int>(), std::string()));
+    EXPECT_EQ(read({"formula_workbench", "--library", "own.json"}),
+              std::make_pair(std::optional<int>(), std::string("own.json")));
+    EXPECT_EQ(read({"formula_workbench", "--library"}).first, 2);
+    EXPECT_EQ(read({"formula_workbench", "--libary", "own.json"}).first, 2);
 }
 
 TEST(WorkbenchCliArgs, NoVerbStillOpensTheGui)

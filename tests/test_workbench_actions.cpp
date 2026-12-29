@@ -48,6 +48,8 @@ struct WorkbenchTestAccess
     void importCsv(const std::string& path) { workbench.importCsv(path); }
     void applyPreset(const FormulaPreset& preset) { workbench.applyPresetToLibrary(preset); }
     void openFileDialog() { workbench.openFileDialog(); }
+    void openLibrary(const std::string& path) { workbench.openLibrary(path); }
+    void openLibraryDialog() { workbench.openLibraryDialog(); }
     void pollFileDialog() { workbench.pollFileDialog(); }
     bool dialogIsOpen() const { return workbench.m_fileDialogJob.isRunning(); }
     void drawMenuBar() { workbench.renderMenuBar(); }
@@ -766,4 +768,63 @@ TEST_F(WorkbenchActions, ValidationOfVerySmallValuesScoresAMiss_1701)
     m_bench.validate();
     ASSERT_TRUE(m_bench.hasValidation()) << m_bench.status();
     EXPECT_LT(m_bench.testResult().rSquared, 0.9f);
+}
+
+namespace
+{
+
+/// A library file with one formula of the user's own and one that stands in
+/// for the built-in beer_lambert.
+void writeOwnLibrary(const std::string& path)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    FormulaDefinition own = library.findByName("beer_lambert")->clone();
+    own.coefficients["alpha"] = 0.75f;
+    FormulaDefinition renamed = own.clone();
+    renamed.name = "my_decay";
+    library.clear();
+    library.registerFormula(std::move(own));
+    library.registerFormula(std::move(renamed));
+    ASSERT_TRUE(library.saveToFile(path));
+}
+
+} // namespace
+
+TEST_F(WorkbenchActions, AFormulaOfAnOpenedLibraryCanBeFitted_1706)
+{
+    writeOwnLibrary("own.json");
+    const size_t builtins = m_bench.library().count();
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+
+    const FakeDialogs dialogs("echo own.json", "exit 1");
+    m_bench.openLibraryDialog();
+    ASSERT_TRUE(waitForDialog(m_bench));
+    EXPECT_EQ(m_bench.library().count(), builtins + 1) << m_bench.status();
+    // The selected formula is the file's now: its values show, the data stay.
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.75f);
+    EXPECT_FALSE(m_bench.hasFit()) << "a fit of the formula that was replaced";
+    EXPECT_EQ(m_bench.data().size(), 20u);
+
+    m_bench.select("my_decay");
+    loadDecay(0.9f);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit()) << m_bench.status();
+    EXPECT_NEAR(m_bench.fitResult().coefficients.at("alpha"), 0.9f, 1e-3f);
+}
+
+TEST_F(WorkbenchActions, ALibraryThatCannotBeReadChangesNothing_1706)
+{
+    std::ofstream("broken.json") << "[{";
+    const size_t builtins = m_bench.library().count();
+    m_bench.select("beer_lambert");
+    m_bench.generateData();
+    m_bench.fit();
+    m_bench.openLibrary("broken.json");
+    EXPECT_EQ(m_bench.library().count(), builtins);
+    EXPECT_TRUE(m_bench.hasFit());
+    EXPECT_NE(m_bench.status().find("Could not open the library"), std::string::npos) << m_bench.status();
 }

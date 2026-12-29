@@ -144,6 +144,8 @@ void Workbench::renderMenuBar()
         {
             if (ImGui::MenuItem("Import CSV..."))
                 openFileDialog();
+            if (ImGui::MenuItem("Open Library..."))
+                openLibraryDialog();
             if (ImGui::MenuItem("Export Formula..."))
                 exportFormula(m_exportPath);
             ImGui::Separator();
@@ -1703,13 +1705,31 @@ void Workbench::openFileDialog()
         "exec kdialog --getopenfilename ~ 'CSV Files (*.csv)' 2>/dev/null; "
         "exec zenity --file-selection --title='Select CSV File' "
         "--file-filter='CSV files|*.csv' 2>/dev/null";
-    if (!m_fileDialogJob.startCommand({"sh", "-c", command}))
+    if (startFileDialog(command))
     {
-        m_statusMessage = "A file dialog is already open.";
-        m_statusTimer = 3.0f;
-        return;
+        m_isLibraryDialog = false;
+        m_fileDialogFormula = m_selectedFormulaName;
     }
-    m_fileDialogFormula = m_selectedFormulaName;
+}
+
+void Workbench::openLibraryDialog()
+{
+    static const char* const command =
+        "command -v kdialog >/dev/null 2>&1 && "
+        "exec kdialog --getopenfilename ~ 'Formula libraries (*.json)' 2>/dev/null; "
+        "exec zenity --file-selection --title='Open Formula Library' "
+        "--file-filter='Formula libraries|*.json' 2>/dev/null";
+    if (startFileDialog(command))
+        m_isLibraryDialog = true;
+}
+
+bool Workbench::startFileDialog(const char* command)
+{
+    if (m_fileDialogJob.startCommand({"sh", "-c", command}))
+        return true;
+    m_statusMessage = "A file dialog is already open.";
+    m_statusTimer = 3.0f;
+    return false;
 }
 
 void Workbench::pollFileDialog()
@@ -1721,7 +1741,9 @@ void Workbench::pollFileDialog()
     constexpr int SHELL_COMMAND_NOT_FOUND = 127;
     if (!result.error.empty() || result.exit_code == SHELL_COMMAND_NOT_FOUND)
     {
-        m_statusMessage = "Could not open file dialog. Use the CSV path field instead.";
+        m_statusMessage = m_isLibraryDialog
+            ? "Could not open file dialog. Start the Workbench with --library <file> instead."
+            : "Could not open file dialog. Use the CSV path field instead.";
         m_statusTimer = 3.0f;
         return;
     }
@@ -1730,10 +1752,55 @@ void Workbench::pollFileDialog()
     path.erase(path.find_last_not_of(" \t\r\n") + 1);
     if (path.empty())
         return;
-    if (m_selectedFormulaName == m_fileDialogFormula)
+    if (m_isLibraryDialog)
+        openLibrary(path);
+    else if (m_selectedFormulaName == m_fileDialogFormula)
         importCsv(path);
     else
         m_csvToConfirm = path;
+}
+
+void Workbench::openLibrary(const std::string& path)
+{
+    FormulaLibrary opened;
+    std::string problem;
+    if (!loadLibraryFile(path, opened, problem))
+    {
+        m_statusMessage = "Could not open the library: " + problem + ".";
+        m_statusTimer = 8.0f;
+        return;
+    }
+
+    for (const FormulaDefinition* formula : opened.getAll())
+    {
+        m_library.registerFormula(formula->clone());
+        m_unexportedImports.erase(formula->name);  // the file holds it
+    }
+    // Undo would put coefficients of the replaced formulas back.
+    m_undoStack.clear();
+    m_redoStack.clear();
+
+    if (opened.findByName(m_selectedFormulaName) != nullptr)
+    {
+        // Select the new formula of that name, with the file's values and the
+        // data already loaded.
+        std::vector<DataPoint> data = m_dataPoints.points();
+        const bool isHandEdited = m_hasHandEditedData;
+        selectFormula(m_selectedFormulaName);
+        m_dataPoints.edit() = std::move(data);
+        m_hasHandEditedData = isHandEdited;
+        m_coefficients = m_selectedFormula->coefficients;
+        m_startingCoefficients = m_coefficients;
+        m_seededFromHistory = false;
+        m_seededFromTimestamp.clear();
+        m_seededSimilarity = 0.0f;
+        rebuildVisualizationCache();
+    }
+
+    m_statusMessage = "Added " + std::to_string(opened.count()) + " formulas from " + path + ".";
+    if (!problem.empty())
+        m_statusMessage += " Warning: " + problem + ".";
+    m_statusTimer = 5.0f;
 }
 
 // ---------------------------------------------------------------------------

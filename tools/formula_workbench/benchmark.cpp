@@ -524,7 +524,56 @@ int missingValue(const std::string& flag)
     return 2;
 }
 
+// Loads a library file named on the command line. Says on stderr what went
+// wrong. False when no formula was loaded.
+bool loadLibraryArgument(const std::string& path, FormulaLibrary& library)
+{
+    std::string problem;
+    const bool loaded = loadLibraryFile(path, library, problem);
+    if (!problem.empty())
+        std::fprintf(stderr, "%s: %s\n", loaded ? "warning" : "error", problem.c_str());
+    return loaded;
+}
+
+// Fills an empty library from the file, or with the built-in formulas when no
+// file is named.
+bool loadLibraryOrBuiltins(const std::string& path, FormulaLibrary& library)
+{
+    if (!path.empty())
+        return loadLibraryArgument(path, library);
+    library.registerBuiltinTemplates();
+    return true;
+}
+
 }  // namespace
+
+bool loadLibraryFile(const std::string& path, FormulaLibrary& library, std::string& problem)
+{
+    problem.clear();
+    const auto json = JsonSizeCap::loadJsonWithSizeCap(
+        path, "FormulaLibrary", JsonSizeCap::DEFAULT_MAX_BYTES, /*strict=*/true);
+    if (!json)
+    {
+        problem = "cannot read a formula library from " + path
+                + " (missing, too large or malformed)";
+        return false;
+    }
+
+    const nlohmann::json& entries =
+        json->is_object() && json->contains("formulas") ? (*json)["formulas"] : *json;
+    const size_t total = entries.is_array() ? entries.size() : 1;
+    const size_t loaded = library.loadFromJson(*json);
+    if (loaded < total)
+    {
+        problem = std::to_string(total - loaded) + " of " + std::to_string(total) + " formulas in "
+                + path + " were skipped; the log says why";
+    }
+    else if (total == 0)
+    {
+        problem = path + " holds no formulas";
+    }
+    return loaded > 0;
+}
 
 const char* workbenchUsage()
 {
@@ -532,21 +581,26 @@ const char* workbenchUsage()
         "Usage: formula_workbench [one of the commands below]\n"
         "With no arguments the window opens.\n"
         "\n"
-        "  --self-benchmark <csv|dir> [--output <md>] [--no-history]\n"
+        "  --library <library.json>\n"
+        "      Open the window with the formulas of a library or export file added to\n"
+        "      the built-in ones; one of the same name replaces the built-in one.\n"
+        "  --self-benchmark <csv|dir> [--output <md>] [--no-history] [--library <library.json>]\n"
         "      Fit every library formula to a CSV, or to each *.csv of a folder,\n"
         "      and print a markdown leaderboard, or write it to <md>. Fits start\n"
         "      from your last exported values, read from .fit_history.json in the\n"
         "      current folder; --no-history starts from the library's own, so a\n"
-        "      CSV gives the same leaderboard everywhere.\n"
+        "      CSV gives the same leaderboard everywhere. --library fits the formulas\n"
+        "      of that file instead of the built-in ones, here and below.\n"
         "  --run-reference-cases <dir> [--library <library.json>]\n"
         "      Run each *.json reference case of a folder; exit 1 if one fails.\n"
         "  --export-glsl [<library.json>] --out <dir> [--tier full|approx] [--prefix <P>]\n"
         "      Write the formulas as GLSL functions.\n"
-        "  --dump-library\n"
-        "      Print the built-in library as JSON.\n"
+        "  --dump-library [<library.json>...]\n"
+        "      Print the built-in library as JSON, with the formulas of each file (one\n"
+        "      the Workbench exported, say) added or put in place of their namesakes.\n"
         "  --symbolic-regression <csv>\n"
         "      Search for a formula that fits the CSV. Needs PySR.\n"
-        "  --suggest-formulas <csv>\n"
+        "  --suggest-formulas <csv> [--library <library.json>]\n"
         "      Ask Claude which library formulas suit the CSV. Sends part of it to\n"
         "      api.anthropic.com. Needs ANTHROPIC_API_KEY and the anthropic SDK.\n"
         "  --help, -h\n"
@@ -560,8 +614,23 @@ int refuseArgument(const std::string& argument)
     return 2;
 }
 
+std::optional<int> readWindowArguments(int argc, char** argv, std::string& libraryPath)
+{
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string argument = argv[i];
+        if (argument != "--library")
+            return refuseArgument(argument);
+        if (i + 1 >= argc)
+            return missingValue(argument);
+        libraryPath = argv[++i];
+    }
+    return std::nullopt;
+}
+
 std::optional<int> runBenchmarkCli(int argc, char** argv)
 {
+    std::string libraryPath;
     std::string csvPath;
     std::string outputPath;
     std::string unknown;
@@ -571,7 +640,7 @@ std::optional<int> runBenchmarkCli(int argc, char** argv)
     for (int i = 1; i < argc; ++i)
     {
         std::string a = argv[i];
-        if ((a == "--self-benchmark" || a == "--output") && i + 1 >= argc)
+        if ((a == "--self-benchmark" || a == "--output" || a == "--library") && i + 1 >= argc)
         {
             return missingValue(a);
         }
@@ -583,6 +652,10 @@ std::optional<int> runBenchmarkCli(int argc, char** argv)
         else if (a == "--output")
         {
             outputPath = argv[++i];
+        }
+        else if (a == "--library")
+        {
+            libraryPath = argv[++i];
         }
         else if (a == "--no-history")
         {
@@ -605,7 +678,8 @@ std::optional<int> runBenchmarkCli(int argc, char** argv)
         return refuseArgument(unknown);
 
     FormulaLibrary library;
-    library.registerBuiltinTemplates();
+    if (!loadLibraryOrBuiltins(libraryPath, library))
+        return 1;
 
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -872,37 +946,6 @@ nlohmann::json formulaDumpToJson(const FormulaDefinition& f)
     return j;
 }
 
-// Loads a library file named on the command line, strictly. Says on stderr how
-// many of its formulas were refused; the library logged the reason for each.
-// False when none was loaded.
-bool loadLibraryArgument(const std::string& path, FormulaLibrary& library)
-{
-    const auto json = JsonSizeCap::loadJsonWithSizeCap(
-        path, "FormulaLibrary", JsonSizeCap::DEFAULT_MAX_BYTES, /*strict=*/true);
-    if (!json)
-    {
-        std::fprintf(stderr, "error: cannot read a formula library from %s "
-                             "(missing, too large or malformed)\n", path.c_str());
-        return false;
-    }
-
-    const nlohmann::json& entries =
-        json->is_object() && json->contains("formulas") ? (*json)["formulas"] : *json;
-    const size_t total = entries.is_array() ? entries.size() : 1;
-    const size_t loaded = library.loadFromJson(*json);
-    if (loaded < total)
-    {
-        std::fprintf(stderr, "%s: %zu of %zu formulas in %s were skipped; "
-                             "the warnings above say why\n",
-                     loaded == 0 ? "error" : "warning", total - loaded, total, path.c_str());
-    }
-    else if (total == 0)
-    {
-        std::fprintf(stderr, "error: %s holds no formulas\n", path.c_str());
-    }
-    return loaded > 0;
-}
-
 // A GLSL name prefix: an identifier start, no reserved gl_ start and no '__'.
 bool isValidGlslPrefix(const std::string& prefix)
 {
@@ -941,17 +984,27 @@ void dumpLibraryJson(const FormulaLibrary& library)
 
 std::optional<int> runDumpLibraryCli(int argc, char** argv)
 {
+    bool requested = false;
+    for (int i = 1; i < argc && !requested; ++i)
+        requested = std::string(argv[i]) == "--dump-library";
+    if (!requested)
+        return std::nullopt;
+
+    // Each file goes over the built-in library, so its formulas win.
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
     for (int i = 1; i < argc; ++i)
     {
-        if (std::string(argv[i]) == "--dump-library")
-        {
-            FormulaLibrary library;
-            library.registerBuiltinTemplates();
-            dumpLibraryJson(library);
-            return 0;
-        }
+        const std::string argument = argv[i];
+        if (argument == "--dump-library")
+            continue;
+        if (argument.rfind("-", 0) == 0)
+            return refuseArgument(argument);
+        if (!loadLibraryArgument(argument, library))
+            return 1;
     }
-    return std::nullopt;
+    dumpLibraryJson(library);
+    return 0;
 }
 
 std::optional<int> runExportGlslCli(int argc, char** argv)
@@ -1157,14 +1210,8 @@ std::optional<int> runReferenceCasesCli(int argc, char** argv)
     }
 
     FormulaLibrary library;
-    if (libraryPath.empty())
-    {
-        library.registerBuiltinTemplates();
-    }
-    else if (!loadLibraryArgument(libraryPath, library))
-    {
+    if (!loadLibraryOrBuiltins(libraryPath, library))
         return 1;
-    }
 
     namespace fs = std::filesystem;
     std::vector<std::string> cases;
@@ -1232,18 +1279,21 @@ std::optional<int> runSymbolicRegressionCli(int argc, char** argv)
 std::optional<int> runSuggestFormulasCli(int argc, char** argv)
 {
     std::string csv;
+    std::string libraryPath;
     for (int i = 1; i < argc; ++i)
     {
-        if (std::string(argv[i]) == "--suggest-formulas")
-        {
-            if (i + 1 >= argc)
-            {
-                return missingValue("--suggest-formulas");
-            }
-            csv = argv[++i];
-        }
+        const std::string argument = argv[i];
+        if (argument != "--suggest-formulas" && argument != "--library")
+            continue;
+        if (i + 1 >= argc)
+            return missingValue(argument);
+        (argument == "--library" ? libraryPath : csv) = argv[++i];
     }
     if (csv.empty()) return std::nullopt;
+
+    FormulaLibrary library;
+    if (!loadLibraryOrBuiltins(libraryPath, library))
+        return 1;
 
     const std::string script = findDriverScript("llm_rank.py");
     if (script.empty())
@@ -1257,8 +1307,6 @@ std::optional<int> runSuggestFormulasCli(int argc, char** argv)
 
     // Dump library to JSON and pipe it in via stdin so the driver
     // can shape the LLM prompt around the current set of formulas.
-    FormulaLibrary library;
-    library.registerBuiltinTemplates();
     nlohmann::json arr = nlohmann::json::array();
     for (const auto* f : library.getAll())
     {
