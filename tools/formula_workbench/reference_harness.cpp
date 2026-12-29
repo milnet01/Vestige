@@ -13,7 +13,6 @@
 #include <cmath>
 #include <fstream>
 #include <initializer_list>
-#include <iostream>
 #include <sstream>
 #include <stdexcept>
 
@@ -176,7 +175,9 @@ namespace
 
 // A reference-case file is repo-authored, but a typo (a tiny step, a huge
 // count) must not run away: samples per input and total combinations are
-// bounded, and an input over the limit is swept as its first value only.
+// bounded, and an input over the limit is swept as its first value only. The
+// first bound met is written to cutShort, since the samples then cover only
+// part of what was asked for.
 constexpr double kMaxSweepSamplesPerInput = 10000.0;
 constexpr size_t kMaxSweepCombinations = 100000;
 
@@ -187,10 +188,16 @@ void sweepRecurse(
     const std::vector<std::pair<std::string, InputSweep>>& sweeps,
     size_t idx,
     std::map<std::string, float>& current,
-    std::vector<std::map<std::string, float>>& out)
+    std::vector<std::map<std::string, float>>& out,
+    std::string& cutShort)
 {
     if (out.size() >= kMaxSweepCombinations)
     {
+        if (cutShort.empty())
+        {
+            cutShort = "the inputs together ask for more than "
+                     + std::to_string(kMaxSweepCombinations) + " samples";
+        }
         return;
     }
     if (idx >= sweeps.size())
@@ -205,8 +212,11 @@ void sweepRecurse(
         {
             return false;
         }
-        std::cerr << "reference_harness: input '" << name
-                  << "' asks for too many samples; sweeping its first value only\n";
+        if (cutShort.empty())
+        {
+            cutShort = "input '" + name + "' asks for more than "
+                     + std::to_string(static_cast<int>(kMaxSweepSamplesPerInput)) + " samples";
+        }
         return true;
     };
     if (!sweep.values.empty())
@@ -215,7 +225,7 @@ void sweepRecurse(
         for (float v : sweep.values)
         {
             current[name] = v;
-            sweepRecurse(sweeps, idx + 1, current, out);
+            sweepRecurse(sweeps, idx + 1, current, out, cutShort);
         }
     }
     else if (sweep.step > 0.0f && sweep.max > sweep.min
@@ -224,7 +234,7 @@ void sweepRecurse(
                     / static_cast<double>(sweep.step) + 1.0))
     {
         current[name] = sweep.min;
-        sweepRecurse(sweeps, idx + 1, current, out);
+        sweepRecurse(sweeps, idx + 1, current, out, cutShort);
     }
     else if (sweep.step > 0.0f && sweep.max > sweep.min)
     {
@@ -240,7 +250,7 @@ void sweepRecurse(
         {
             current[name] = static_cast<float>(
                 static_cast<double>(sweep.min) + static_cast<double>(sweep.step) * i);
-            sweepRecurse(sweeps, idx + 1, current, out);
+            sweepRecurse(sweeps, idx + 1, current, out, cutShort);
         }
         // Include max explicitly if the last generated point fell
         // short (e.g. range 0.1 step 0.03 → samples at 0.0, 0.03, 0.06, 0.09
@@ -250,14 +260,14 @@ void sweepRecurse(
         if (lastSampled < sweep.max - 1e-6f * std::max(1.0f, std::fabs(sweep.max)))
         {
             current[name] = sweep.max;
-            sweepRecurse(sweeps, idx + 1, current, out);
+            sweepRecurse(sweeps, idx + 1, current, out, cutShort);
         }
     }
     else if (sweep.count >= 2 && sweep.max > sweep.min
              && tooManySamples(static_cast<double>(sweep.count)))
     {
         current[name] = sweep.min;
-        sweepRecurse(sweeps, idx + 1, current, out);
+        sweepRecurse(sweeps, idx + 1, current, out, cutShort);
     }
     else if (sweep.count >= 2 && sweep.max > sweep.min)
     {
@@ -267,7 +277,7 @@ void sweepRecurse(
         for (int i = 0; i < sweep.count; ++i)
         {
             current[name] = sweep.min + step * static_cast<float>(i);
-            sweepRecurse(sweeps, idx + 1, current, out);
+            sweepRecurse(sweeps, idx + 1, current, out, cutShort);
         }
     }
     else
@@ -275,15 +285,17 @@ void sweepRecurse(
         // Malformed sweep — produce the default value so the case
         // still runs (and fails loudly via RMSE/R²).
         current[name] = sweep.min;
-        sweepRecurse(sweeps, idx + 1, current, out);
+        sweepRecurse(sweeps, idx + 1, current, out, cutShort);
     }
 }
 
 } // namespace
 
 std::vector<DataPoint>
-synthesizeDataset(const ReferenceCase& c, const FormulaLibrary& library)
+synthesizeDataset(const ReferenceCase& c, const FormulaLibrary& library, std::string* cutShort)
 {
+    if (cutShort)
+        cutShort->clear();
     std::vector<DataPoint> out;
     // FW W9: a cross-formula case sources its targets from the
     // reference formula, seeded with that formula's own defaults so a
@@ -302,7 +314,10 @@ synthesizeDataset(const ReferenceCase& c, const FormulaLibrary& library)
 
     std::vector<std::map<std::string, float>> combos;
     std::map<std::string, float> current;
-    sweepRecurse(sweeps, 0, current, combos);
+    std::string sweepCutShort;
+    sweepRecurse(sweeps, 0, current, combos, sweepCutShort);
+    if (cutShort)
+        *cutShort = sweepCutShort;
 
     ExpressionEvaluator eval;
     for (const auto& combo : combos)
@@ -438,9 +453,10 @@ executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library)
     // The evaluator throws on a variable neither the sweep nor the
     // coefficients define — a spec bug, reported like any other.
     std::vector<DataPoint> data;
+    std::string cutShort;
     try
     {
-        data = synthesizeDataset(c, library);
+        data = synthesizeDataset(c, library, &cutShort);
     }
     catch (const std::exception& e)
     {
@@ -448,6 +464,12 @@ executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library)
         return r;
     }
     r.n_points = static_cast<int>(data.size());
+    if (!cutShort.empty())
+    {
+        r.failures.push_back("the sweep was cut short, so the case would check only part of it: "
+                             + cutShort);
+        return r;
+    }
     if (data.empty())
     {
         r.failures.push_back("synthesized dataset is empty — "

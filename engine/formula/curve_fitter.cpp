@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace Vestige
@@ -15,6 +16,75 @@ namespace Vestige
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// The sum of squared residuals that float rounding alone can leave. The data
+/// and the prediction are floats, so a fit this close cannot be told from an
+/// exact one. Four roundings are allowed for: the data and a few operations.
+double roundingError(double sumSqObserved)
+{
+    constexpr double RELATIVE = 4.0 * static_cast<double>(std::numeric_limits<float>::epsilon());
+    return RELATIVE * RELATIVE * sumSqObserved;
+}
+
+/// The equations of one Gauss-Newton step, J^T W J * step = J^T W r. Each
+/// coefficient is measured in units of its own column length, so no limit on
+/// these numbers depends on the units of the data.
+struct NormalEquations
+{
+    std::vector<double> matrix;        ///< N x N; 1 on the diagonal, 0 for a column of zeros
+    std::vector<double> gradient;      ///< N
+    std::vector<double> columnLength;  ///< How strongly each coefficient moves the prediction; 1 if not at all
+    bool isFinite = true;
+};
+
+/// @param weights Empty for equal weights.
+NormalEquations buildNormalEquations(const std::vector<float>& jacobian,
+                                     const std::vector<float>& residuals,
+                                     const std::vector<float>& weights, size_t N)
+{
+    // In double: the square of a float can be too large or too small for one.
+    NormalEquations eq;
+    eq.matrix.assign(N * N, 0.0);
+    eq.gradient.assign(N, 0.0);
+    eq.columnLength.assign(N, 1.0);
+
+    // Weighting folds into the sums: scaling row i of [J | r] by sqrt(w_i) is
+    // the same as multiplying J^T J and J^T r by diag(w).
+    for (size_t i = 0; i < residuals.size(); ++i)
+    {
+        const double w = weights.empty() ? 1.0 : static_cast<double>(std::max(0.0f, weights[i]));
+        if (w == 0.0) continue;
+        for (size_t j = 0; j < N; ++j)
+        {
+            const double Jij = static_cast<double>(jacobian[i * N + j]);
+            eq.gradient[j] += w * Jij * static_cast<double>(residuals[i]);
+            for (size_t k = 0; k < N; ++k)
+                eq.matrix[j * N + k] += w * Jij * static_cast<double>(jacobian[i * N + k]);
+        }
+    }
+
+    const auto isFinite = [](double v) { return std::isfinite(v); };
+    eq.isFinite = std::all_of(eq.matrix.begin(), eq.matrix.end(), isFinite)
+               && std::all_of(eq.gradient.begin(), eq.gradient.end(), isFinite);
+
+    for (size_t j = 0; j < N; ++j)
+    {
+        if (eq.matrix[j * N + j] > 0.0)
+            eq.columnLength[j] = std::sqrt(eq.matrix[j * N + j]);
+    }
+    for (size_t j = 0; j < N; ++j)
+    {
+        eq.gradient[j] /= eq.columnLength[j];
+        for (size_t k = 0; k < N; ++k)
+            eq.matrix[j * N + k] = eq.matrix[j * N + k] / eq.columnLength[j] / eq.columnLength[k];
+    }
+    return eq;
+}
+
+} // namespace
 
 void CurveFitter::computeResiduals(const ExprNode& expr,
                                    const std::vector<DataPoint>& data,
@@ -35,12 +105,37 @@ void CurveFitter::computeResiduals(const ExprNode& expr,
     }
 }
 
+float CurveFitter::finiteDifferenceStep(float value, float step, float relativeStep)
+{
+    // An absolute step is below the ULP of any float above ~330,
+    // so `value + step == value` exactly: both evaluations return the
+    // same number, the Jacobian column is all zeros, the gradient is
+    // 0, the gradientThreshold test fires on iteration 0, and the
+    // fitter reports "Converged" after 0 iterations with the
+    // UNMODIFIED seed coefficients. The shipped
+    // aggregate_event_rate template (400 / 300 / 2200) underflowed
+    // on all three of its coefficients.
+    //
+    // Fall back to a relative step ONLY where the absolute one
+    // genuinely underflows. A blanket relative step also changes
+    // well-conditioned fits, which regressed
+    // CurveFitter.FitLinearTwoCoeffs and
+    // WeightedFitConvergesToWeightedOptimumOnSkewedData (both
+    // "lambda exceeded maximum") -- so this keeps the existing
+    // behaviour everywhere it already worked.
+    float h = step;
+    if (value + h == value || value - h == value)
+        h = std::fmax(std::fabs(value) * step, step);
+    return std::fmax(h, std::fabs(value) * relativeStep);
+}
+
 void CurveFitter::computeJacobian(const ExprNode& expr,
                                   const std::vector<DataPoint>& data,
                                   const std::vector<std::string>& coeffNames,
                                   const std::vector<float>& coeffValues,
                                   float step,
-                                  std::vector<float>& jacobian)
+                                  std::vector<float>& jacobian,
+                                  float relativeStep)
 {
     size_t M = data.size();
     size_t N = coeffNames.size();
@@ -61,27 +156,7 @@ void CurveFitter::computeJacobian(const ExprNode& expr,
             float val = coeffValues[k];
             if (k == j)
             {
-                // An absolute step is below the ULP of any float above ~330,
-                // so `val + step == val` exactly: both evaluations return the
-                // same number, the Jacobian column is all zeros, gradNorm is
-                // 0, the gradientThreshold test fires on iteration 0, and the
-                // fitter reports "Converged" after 0 iterations with the
-                // UNMODIFIED seed coefficients. The shipped
-                // aggregate_event_rate template (400 / 300 / 2200) underflowed
-                // on all three of its coefficients.
-                //
-                // Fall back to a relative step ONLY where the absolute one
-                // genuinely underflows. A blanket relative step also changes
-                // well-conditioned fits, which regressed
-                // CurveFitter.FitLinearTwoCoeffs and
-                // WeightedFitConvergesToWeightedOptimumOnSkewedData (both
-                // "lambda exceeded maximum") -- so this keeps the existing
-                // behaviour everywhere it already worked.
-                float h = step;
-                if (val + h == val || val - h == val)
-                {
-                    h = std::fmax(std::fabs(val) * step, step);
-                }
+                const float h = finiteDifferenceStep(val, step, relativeStep);
                 mapPlus[coeffNames[k]] = val + h;
                 mapMinus[coeffNames[k]] = val - h;
                 perCoeffStep[j] = h;
@@ -102,8 +177,8 @@ void CurveFitter::computeJacobian(const ExprNode& expr,
     }
 }
 
-bool CurveFitter::solveLinearSystem(std::vector<float> A, std::vector<float> b,
-                                    int n, std::vector<float>& x)
+bool CurveFitter::solveLinearSystem(std::vector<double> A, std::vector<double> b,
+                                    int n, std::vector<double>& x)
 {
     // Gaussian elimination with partial pivoting
     x.resize(static_cast<size_t>(n));
@@ -112,11 +187,11 @@ bool CurveFitter::solveLinearSystem(std::vector<float> A, std::vector<float> b,
     {
         // Find pivot
         int pivotRow = col;
-        float pivotVal = std::abs(A[static_cast<size_t>(col) * static_cast<size_t>(n)
+        double pivotVal = std::abs(A[static_cast<size_t>(col) * static_cast<size_t>(n)
                                     + static_cast<size_t>(col)]);
         for (int row = col + 1; row < n; ++row)
         {
-            float val = std::abs(A[static_cast<size_t>(row) * static_cast<size_t>(n)
+            double val = std::abs(A[static_cast<size_t>(row) * static_cast<size_t>(n)
                                    + static_cast<size_t>(col)]);
             if (val > pivotVal)
             {
@@ -125,7 +200,7 @@ bool CurveFitter::solveLinearSystem(std::vector<float> A, std::vector<float> b,
             }
         }
 
-        if (pivotVal < 1e-15f)
+        if (pivotVal < 1e-15)
             return false;  // Singular matrix
 
         // Swap rows
@@ -142,11 +217,11 @@ bool CurveFitter::solveLinearSystem(std::vector<float> A, std::vector<float> b,
         }
 
         // Eliminate below
-        float diag = A[static_cast<size_t>(col) * static_cast<size_t>(n)
+        double diag = A[static_cast<size_t>(col) * static_cast<size_t>(n)
                        + static_cast<size_t>(col)];
         for (int row = col + 1; row < n; ++row)
         {
-            float factor = A[static_cast<size_t>(row) * static_cast<size_t>(n)
+            double factor = A[static_cast<size_t>(row) * static_cast<size_t>(n)
                              + static_cast<size_t>(col)] / diag;
             for (int k = col; k < n; ++k)
             {
@@ -162,20 +237,78 @@ bool CurveFitter::solveLinearSystem(std::vector<float> A, std::vector<float> b,
     // Back-substitution
     for (int row = n - 1; row >= 0; --row)
     {
-        float sum = b[static_cast<size_t>(row)];
+        double sum = b[static_cast<size_t>(row)];
         for (int k = row + 1; k < n; ++k)
         {
             sum -= A[static_cast<size_t>(row) * static_cast<size_t>(n)
                      + static_cast<size_t>(k)] * x[static_cast<size_t>(k)];
         }
-        float diag = A[static_cast<size_t>(row) * static_cast<size_t>(n)
+        double diag = A[static_cast<size_t>(row) * static_cast<size_t>(n)
                        + static_cast<size_t>(row)];
-        if (std::abs(diag) < 1e-15f)
+        if (std::abs(diag) < 1e-15)
             return false;
         x[static_cast<size_t>(row)] = sum / diag;
     }
 
     return true;
+}
+
+bool CurveFitter::isAtBottom(const ExprNode& expr,
+                             const std::vector<DataPoint>& data,
+                             const std::vector<float>& weights,
+                             const std::vector<std::string>& coeffNames,
+                             const std::vector<float>& coeffValues,
+                             const std::vector<float>& residuals,
+                             const FitConfig& config,
+                             double currentError, double smallestGain)
+{
+    // The cube root of the float rounding error: the step at which a central
+    // difference loses about as much to rounding as to the formula's curvature.
+    constexpr float RELATIVE_STEP = 5e-3f;
+    std::vector<float> J;
+    computeJacobian(expr, data, coeffNames, coeffValues, config.finiteDiffStep, J, RELATIVE_STEP);
+    const size_t N = coeffNames.size();
+    NormalEquations eq = buildNormalEquations(J, residuals, weights, N);
+    if (!eq.isFinite)
+        return false;
+
+    // The rounding of the predictions hides a coefficient that moves them
+    // hardly more than that. Nothing can be said about such a one.
+    double sumSqPredicted = 0.0;
+    for (size_t i = 0; i < data.size(); ++i)
+    {
+        const double w = weights.empty() ? 1.0 : static_cast<double>(std::max(0.0f, weights[i]));
+        const double predicted = static_cast<double>(residuals[i])
+                               + static_cast<double>(data[i].observed);
+        sumSqPredicted += w * predicted * predicted;
+    }
+    const double predictionRounding = std::sqrt(sumSqPredicted)
+        * static_cast<double>(std::numeric_limits<float>::epsilon());
+    for (size_t j = 0; j < N; ++j)
+    {
+        const double h = static_cast<double>(
+            finiteDifferenceStep(coeffValues[j], config.finiteDiffStep, RELATIVE_STEP));
+        constexpr double CLEARLY_VISIBLE = 10.0;
+        if (eq.matrix[j * N + j] == 0.0
+            || eq.columnLength[j] * h < CLEARLY_VISIBLE * predictionRounding)
+            return false;
+    }
+
+    // Coefficients that only act together, as a in a * b, have many equal best
+    // values. A trace of damping picks one; the gain is the same for all.
+    for (size_t j = 0; j < N; ++j)
+        eq.matrix[j * N + j] += 1e-6;
+    std::vector<double> step;
+    if (!solveLinearSystem(eq.matrix, eq.gradient, static_cast<int>(N), step))
+        return false;
+    double expectedGain = 0.0;
+    for (size_t j = 0; j < N; ++j)
+        expectedGain += step[j] * eq.gradient[j];
+
+    // The steps themselves use coarser derivatives than these, so the fit comes
+    // to rest a little off the best values: within this share of the error.
+    constexpr double SHARE_LEFT = 1e-4;
+    return expectedGain <= std::max(SHARE_LEFT * currentError, smallestGain);
 }
 
 double CurveFitter::computeStatistics(const ExprNode& expr,
@@ -210,16 +343,18 @@ double CurveFitter::computeStatistics(const ExprNode& expr,
     mean /= static_cast<double>(M);
 
     double ssTot = 0.0;
+    double sumSqObserved = 0.0;
     for (const auto& dp : data)
     {
-        double diff = static_cast<double>(dp.observed) - mean;
-        ssTot += diff * diff;
+        const double observed = static_cast<double>(dp.observed);
+        ssTot += (observed - mean) * (observed - mean);
+        sumSqObserved += observed * observed;
     }
 
-    if (ssTot > 1e-15)
+    if (hasSpread(ssTot, sumSqObserved))
         result.rSquared = static_cast<float>(1.0 - sumSqResid / ssTot);
     else
-        result.rSquared = (sumSqResid < 1e-15) ? 1.0f : 0.0f;
+        result.rSquared = (sumSqResid <= roundingError(sumSqObserved)) ? 1.0f : 0.0f;
 
     return sumSqResid;
 }
@@ -294,6 +429,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
     // length. A size mismatch is almost always a caller bug — fall
     // back to uniform rather than silently discarding samples.
     const bool weighted = !weights.empty() && weights.size() == data.size();
+    const std::vector<float> usedWeights = weighted ? weights : std::vector<float>{};
 
     // Validate inputs
     const ExprNode* expr = formula.getExpression(tier);
@@ -365,15 +501,26 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
     // in the low end. In weighted mode the sum of squares
     // is weighted: sum_i (w_i · r_i²).
     double currentError = 0.0;
+    double sumSqObserved = 0.0;  // weighted too: the size every stop test below compares with
     for (size_t i = 0; i < residuals.size(); ++i)
     {
         const double r = static_cast<double>(residuals[i]);
+        const double observed = static_cast<double>(data[i].observed);
         const double w = weighted ? static_cast<double>(std::max(0.0f, weights[i]))
                                   : 1.0;
         currentError += w * r * r;
+        sumSqObserved += w * observed * observed;
     }
 
     float lambda = config.initialLambda;
+    bool stepWasRejected = false;
+    // A step can also change next to nothing because the damping made it tiny,
+    // so an unchanged error alone does not mean the best values are found.
+    const auto atBottom = [&]
+    {
+        return isAtBottom(*expr, data, usedWeights, coeffNames, coeffValues, residuals,
+                          config, currentError, roundingError(sumSqObserved));
+    };
 
     // LM iteration loop
     int iter = 0;
@@ -384,58 +531,40 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
         computeJacobian(*expr, data, coeffNames, coeffValues,
                         config.finiteDiffStep, J);
 
-        // Compute J^T W J (N × N) and J^T W r (N × 1).
-        // Weighted normal equations: scaling row i of [J | r] by
-        // sqrt(w_i) is algebraically identical to multiplying J^T*J
-        // and J^T*r by diag(w). We fold the weight directly into the
-        // accumulation so we don't materialise the scaled Jacobian.
-        std::vector<float> JtJ(N * N, 0.0f);
-        std::vector<float> JtR(N, 0.0f);
-
-        for (size_t i = 0; i < M; ++i)
+        const NormalEquations eq = buildNormalEquations(J, residuals, usedWeights, N);
+        if (!eq.isFinite)
         {
-            const float w = weighted ? std::max(0.0f, weights[i]) : 1.0f;
-            if (w == 0.0f) continue;
-            for (size_t j = 0; j < N; ++j)
-            {
-                float Jij = J[i * N + j];
-                JtR[j] += w * Jij * residuals[i];
-                for (size_t k = j; k < N; ++k)
-                {
-                    float val = w * Jij * J[i * N + k];
-                    JtJ[j * N + k] += val;
-                    if (k != j)
-                        JtJ[k * N + j] += val;
-                }
-            }
+            result.statusMessage = "Failed: the formula's derivative is not finite";
+            break;
         }
 
-        // Check gradient convergence
-        float gradNorm = 0.0f;
-        for (size_t j = 0; j < N; ++j)
-            gradNorm += JtR[j] * JtR[j];
-        gradNorm = std::sqrt(gradNorm);
-
-        if (gradNorm < config.gradientThreshold)
+        // Check gradient convergence. The gradient carries the units of the
+        // data, so it is compared with the size of the data.
+        const double dataLength = std::sqrt(sumSqObserved);
+        bool isFlat = true;
+        for (size_t j = 0; j < N && isFlat; ++j)
+        {
+            isFlat = std::fabs(eq.gradient[j])
+                <= static_cast<double>(config.gradientThreshold) * dataLength;
+        }
+        if (isFlat)
         {
             result.converged = true;
             result.statusMessage = "Converged (gradient below threshold)";
             break;
         }
 
-        // Add lambda * diag(J^T * J) to the diagonal (Marquardt damping)
-        std::vector<float> A = JtJ;
+        // Add lambda * diagonal (Marquardt damping)
+        std::vector<double> A = eq.matrix;
         for (size_t j = 0; j < N; ++j)
         {
-            float diagVal = JtJ[j * N + j];
-            if (diagVal < 1e-10f)
-                diagVal = 1e-10f;  // Prevent zero diagonal
-            A[j * N + j] += lambda * diagVal;
+            const double diagVal = std::max(A[j * N + j], 1e-10);  // Prevent zero diagonal
+            A[j * N + j] += static_cast<double>(lambda) * diagVal;
         }
 
         // Solve (J^T*J + lambda*D) * delta = J^T * r
-        std::vector<float> delta;
-        if (!solveLinearSystem(A, JtR, static_cast<int>(N), delta))
+        std::vector<double> delta;
+        if (!solveLinearSystem(A, eq.gradient, static_cast<int>(N), delta))
         {
             // System singular — increase lambda and retry
             lambda *= config.lambdaUpFactor;
@@ -450,7 +579,8 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
         // Trial step: new coefficients
         std::vector<float> trialCoeffs(N);
         for (size_t j = 0; j < N; ++j)
-            trialCoeffs[j] = coeffValues[j] - delta[j];
+            trialCoeffs[j] = static_cast<float>(static_cast<double>(coeffValues[j])
+                                                - delta[j] / eq.columnLength[j]);
 
         // Evaluate trial error
         std::vector<float> trialResiduals;
@@ -484,22 +614,32 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
             trialError += w * r * r;
         }
 
-        if (trialError < currentError)
+        stepWasRejected = trialError >= currentError;
+        if (!stepWasRejected)
         {
             // Accept step
             coeffValues = trialCoeffs;
             residuals = trialResiduals;
 
-            double relChange = (currentError - trialError) / (currentError + 1e-30);
+            double relChange = (currentError - trialError) / currentError;
             currentError = trialError;
             lambda /= config.lambdaDownFactor;
 
-            if (relChange < static_cast<double>(config.convergenceThreshold))
+            if (relChange < static_cast<double>(config.convergenceThreshold) && atBottom())
             {
                 result.converged = true;
                 result.statusMessage = "Converged (error change below threshold)";
                 break;
             }
+        }
+        else if (trialError - currentError
+                     <= static_cast<double>(config.convergenceThreshold) * currentError
+                 && atBottom())
+        {
+            // A step that neither helps nor harms, with no better one in sight.
+            result.converged = true;
+            result.statusMessage = "Converged (error change below threshold)";
+            break;
         }
         else
         {
@@ -515,6 +655,14 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
 
     if (iter >= config.maxIterations && !result.converged)
         result.statusMessage = "Reached maximum iterations";
+
+    // Rounding is judged only once no step helps: the total error can be small
+    // beside the largest values while a small coefficient is still far off.
+    if (!result.converged && stepWasRejected && currentError <= roundingError(sumSqObserved))
+    {
+        result.converged = true;
+        result.statusMessage = "Converged (error within float rounding)";
+    }
 
     // Store final coefficients
     result.iterations = iter;

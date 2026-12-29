@@ -6,6 +6,7 @@ Interactive tool for formula discovery, coefficient fitting, and validation. Liv
 
 A desktop GUI (Dear ImGui + ImPlot) that lets you:
 - Browse the built-in physics formula library (templates across physics, rendering, terrain, camera, post-processing)
+- Open your own formula library, with "Open Library..." in the File menu or `formula_workbench --library my.json`
 - Import data via CSV or hand-entry
 - Fit coefficients with Levenberg-Marquardt + bounds
 - Inspect convergence, residuals, R², RMSE, AIC/BIC
@@ -46,7 +47,7 @@ The workbench can run against any Vestige formula library JSON, including ones p
 
 The export model is **commit the generated GLSL; no runtime dependency on the tool** (used by the DOOM_Ants Vulkan path tracer — see `docs/research/pathtracer_formula_coverage_design.md`). End to end:
 
-1. **Pin a library.** Author/fit your formulas, then `formula_workbench --dump-library > formulas.library.json` and commit that JSON in your project. (Or pin the built-in library by version — the provenance banner records which.)
+1. **Pin a library.** Author/fit your formulas and export each to JSON, then `formula_workbench --dump-library my_fit.json [more.json...] > formulas.library.json` and commit that JSON in your project. A formula in a file replaces the built-in one of the same name. (Or pin the built-in library by version — the provenance banner records which.)
 2. **Export in your build.** Run, ideally from a CMake custom command / CI step:
    ```
    formula_workbench --export-glsl formulas.library.json --out shaders/generated/ [--tier full|approx] [--prefix xr_]

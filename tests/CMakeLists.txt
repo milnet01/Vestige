@@ -54,6 +54,7 @@ add_executable(vestige_tests
     test_contact_shadow_steps.cpp
     test_hdr_nan_guards.cpp
     test_motion_vectors_mrt.cpp
+    test_motion_combine_shader.cpp
     test_scene_attachments.cpp
     test_tangent_calc.cpp
     test_light_probe_uninitialized.cpp
@@ -674,6 +675,8 @@ if(WIN32)
     # The engine files call getenv, which MSVC warns about at this level.
     target_compile_definitions(update_swap_stand_in PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(update_swap_stand_in PRIVATE /W4 /WX)
+    # UpdateInstallerTest starts it on Windows.
+    add_dependencies(vestige_tests update_swap_stand_in)
 endif()
 
 # The built Workbench refuses an argument no command takes; it used to open its
@@ -727,6 +730,11 @@ if(Python3_FOUND)
         NAME WorkbenchDatasetCsv
         COMMAND Python3::Interpreter -I
                 ${CMAKE_SOURCE_DIR}/tools/formula_workbench/tests/test_dataset_csv.py
+    )
+    add_test(
+        NAME WorkbenchPysrDriver
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_SOURCE_DIR}/tools/formula_workbench/tests/test_pysr_driver.py
     )
     add_test(
         NAME WorkbenchLlmRankDisclosure

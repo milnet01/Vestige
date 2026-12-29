@@ -83,6 +83,9 @@ public:
     /// @brief Downloads the offered asset and its signature and verifies them.
     ///        Returns the bytes only if the signature holds for the offered
     ///        version (INV-2).
+    /// @param progress Called with the asset's sizes, and with (0, 0) while the
+    ///        signature arrives. Returning false cancels either transfer, and
+    ///        the error is then CANCELLED_ERROR.
     DownloadResult download(const CheckResult& offer, const ProgressFn& progress);
 
 private:

@@ -14,8 +14,6 @@ namespace Vestige::Update
 namespace
 {
 
-const ProgressFn kNoProgress;
-
 bool isHttps(const std::string& url)
 {
     return url.rfind("https://", 0) == 0;
@@ -103,7 +101,15 @@ DownloadResult UpdateService::download(const CheckResult& offer, const ProgressF
         return result;
     }
 
-    const HttpResult sig = m_transport.get(chosen.signature.url, 1024, kNoProgress);
+    // Cancel works here too, but the sizes are the signature's, not the update's.
+    const ProgressFn cancelOnly = [&progress](std::size_t, std::size_t)
+    { return !progress || progress(0, 0); };
+    const HttpResult sig = m_transport.get(chosen.signature.url, 1024, cancelOnly);
+    if (sig.error == CANCELLED_ERROR)
+    {
+        result.error = sig.error;
+        return result;
+    }
     if (!sig.ok())
     {
         // A completed transfer with a bad status has no error text: name the

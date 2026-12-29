@@ -50,6 +50,10 @@ concurrency:
 # uncacheable and warm CI builds go cold. Applies to all ccache-using jobs.
 env:
   CCACHE_SLOPPINESS: pch_defines,time_macros
+  # GitHub's machines are slower than the one the speed budgets are written for,
+  # and their speed varies: the budget tests print their readings and judge none
+  # of the reference ones (tests/perf_bench_helpers.h, 3D_E-1420).
+  VESTIGE_QUALITY_PRESET: medium
 
 # Least privilege: every job here only reads the tree and uploads artifacts
 # (upload-artifact uses the Actions API, not the contents scope). Nothing

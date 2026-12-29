@@ -48,6 +48,8 @@ struct WorkbenchTestAccess
     void importCsv(const std::string& path) { workbench.importCsv(path); }
     void applyPreset(const FormulaPreset& preset) { workbench.applyPresetToLibrary(preset); }
     void openFileDialog() { workbench.openFileDialog(); }
+    void openLibrary(const std::string& path) { workbench.openLibrary(path); }
+    void openLibraryDialog() { workbench.openLibraryDialog(); }
     void pollFileDialog() { workbench.pollFileDialog(); }
     bool dialogIsOpen() const { return workbench.m_fileDialogJob.isRunning(); }
     void drawMenuBar() { workbench.renderMenuBar(); }
@@ -82,6 +84,38 @@ struct WorkbenchTestAccess
         return points;
     }
     const FitResult& fitResult() const { return workbench.m_fitResult; }
+    const FitResult& testResult() const { return workbench.m_testResult; }
+    const FitResult& trainResult() const { return workbench.m_trainResult; }
+    CoeffBound& bound(const std::string& name) { return workbench.m_coeffBounds[name]; }
+    FitEmphasis& emphasis() { return workbench.m_fitEmphasis; }
+    /// The points of the fitted curve as the plot draws them.
+    std::vector<std::pair<float, float>> curve() const
+    {
+        std::vector<std::pair<float, float>> points;
+        for (size_t i = 0; i < workbench.m_curveX.size(); ++i)
+            points.emplace_back(workbench.m_curveX[i], workbench.m_curveY[i]);
+        return points;
+    }
+    void takePySRResult(const CapturedDriverOutput& result) { workbench.takePySRResult(result); }
+    const std::string& pysrError() const { return workbench.m_pysrError; }
+    /// The complexities of the discovered equations, sorted by a column.
+    std::vector<int> pysrOrder(int column, bool ascending)
+    {
+        workbench.sortPySREquations(column, ascending);
+        std::vector<int> order;
+        for (const auto& equation : workbench.m_pysrEquations)
+            order.push_back(equation.complexity);
+        return order;
+    }
+    const std::string& curveHeldInputs() const { return workbench.m_curveHeldInputs; }
+    /// Samples the curve of @a formula with @a count values of each input.
+    void sampleReference(const std::string& formula, int count)
+    {
+        workbench.m_referenceFormula = formula;
+        workbench.m_referenceSweeps.clear();
+        workbench.m_syntheticCount = count;
+        workbench.sampleReferenceCurve();
+    }
     size_t undoSteps() const { return workbench.m_undoStack.size(); }
 };
 
@@ -450,6 +484,21 @@ TEST_F(WorkbenchActions, TheDataTableDrawsOnlyTheRowsInView_1215)
     EXPECT_LT(drawnRows, 100);
 }
 
+namespace
+{
+
+/// The id of the observed value of one row in the data table last drawn.
+ImGuiID observedCellId(int row)
+{
+    ImGuiTable* table = nullptr;
+    for (int i = 0; i < ImGui::GetCurrentContext()->Tables.GetMapSize(); ++i)
+        if (ImGuiTable* candidate = ImGui::GetCurrentContext()->Tables.TryGetMapData(i))
+            table = candidate;
+    return table ? ImHashStr("##observed", 0, ImHashData(&row, sizeof(row), table->ID)) : 0;
+}
+
+} // namespace
+
 TEST_F(WorkbenchActions, ACellOfTheDataTableCanBeEdited_1215)
 {
     m_bench.select("beer_lambert");
@@ -459,15 +508,8 @@ TEST_F(WorkbenchActions, ACellOfTheDataTableCanBeEdited_1215)
 
     Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
     panel.frames(3);
-    ImGuiTable* table = nullptr;
-    for (int i = 0; i < ImGui::GetCurrentContext()->Tables.GetMapSize(); ++i)
-        if (ImGuiTable* candidate = ImGui::GetCurrentContext()->Tables.TryGetMapData(i))
-            table = candidate;
-    ASSERT_NE(table, nullptr);
-    const int secondRow = 1;
-    const ImGuiID row = ImHashData(&secondRow, sizeof(secondRow), table->ID);
     EXPECT_EQ(m_bench.unsavedWork(), "");
-    ASSERT_TRUE(panel.type(ImHashStr("##observed", 0, row), "7.5"));
+    ASSERT_TRUE(panel.type(observedCellId(1), "7.5"));
 
     EXPECT_NE(m_bench.unsavedWork().find("data points"), std::string::npos);
     EXPECT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
@@ -750,4 +792,273 @@ TEST_F(WorkbenchActions, CopyAsCodeCopiesWhatTheGeneratorWritesOrSaysWhyNot_1332
         EXPECT_NE(m_bench.status().find("ghost"), std::string::npos) << m_bench.status();
         EXPECT_EQ(ImGui::GetClipboardText(), copied) << "text that does not compile was copied";
     }
+}
+
+TEST_F(WorkbenchActions, ValidationOfVerySmallValuesScoresAMiss_1701)
+{
+    m_bench.select("stokes_drag");
+    for (int i = 1; i <= 20; ++i)
+    {
+        // Forces near 1e-10 N that jump about, so no viscosity fits them.
+        const float velocity = 0.005f * static_cast<float>(i);
+        const float force = i % 3 == 0 ? 3e-10f : 1e-11f;
+        m_bench.data().push_back({{{"velocity", velocity}, {"radius", 1e-6f}}, force});
+    }
+    m_bench.validate();
+    ASSERT_TRUE(m_bench.hasValidation()) << m_bench.status();
+    EXPECT_LT(m_bench.testResult().rSquared, 0.9f);
+}
+
+namespace
+{
+
+/// A library file with one formula of the user's own and one that stands in
+/// for the built-in beer_lambert.
+void writeOwnLibrary(const std::string& path)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    FormulaDefinition own = library.findByName("beer_lambert")->clone();
+    own.coefficients["alpha"] = 0.75f;
+    FormulaDefinition renamed = own.clone();
+    renamed.name = "my_decay";
+    library.clear();
+    library.registerFormula(std::move(own));
+    library.registerFormula(std::move(renamed));
+    ASSERT_TRUE(library.saveToFile(path));
+}
+
+/// Presses a button of the box that asks before a library replaces work; false
+/// when no such box shows.
+bool answerLibraryQuestion(WorkbenchTestAccess& bench, const char* button)
+{
+    const char* const box = "Replace your formulas?";
+    Vestige::Test::PanelDriver panel([&bench] { bench.drawQuestions(); });
+    panel.frames(3);
+    return ImGui::IsPopupOpen(box, ImGuiPopupFlags_AnyPopupId) && panel.click(panel.idIn(box, button));
+}
+
+} // namespace
+
+TEST_F(WorkbenchActions, AFormulaOfAnOpenedLibraryCanBeFitted_1706)
+{
+    writeOwnLibrary("own.json");
+    const size_t builtins = m_bench.library().count();
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+
+    const FakeDialogs dialogs("echo own.json", "exit 1");
+    m_bench.openLibraryDialog();
+    ASSERT_TRUE(waitForDialog(m_bench));
+    ASSERT_TRUE(answerLibraryQuestion(m_bench, "Open and lose it"));
+    EXPECT_EQ(m_bench.library().count(), builtins + 1) << m_bench.status();
+    // The selected formula is the file's now: its values show, the data stay.
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.75f);
+    EXPECT_FALSE(m_bench.hasFit()) << "a fit of the formula that was replaced";
+    EXPECT_EQ(m_bench.data().size(), 20u);
+
+    m_bench.select("my_decay");
+    loadDecay(0.9f);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit()) << m_bench.status();
+    EXPECT_NEAR(m_bench.fitResult().coefficients.at("alpha"), 0.9f, 1e-3f);
+}
+
+TEST_F(WorkbenchActions, ALibraryThatWouldReplaceUnsavedWorkIsAskedAboutFirst_1706)
+{
+    writeOwnLibrary("own.json");
+    const size_t builtins = m_bench.library().count();
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+    const auto fitted = m_bench.coefficients();
+    const size_t steps = m_bench.undoSteps();
+    ASSERT_GT(steps, 0u);
+
+    m_bench.openLibrary("own.json");
+    EXPECT_TRUE(m_bench.hasFit()) << "the fit was thrown away before the question";
+    ASSERT_TRUE(answerLibraryQuestion(m_bench, "Cancel"));
+    EXPECT_TRUE(m_bench.hasFit());
+    EXPECT_EQ(m_bench.coefficients(), fitted);
+    EXPECT_EQ(m_bench.undoSteps(), steps);
+    EXPECT_EQ(m_bench.library().count(), builtins);
+
+    // Values typed by hand are asked about too; exported ones are not.
+    m_bench.select("beer_lambert");
+    m_bench.coefficients()["alpha"] = 0.6f;
+    m_bench.openLibrary("own.json");
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.6f);
+    ASSERT_TRUE(answerLibraryQuestion(m_bench, "Cancel"));
+    m_bench.exportTo("mine.json");
+    m_bench.openLibrary("own.json");
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.75f) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, AnOpenedLibraryKeepsTheBoundsAndTheUndoStepsItDoesNotTouch_1706)
+{
+    writeOwnLibrary("own.json");
+    m_bench.select("beer_lambert");
+    m_bench.bound("alpha") = {0.1f, 0.5f, true};
+    m_bench.openLibrary("own.json");
+    EXPECT_TRUE(m_bench.bound("alpha").enabled);
+    EXPECT_EQ(m_bench.bound("alpha").upper, 0.5f);
+
+    // Another formula is selected: its fit and its undo steps have nothing to
+    // do with the file. Only the preset on the replaced formula is forgotten.
+    m_bench.select("exponential_fog");
+    m_bench.generateData();
+    m_bench.coefficients().begin()->second *= 1.5f;
+    const auto typed = m_bench.coefficients();
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit()) << m_bench.status();
+    ASSERT_EQ(m_bench.undoSteps(), 1u);
+    m_bench.applyPreset(presetFor("beer_lambert", "alpha", 9.0f));
+    ASSERT_EQ(m_bench.undoSteps(), 2u);
+    m_bench.openLibrary("own.json");
+    EXPECT_TRUE(m_bench.hasFit()) << m_bench.status();
+    EXPECT_EQ(m_bench.undoSteps(), 1u);
+    m_bench.undo();
+    EXPECT_EQ(m_bench.coefficients(), typed);
+    EXPECT_EQ(m_bench.library().findByName("beer_lambert")->coefficients.at("alpha"), 0.75f);
+}
+
+TEST_F(WorkbenchActions, ALibraryThatCannotBeReadChangesNothing_1706)
+{
+    std::ofstream("broken.json") << "[{";
+    const size_t builtins = m_bench.library().count();
+    m_bench.select("beer_lambert");
+    m_bench.generateData();
+    m_bench.fit();
+    m_bench.openLibrary("broken.json");
+    EXPECT_EQ(m_bench.library().count(), builtins);
+    EXPECT_TRUE(m_bench.hasFit());
+    EXPECT_NE(m_bench.status().find("Could not open the library"), std::string::npos) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, ChangingTheDataDiscardsTheFitMadeOnTheOldData_1708)
+{
+    writeCsv("points.csv", "I0,depth,seen");
+    const std::vector<std::pair<const char*, std::function<void()>>> changes = {
+        {"generate", [this] { m_bench.generateData(); }},
+        {"import", [this] { m_bench.importCsv("points.csv"); }},
+        {"sample", [this] { m_bench.sampleReference("beer_lambert", 5); }}};
+    for (const auto& [name, change] : changes)
+    {
+        SCOPED_TRACE(name);
+        m_bench.select("beer_lambert");
+        loadDecay(0.9f);
+        m_bench.fit();
+        m_bench.validate();
+        ASSERT_TRUE(m_bench.hasFit());
+        ASSERT_TRUE(m_bench.hasValidation());
+        change();
+        EXPECT_FALSE(m_bench.hasFit());
+        EXPECT_FALSE(m_bench.hasValidation());
+        EXPECT_TRUE(m_bench.convergence().empty());
+        EXPECT_TRUE(m_bench.curve().empty());
+        // An export now would have paired the old fit with the new data.
+        m_bench.exportTo("out.json");
+        EXPECT_FALSE(std::filesystem::exists(HISTORY_FILE));
+    }
+}
+
+TEST_F(WorkbenchActions, EditingACellDiscardsTheFit_1708)
+{
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.data().resize(3);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+
+    Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
+    panel.frames(3);
+    EXPECT_TRUE(m_bench.hasFit()) << "drawing the table is no change";
+    ASSERT_TRUE(panel.type(observedCellId(1), "7.5"));
+    ASSERT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
+    EXPECT_FALSE(m_bench.hasFit());
+}
+
+TEST_F(WorkbenchActions, ValidationFitsWithTheWeightsAndBoundsOfTheFit_1708)
+{
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.bound("alpha") = {0.0f, 0.5f, true};
+    m_bench.fit();
+    ASSERT_EQ(m_bench.fitResult().coefficients.at("alpha"), 0.5f);
+    m_bench.validate();
+    ASSERT_TRUE(m_bench.hasValidation());
+    EXPECT_EQ(m_bench.trainResult().coefficients.at("alpha"), 0.5f);
+
+    // Two decays in one data set: the weighted region decides which one wins.
+    m_bench.select("beer_lambert");
+    for (int i = 1; i <= 20; ++i)
+    {
+        const float depth = 0.25f * static_cast<float>(i);
+        const float alpha = i <= 10 ? 0.3f : 0.9f;
+        m_bench.data().push_back({{{"I0", 1.0f}, {"depth", depth}}, std::exp(-alpha * depth)});
+    }
+    m_bench.validate();
+    const float plain = m_bench.trainResult().coefficients.at("alpha");
+    m_bench.emphasis() = {true, "depth", 2.6f, 5.0f, 1000.0f};
+    m_bench.validate();
+    EXPECT_GT(m_bench.trainResult().coefficients.at("alpha"), plain + 0.1f);
+}
+
+TEST_F(WorkbenchActions, TheCurveIsDrawnThroughDataTakenAtOneMoment_1708)
+{
+    m_bench.select("gerstner_wave");
+    const auto wave = [](float x) { return 0.5f * std::sin(x - 2.0f); };
+    for (int i = 0; i <= 12; ++i)
+    {
+        const float x = 0.5f * static_cast<float>(i);
+        m_bench.data().push_back({{{"x", x}, {"t", 2.0f}}, wave(x)});
+    }
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+    ASSERT_FALSE(m_bench.curve().empty());
+    for (const auto& [x, y] : m_bench.curve())
+        EXPECT_NEAR(y, wave(x), 1e-3f) << "x = " << x;
+    EXPECT_EQ(m_bench.curveHeldInputs(), "t = 2");
+}
+
+TEST_F(WorkbenchActions, AReferenceCurveWithTooManySamplesIsRefusedAndTheDataStay_1709)
+{
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.sampleReference("beer_lambert", 20000);
+    EXPECT_EQ(m_bench.data().size(), 20u);
+    EXPECT_NE(m_bench.status().find("Lower Sample Count"), std::string::npos) << m_bench.status();
+    m_bench.sampleReference("beer_lambert", 400);  // 400 * 400 pairs
+    EXPECT_EQ(m_bench.data().size(), 20u);
+    m_bench.sampleReference("beer_lambert", 6);
+    EXPECT_EQ(m_bench.data().size(), 36u) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, PySREquationsWithoutANumberAreListedLast_1709)
+{
+    CapturedDriverOutput run;
+    run.exit_code = 0;
+    run.stdout_text = R"json(```json
+{ "equations": [
+  { "complexity": 1, "loss": null, "score": null, "equation": "log(x)" },
+  { "complexity": 3, "loss": 0.5, "score": 1.25, "equation": "x * 2.0" },
+  { "complexity": 5, "loss": 0.1, "score": 0.25, "equation": "x * 2.1" } ] }
+```)json";
+    m_bench.takePySRResult(run);
+    EXPECT_EQ(m_bench.pysrError(), "");
+    EXPECT_EQ(m_bench.pysrOrder(1, true), (std::vector<int>{5, 3, 1}));
+    EXPECT_EQ(m_bench.pysrOrder(1, false), (std::vector<int>{3, 5, 1}));
+    EXPECT_EQ(m_bench.pysrOrder(2, true), (std::vector<int>{5, 3, 1}));
+}
+
+TEST_F(WorkbenchActions, PySRResultsThatCannotBeReadAreReported_1709)
+{
+    CapturedDriverOutput run;
+    run.exit_code = 0;
+    run.stdout_text = "```json\n{ \"equations\": [ { \"loss\": NaN } ] }\n```\n";
+    m_bench.takePySRResult(run);
+    EXPECT_NE(m_bench.pysrError().find("could not be read"), std::string::npos) << m_bench.pysrError();
 }

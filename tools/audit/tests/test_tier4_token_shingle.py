@@ -161,9 +161,11 @@ class TestAnalyzeTokenShingle:
                "int compute(int x) { return x * 2 + 1; }\n")
         _write(tmp_path, "b.cpp",
                "int compute(int x) { return x * 2 + 1; }\n")
+        enabled = _make_config(tmp_path, tier4={"token_shingle": {"min_tokens": 5}})
+        assert analyze_token_shingle(enabled)[1], "enabled, the pair is reported"
         config = _make_config(
             tmp_path,
-            tier4={"token_shingle": {"enabled": False}},
+            tier4={"token_shingle": {"enabled": False, "min_tokens": 5}},
         )
         result, findings = analyze_token_shingle(config)
         assert len(result.pairs) == 0

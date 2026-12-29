@@ -99,7 +99,7 @@ class TestScanFile:
 
     def test_comment_line_ignored(self, tmp_path: Path):
         p = _write(tmp_path, "comment.cpp",
-                   "// stream.read(buf, N) without .gcount() check\n"
+                   "// stream.read(buf, N) reads the header\n"
                    "int main() { return 0; }\n")
         hits = _scan_file(p, "comment.cpp", window_lines=20)
         assert len(hits) == 0

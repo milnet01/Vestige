@@ -36,9 +36,14 @@ public:
     std::map<std::string, std::size_t> claimedSizes;
     const void* lastBody = nullptr;  ///< Where the last body handed out lives; only compared.
 
-    HttpResult get(const std::string& url, std::size_t maxBytes, const ProgressFn&) override
+    HttpResult get(const std::string& url, std::size_t maxBytes,
+                   const ProgressFn& progress) override
     {
         requested.push_back(url);
+        if (progress && !progress(32, 64))
+        {
+            return HttpResult{0, {}, CANCELLED_ERROR};
+        }
         auto it = routes.find(url);
         if (it == routes.end())
         {
@@ -252,6 +257,25 @@ TEST(UpdateService, MissingSignatureNamesTheStatus)
     const DownloadResult d = service.download(service.check("", false), {});
     EXPECT_TRUE(d.bytes.empty());
     EXPECT_NE(d.error.find("404"), std::string::npos) << d.error;
+}
+
+// 3D_E-1551: on a stalled link Cancel did nothing until the signature arrived.
+TEST(UpdateService, CancelEndsTheSignatureDownload_1551)
+{
+    TestKey key;
+    auto t = offering(key, "payload");
+    UpdateService service(t, installed(), InstallKind::AppImage, key.pub);
+    const CheckResult offer = service.check("", false);
+    t.requested.clear();
+    std::size_t shown = 0;
+    const DownloadResult d = service.download(offer, [&shown](std::size_t got, std::size_t)
+    {
+        shown = got;
+        return false;
+    });
+    EXPECT_EQ(d.error, CANCELLED_ERROR);
+    EXPECT_EQ(t.requested, std::vector<std::string>{kSigUrl});
+    EXPECT_EQ(shown, 0u) << "the signature's size moved the update's progress bar";
 }
 
 // INV-4: libcurl is reached through one file only.

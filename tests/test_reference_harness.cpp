@@ -795,7 +795,9 @@ TEST(ReferenceCaseSweep, OversizedSweepsAreBounded)
     fine.max = 100.0f;
     fine.step = 0.001f;  // 100001 samples on one input
     c.input_sweep["distance"] = fine;
-    EXPECT_LE(synthesizeDataset(c, library).size(), 10000u);
+    std::string cutShort;
+    EXPECT_LE(synthesizeDataset(c, library, &cutShort).size(), 10000u);
+    EXPECT_NE(cutShort.find("'distance'"), std::string::npos) << cutShort;
 
     ReferenceCase product;
     product.formula_name = "exponential_fog";
@@ -804,5 +806,28 @@ TEST(ReferenceCaseSweep, OversizedSweepsAreBounded)
     a.min = 0.0f; a.max = 1.0f; a.count = 400;
     product.input_sweep["distance"] = a;
     product.input_sweep["unused_input"] = a;  // 160000 combinations
-    EXPECT_LE(synthesizeDataset(product, library).size(), 100000u);
+    EXPECT_LE(synthesizeDataset(product, library, &cutShort).size(), 100000u);
+    EXPECT_NE(cutShort.find("together"), std::string::npos) << cutShort;
+
+    // At the limit nothing is left out: 400 * 250 = 100000.
+    product.input_sweep["unused_input"].count = 250;
+    EXPECT_EQ(synthesizeDataset(product, library, &cutShort).size(), 100000u);
+    EXPECT_EQ(cutShort, "");
+}
+
+TEST(ReferenceCaseExec, ACaseWhoseSweepIsCutShortFails_1709)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    ReferenceCase c;
+    c.formula_name = "exponential_fog";
+    c.canonical_coefficients["density"] = 0.01f;
+    c.input_sweep["distance"].min = 0.0f;
+    c.input_sweep["distance"].max = 100.0f;
+    c.input_sweep["distance"].step = 0.001f;
+    c.rmse_max = 0.01f;
+    const auto result = executeReferenceCase(c, library);
+    EXPECT_FALSE(result.passed);
+    ASSERT_EQ(result.failures.size(), 1u);
+    EXPECT_NE(result.failures[0].find("cut short"), std::string::npos) << result.failures[0];
 }

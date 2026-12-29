@@ -28,7 +28,8 @@ def load_csv(path: Path) -> tuple[list[str], list[list[float]]]:
     A row with a cell that is not a finite number, or with fewer cells than
     the header, is skipped. Cells past the header's columns are left out.
     """
-    with path.open(newline="") as f:
+    # utf-8-sig drops the byte-order mark a spreadsheet may write first.
+    with path.open(newline="", encoding="utf-8-sig") as f:
         reader = csv.reader(f)
         headers = [name.strip() for name in next(reader, [])]
         rows: list[list[float]] = []

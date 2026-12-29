@@ -370,6 +370,31 @@ TEST(SplinePathTest, VerticalSegmentGivesFiniteMeshVertices)
     }
 }
 
+// Each pair of edge vertices lies level across the way the path runs, a full
+// width apart, whichever way that is.
+TEST(SplinePathTest, HorizontalPathKeepsItsWidthAcrossTheWayItRuns)
+{
+    for (const glm::vec3& end : {glm::vec3(10.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 10.0f),
+                                 glm::vec3(6.0f, 0.0f, -8.0f)})
+    {
+        SCOPED_TRACE(testing::Message() << "towards " << end.x << ", " << end.z);
+        SplinePath path;
+        path.addWaypoint(glm::vec3(0.0f));
+        path.addWaypoint(end);
+        const glm::vec3 travel = glm::normalize(end);
+
+        const PathMeshData mesh = path.generatePathMesh(0.5f, 1.0f);
+        ASSERT_GE(mesh.positions.size(), 4u);
+        for (size_t i = 0; i + 1 < mesh.positions.size(); i += 2)
+        {
+            const glm::vec3 across = mesh.positions[i + 1] - mesh.positions[i];
+            EXPECT_NEAR(glm::length(across), 1.0f, 1e-3f) << "pair " << i / 2;
+            EXPECT_NEAR(glm::dot(across, travel), 0.0f, 1e-3f) << "pair " << i / 2;
+            EXPECT_NEAR(across.y, 0.0f, 1e-5f) << "pair " << i / 2;
+        }
+    }
+}
+
 // getArcLength() is the length evaluateByArcLength() measures with, so walking
 // that far ends on the last waypoint and walking half of it does not.
 TEST(SplinePathTest, ArcLengthReachesExactlyTheEnd)

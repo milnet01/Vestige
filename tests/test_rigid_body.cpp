@@ -247,10 +247,12 @@ TEST(RigidBody, DynamicSyncSetsMatrixOverrideQuaternionExact_Ph9)
 
     Entity entity("Tumbler");
     entity.transform.position = glm::vec3(0, 5, 0);
-    // Pitch the body to exactly +90° (the Euler singularity).
-    const glm::quat targetRot = glm::angleAxis(
-        glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-    entity.transform.rotation = glm::eulerAngles(targetRot);
+    // A turn about every axis, with the middle one at the Euler singularity: a
+    // turn about one axis alone comes back whole even through Euler angles.
+    const glm::quat targetRot =
+        glm::angleAxis(glm::radians(50.0f), glm::vec3(0.0f, 0.0f, 1.0f))
+        * glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f))
+        * glm::angleAxis(glm::radians(35.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     entity.update(0.0f);
 
     auto* rb = entity.addComponent<RigidBody>();
@@ -272,9 +274,10 @@ TEST(RigidBody, DynamicSyncSetsMatrixOverrideQuaternionExact_Ph9)
         << "Ph9: dynamic-body sync must populate the matrix override";
     const glm::mat4 m = entity.transform.getLocalMatrix();
     const glm::quat decoded = glm::quat_cast(m);
-    // Quaternions q and -q represent the same rotation. Compare via dot.
-    const float d = std::abs(glm::dot(decoded, targetRot));
-    EXPECT_NEAR(d, 1.0f, 1e-4f)
+    // The turn between the two; its vector part is the sine of half its angle.
+    // Through Euler angles it is about 3e-4, which a dot product does not show.
+    const glm::quat between = glm::inverse(decoded) * targetRot;
+    EXPECT_LT(glm::length(glm::vec3(between.x, between.y, between.z)), 1e-5f)
         << "matrix-override must encode the physics quaternion exactly "
            "(no Euler round-trip)";
 
@@ -613,7 +616,7 @@ TEST(RigidBody, ForceOnlyAffectsDynamic)
     PhysicsWorld world;
     ASSERT_TRUE(world.initialize());
 
-    // Two boxes far apart: one static, one dynamic. syncTransform() never
+    // Three boxes far apart: one static, two dynamic. syncTransform() never
     // writes a static body back to its entity, so read the bodies themselves.
     auto makeBox = [&world](Entity& entity, BodyMotionType type, const glm::vec3& at)
     {
@@ -627,24 +630,28 @@ TEST(RigidBody, ForceOnlyAffectsDynamic)
         return rb;
     };
     Entity staticEntity("StaticBox");
-    Entity dynamicEntity("DynamicBox");
+    Entity forcedEntity("ForcedBox");
+    Entity struckEntity("StruckBox");
     RigidBody* staticBody = makeBox(staticEntity, BodyMotionType::STATIC, glm::vec3(0.0f));
-    RigidBody* dynamicBody = makeBox(dynamicEntity, BodyMotionType::DYNAMIC, glm::vec3(10.0f, 0.0f, 0.0f));
+    RigidBody* forcedBody = makeBox(forcedEntity, BodyMotionType::DYNAMIC, glm::vec3(0.0f, 0.0f, 10.0f));
+    RigidBody* struckBody = makeBox(struckEntity, BodyMotionType::DYNAMIC, glm::vec3(0.0f, 0.0f, 20.0f));
     ASSERT_TRUE(staticBody->hasBody());
-    ASSERT_TRUE(dynamicBody->hasBody());
+    ASSERT_TRUE(forcedBody->hasBody());
+    ASSERT_TRUE(struckBody->hasBody());
 
-    for (RigidBody* rb : {staticBody, dynamicBody})
-    {
-        rb->addForce(glm::vec3(1000, 0, 0));
-        rb->addImpulse(glm::vec3(1000, 0, 0));
-    }
+    // Each on a body of its own, so neither hides that the other does nothing.
+    staticBody->addForce(glm::vec3(1000, 0, 0));
+    staticBody->addImpulse(glm::vec3(1000, 0, 0));
+    forcedBody->addForce(glm::vec3(1000, 0, 0));
+    struckBody->addImpulse(glm::vec3(1000, 0, 0));
     world.update(1.0f / 60.0f);
 
-    // Force on a static body is a no-op; the same force moves a dynamic one.
+    // Both do nothing to a static body, and move a dynamic one.
     const glm::vec3 staticPos = world.getBodyPosition(staticBody->getBodyId());
     EXPECT_NEAR(glm::length(staticPos), 0.0f, 1e-4f) << "the static body moved";
-    EXPECT_GT(world.getBodyPosition(dynamicBody->getBodyId()).x, 10.5f)
-        << "control: the dynamic body did not move";
+    // 1000 N on 1 kg for a sixtieth of a second: 17 m/s, 0.28 m in that step.
+    EXPECT_GT(world.getBodyPosition(forcedBody->getBodyId()).x, 0.2f) << "the force did nothing";
+    EXPECT_GT(world.getBodyPosition(struckBody->getBodyId()).x, 0.5f) << "the impulse did nothing";
 
     world.shutdown();
 }
@@ -693,6 +700,8 @@ struct KinematicTrack
     float worstOvershoot = 0.0f;  ///< How far the body got ahead of its entity.
     float worstHoldGap = 0.0f;    ///< |body - entity| after the entity stopped.
     float endSpeed = 0.0f;        ///< Body speed after the last frame.
+    int movingSteps = 0;          ///< Physics steps while the entity moved.
+    int holdSteps = 0;            ///< And after it stopped. The gaps need steps to show.
 };
 
 /// Moves a kinematic platform's entity at 1 m/s along x for @p movingFrames
@@ -722,6 +731,7 @@ void driveKinematic(float frameDt, int movingFrames, int holdFrames, KinematicTr
         entity.update(frameDt);
         int steps = 0;
         world.update(frameDt, [&](float) { ++steps; });
+        (frame < movingFrames ? out.movingSteps : out.holdSteps) += steps;
 
         const float bodyX = world.getBodyPosition(rb->getBodyId()).x;
         const float entityX = entity.transform.position.x;
@@ -748,6 +758,7 @@ TEST(RigidBody, KinematicBodyEndsHighRateFramesAtItsTarget)
 {
     KinematicTrack track;
     driveKinematic(1.0f / 200.0f, 20, 0, track);
+    EXPECT_NEAR(track.movingSteps, 6, 1);  // a tenth of a second; the last step falls on its end
     EXPECT_LT(track.worstGap, 1e-4f) << "the body missed its entity after a step";
     EXPECT_LT(track.worstOvershoot, 1e-4f) << "the body ran ahead of its entity";
 }
@@ -758,6 +769,7 @@ TEST(RigidBody, KinematicBodyEndsMultiStepFramesAtItsTarget)
 {
     KinematicTrack track;
     driveKinematic(2.5f / 60.0f, 12, 0, track);
+    EXPECT_NEAR(track.movingSteps, 30, 1);
     EXPECT_LT(track.worstGap, 1e-4f) << "the body missed its entity after a step";
     EXPECT_LT(track.worstOvershoot, 1e-4f) << "the body ran ahead of its entity";
 }
@@ -767,6 +779,8 @@ TEST(RigidBody, StoppedKinematicBodyComesToRest)
 {
     KinematicTrack track;
     driveKinematic(1.0f / 200.0f, 20, 40, track);
+    EXPECT_NEAR(track.movingSteps, 6, 1);
+    EXPECT_NEAR(track.holdSteps, 12, 1);
     EXPECT_LT(track.worstHoldGap, 1e-4f) << "the body did not settle on its entity";
     EXPECT_LT(track.endSpeed, 1e-4f) << "the stopped body kept moving";
 }

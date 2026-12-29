@@ -144,6 +144,8 @@ void Workbench::renderMenuBar()
         {
             if (ImGui::MenuItem("Import CSV..."))
                 openFileDialog();
+            if (ImGui::MenuItem("Open Library..."))
+                openLibraryDialog();
             if (ImGui::MenuItem("Export Formula..."))
                 exportFormula(m_exportPath);
             ImGui::Separator();
@@ -206,16 +208,38 @@ std::string Workbench::listUnsavedWork() const
     std::string work;
     if (m_hasHandEditedData)
         work += "- data points you typed or changed\n";
-    if (m_hasFitResult && !m_isFitExported)
-        work += "- a fit of '" + m_selectedFormulaName + "' that is not exported\n";
-    if (m_coefficients != m_startingCoefficients && m_coefficients != m_exportedCoefficients)
-        work += "- coefficients you changed\n";
+    work += listUnsavedValues();
     for (const std::string& name : m_unexportedImports)
         work += "- the imported formula '" + name + "', which is not exported\n";
     if (m_pysrJob.isRunning())
         work += "- the PySR search that is running\n";
     if (m_hasUnusedPysrResult)
         work += "- the equations PySR found, none of them imported\n";
+    return work;
+}
+
+std::string Workbench::listUnsavedValues() const
+{
+    std::string work;
+    if (m_hasFitResult && !m_isFitExported)
+        work += "- a fit of '" + m_selectedFormulaName + "' that is not exported\n";
+    if (m_coefficients != m_startingCoefficients && m_coefficients != m_exportedCoefficients)
+        work += "- coefficients you changed\n";
+    return work;
+}
+
+std::string Workbench::listWorkReplacedBy(const FormulaLibrary& opened) const
+{
+    std::string work;
+    if (opened.findByName(m_selectedFormulaName) != nullptr)
+        work += listUnsavedValues();
+    for (const std::string& name : m_unexportedImports)
+    {
+        const FormulaDefinition* inFile = opened.findByName(name);
+        const FormulaDefinition* inMemory = m_library.findByName(name);
+        if (inFile && inMemory && inFile->toJson() != inMemory->toJson())
+            work += "- the imported formula '" + name + "', which is not exported\n";
+    }
     return work;
 }
 
@@ -296,6 +320,19 @@ void Workbench::renderQuestions()
         m_csvToConfirm.clear();
         if (answer == Answer::GO_AHEAD)
             importCsv(path);
+    }
+    else if (m_libraryToConfirm)
+    {
+        const Answer answer = askInBox("Replace your formulas?",
+            "The library holds formulas of the same name.\nFile: " + m_libraryToConfirm->path
+                + "\nOpening it loses:\n" + listWorkReplacedBy(m_libraryToConfirm->formulas),
+            "Open and lose it");
+        if (answer == Answer::NONE)
+            return;
+        const OpenedLibrary opened = std::move(*m_libraryToConfirm);
+        m_libraryToConfirm.reset();
+        if (answer == Answer::GO_AHEAD)
+            addLibrary(opened);
     }
 }
 
@@ -500,16 +537,14 @@ void Workbench::renderDataEditor()
         for (const auto& inp : inputs)
             dp.variables[inp.name] = inp.defaultValue;
         dp.observed = 0.0f;
-        m_dataPoints.edit().push_back(dp);
+        editData().push_back(dp);
         m_hasHandEditedData = true;
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear All") && !m_dataPoints.points().empty())
     {
-        m_dataPoints.edit().clear();
+        editData().clear();
         m_hasHandEditedData = false;
-        m_hasFitResult = false;
-        m_hasValidation = false;
     }
 
     // Data table
@@ -560,7 +595,7 @@ void Workbench::renderDataEditor()
                     ImGui::PushID(name.c_str());
                     if (ImGui::InputFloat("##value", &val, 0.0f, 0.0f, "%.4f"))
                     {
-                        m_dataPoints.edit()[i].variables[name] = val;
+                        editData()[i].variables[name] = val;
                         m_hasHandEditedData = true;
                     }
                     ImGui::PopID();
@@ -572,7 +607,7 @@ void Workbench::renderDataEditor()
                 float observed = point.observed;
                 if (ImGui::InputFloat("##observed", &observed, 0.0f, 0.0f, "%.4f"))
                 {
-                    m_dataPoints.edit()[i].observed = observed;
+                    editData()[i].observed = observed;
                     m_hasHandEditedData = true;
                 }
 
@@ -584,7 +619,7 @@ void Workbench::renderDataEditor()
 
         if (toRemove >= 0)
         {
-            std::vector<DataPoint>& points = m_dataPoints.edit();
+            std::vector<DataPoint>& points = editData();
             points.erase(points.begin() + toRemove);
             m_hasHandEditedData = !points.empty();
         }
@@ -803,7 +838,10 @@ void Workbench::renderFittingControls()
         ImGui::Text("Max Error:  %.6f", static_cast<double>(m_fitResult.maxError));
         if (m_limitMaxError)
         {
-            if (maxErrorWithinLimit(m_fitResult, m_maxErrorLimit))
+            if (!hasFitNumbers(m_fitResult))
+                ImGui::TextColored(ImVec4(0.8f, 0.2f, 0.2f, 1.0f),
+                                   "No error to check: the formula gives no number for this data");
+            else if (maxErrorWithinLimit(m_fitResult, m_maxErrorLimit))
                 ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f),
                                    "Within the %.5f error limit", static_cast<double>(m_maxErrorLimit));
             else
@@ -961,6 +999,9 @@ void Workbench::renderVisualizer()
 
         ImPlot::EndPlot();
     }
+
+    if (m_hasFitResult && !m_curveX.empty() && !m_curveHeldInputs.empty())
+        ImGui::TextWrapped("Curve drawn at %s.", m_curveHeldInputs.c_str());
 
     // Residual plot
     if (m_showResidualPlot && m_hasFitResult && !m_residuals.empty())
@@ -1313,9 +1354,7 @@ void Workbench::selectFormula(const std::string& name)
         m_startingCoefficients = m_coefficients;
         m_exportedCoefficients.clear();
 
-        m_hasFitResult = false;
-        m_hasValidation = false;
-        m_dataPoints.edit().clear();
+        editData().clear();
         m_hasHandEditedData = false;
         m_curveX.clear();
         m_curveY.clear();
@@ -1323,8 +1362,6 @@ void Workbench::selectFormula(const std::string& name)
         m_dataX.clear();
         m_dataY.clear();
         m_residuals.clear();
-        m_convergenceHistory.clear();
-        m_stabilityWarnings.clear();
         m_coeffBounds.clear();
 
         // Default plot variable
@@ -1339,13 +1376,24 @@ void Workbench::selectFormula(const std::string& name)
     }
 }
 
-void Workbench::dropFit()
+void Workbench::clearFit()
 {
     m_hasFitResult = false;
     m_hasValidation = false;
     m_convergenceHistory.clear();
     m_stabilityWarnings.clear();
+}
+
+void Workbench::dropFit()
+{
+    clearFit();
     rebuildVisualizationCache();
+}
+
+std::vector<DataPoint>& Workbench::editData()
+{
+    clearFit();
+    return m_dataPoints.edit();
 }
 
 void Workbench::applyPresetToLibrary(const FormulaPreset& preset)
@@ -1475,6 +1523,16 @@ void Workbench::showFitNotRun(const std::string& reason)
 // runFit  (Improvements #4, #5, #10)
 // ---------------------------------------------------------------------------
 
+FitResult Workbench::fitAsSet(const std::vector<DataPoint>& data, bool& clamped) const
+{
+    FitResult result = fitWithEmphasis(*m_selectedFormula, data, m_coefficients,
+                                       QualityTier::FULL, m_fitConfig, m_fitEmphasis);
+    // Improvement #4. A clamp that moves a value re-scores the fit, so the
+    // statistics are those of the coefficients that will be exported.
+    clamped = clampFitToBounds(*m_selectedFormula, data, m_coeffBounds, result);
+    return result;
+}
+
 void Workbench::runFit()
 {
     if (!m_selectedFormula || m_dataPoints.points().empty() || m_coefficients.empty())
@@ -1487,9 +1545,8 @@ void Workbench::runFit()
     }
 
     m_convergenceHistory.clear();
-    m_fitResult = fitWithEmphasis(*m_selectedFormula, m_dataPoints.points(),
-                                  m_coefficients, QualityTier::FULL,
-                                  m_fitConfig, m_fitEmphasis);
+    bool clamped = false;
+    m_fitResult = fitAsSet(m_dataPoints.points(), clamped);
 
     // The fitter returns no coefficients when it could not start, for example
     // with fewer points than coefficients. There is then no curve to evaluate.
@@ -1516,12 +1573,6 @@ void Workbench::runFit()
     m_convergenceHistory.push_back({iterationsRun, m_fitResult.rSquared});
 
     pushUndo("Before curve fit");
-
-    // Clamp coefficients to bounds if enabled (Improvement #4). A clamp
-    // that moves a value re-scores the fit, so everything below reads
-    // the statistics of the coefficients that will be exported.
-    const bool clamped = clampFitToBounds(*m_selectedFormula, m_dataPoints.points(),
-                                          m_coeffBounds, m_fitResult);
 
     m_hasFitResult = true;
     m_isFitExported = false;
@@ -1572,10 +1623,10 @@ void Workbench::runValidation()
     std::vector<DataPoint> testData(shuffled.begin() + static_cast<long>(trainSize),
                                     shuffled.end());
 
-    // Fit on training data
-    m_trainResult = CurveFitter::fit(*m_selectedFormula, trainData,
-                                     m_coefficients, QualityTier::FULL,
-                                     m_fitConfig);
+    // Fit the training data as Fit Coefficients would, so the scores are
+    // those of the kind of fit that is exported.
+    bool clamped = false;
+    m_trainResult = fitAsSet(trainData, clamped);
     if (m_trainResult.coefficients.empty())
     {
         m_hasValidation = false;
@@ -1602,6 +1653,7 @@ void Workbench::runValidation()
     double meanObs = sumObs / static_cast<double>(testData.size());
 
     double ssTot = 0.0;
+    double sumSqObs = 0.0;
     for (const auto& dp : testData)
     {
         float predicted = eval.evaluate(*expr, dp.variables, coeffMap);
@@ -1611,11 +1663,13 @@ void Workbench::runValidation()
 
         double diff = static_cast<double>(dp.observed) - meanObs;
         ssTot += diff * diff;
+        sumSqObs += static_cast<double>(dp.observed) * static_cast<double>(dp.observed);
     }
 
     m_testResult.rmse = static_cast<float>(std::sqrt(sumSqResid / static_cast<double>(testData.size())));
     m_testResult.maxError = maxErr;
-    m_testResult.rSquared = (ssTot > 1e-15) ? static_cast<float>(1.0 - sumSqResid / ssTot) : 1.0f;
+    m_testResult.rSquared = CurveFitter::hasSpread(ssTot, sumSqObs)
+        ? static_cast<float>(1.0 - sumSqResid / ssTot) : 1.0f;
     m_testResult.coefficients = m_trainResult.coefficients;
 
     m_hasValidation = true;
@@ -1647,7 +1701,7 @@ void Workbench::importCsv(const std::string& path)
     }
     // Import adds to the points already loaded, so several files can be
     // fitted together; the message says so, since synthetic data replaces.
-    std::vector<DataPoint>& loaded = m_dataPoints.edit();
+    std::vector<DataPoint>& loaded = editData();
     const size_t before = loaded.size();
     loaded.insert(loaded.end(), points->begin(), points->end());
 
@@ -1663,9 +1717,6 @@ void Workbench::importCsv(const std::string& path)
     if (const std::string missing = listMissingInputs(); !missing.empty())
     {
         // The rows stay: the panels that look for a formula take any columns.
-        // An earlier fit cannot be drawn against rows it has no value for.
-        m_hasFitResult = false;
-        m_hasValidation = false;
         m_statusMessage += " One or more rows have no value for " + missing + ", which '"
                          + m_selectedFormulaName + "' needs to be fitted.";
         m_statusTimer = 8.0f;
@@ -1700,13 +1751,31 @@ void Workbench::openFileDialog()
         "exec kdialog --getopenfilename ~ 'CSV Files (*.csv)' 2>/dev/null; "
         "exec zenity --file-selection --title='Select CSV File' "
         "--file-filter='CSV files|*.csv' 2>/dev/null";
-    if (!m_fileDialogJob.startCommand({"sh", "-c", command}))
+    if (startFileDialog(command))
     {
-        m_statusMessage = "A file dialog is already open.";
-        m_statusTimer = 3.0f;
-        return;
+        m_isLibraryDialog = false;
+        m_fileDialogFormula = m_selectedFormulaName;
     }
-    m_fileDialogFormula = m_selectedFormulaName;
+}
+
+void Workbench::openLibraryDialog()
+{
+    static const char* const command =
+        "command -v kdialog >/dev/null 2>&1 && "
+        "exec kdialog --getopenfilename ~ 'Formula libraries (*.json)' 2>/dev/null; "
+        "exec zenity --file-selection --title='Open Formula Library' "
+        "--file-filter='Formula libraries|*.json' 2>/dev/null";
+    if (startFileDialog(command))
+        m_isLibraryDialog = true;
+}
+
+bool Workbench::startFileDialog(const char* command)
+{
+    if (m_fileDialogJob.startCommand({"sh", "-c", command}))
+        return true;
+    m_statusMessage = "A file dialog is already open.";
+    m_statusTimer = 3.0f;
+    return false;
 }
 
 void Workbench::pollFileDialog()
@@ -1718,7 +1787,9 @@ void Workbench::pollFileDialog()
     constexpr int SHELL_COMMAND_NOT_FOUND = 127;
     if (!result.error.empty() || result.exit_code == SHELL_COMMAND_NOT_FOUND)
     {
-        m_statusMessage = "Could not open file dialog. Use the CSV path field instead.";
+        m_statusMessage = m_isLibraryDialog
+            ? "Could not open file dialog. Start the Workbench with --library <file> instead."
+            : "Could not open file dialog. Use the CSV path field instead.";
         m_statusTimer = 3.0f;
         return;
     }
@@ -1727,10 +1798,89 @@ void Workbench::pollFileDialog()
     path.erase(path.find_last_not_of(" \t\r\n") + 1);
     if (path.empty())
         return;
-    if (m_selectedFormulaName == m_fileDialogFormula)
+    if (m_isLibraryDialog)
+        openLibrary(path);
+    else if (m_selectedFormulaName == m_fileDialogFormula)
         importCsv(path);
     else
         m_csvToConfirm = path;
+}
+
+void Workbench::openLibrary(const std::string& path)
+{
+    OpenedLibrary opened;
+    opened.path = path;
+    if (!loadLibraryFile(path, opened.formulas, opened.warning))
+    {
+        m_statusMessage = "Could not open the library: " + opened.warning + ".";
+        m_statusTimer = 8.0f;
+        return;
+    }
+    if (listWorkReplacedBy(opened.formulas).empty())
+        addLibrary(opened);
+    else
+        m_libraryToConfirm = std::move(opened);
+}
+
+void Workbench::forgetUndoOf(const FormulaLibrary& replaced)
+{
+    if (replaced.findByName(m_selectedFormulaName) != nullptr)
+    {
+        // Every step holds coefficients of the selected formula.
+        m_undoStack.clear();
+        m_redoStack.clear();
+        return;
+    }
+    for (std::deque<CoeffSnapshot>* steps : {&m_undoStack, &m_redoStack})
+    {
+        for (auto step = steps->begin(); step != steps->end();)
+        {
+            const size_t before = step->library.size();
+            for (const FormulaDefinition* formula : replaced.getAll())
+                step->library.erase(formula->name);
+            // A preset that changed only replaced formulas has nothing left to undo.
+            const bool isEmpty = before > 0 && step->library.empty();
+            step = isEmpty ? steps->erase(step) : step + 1;
+        }
+    }
+}
+
+void Workbench::addLibrary(const OpenedLibrary& opened)
+{
+    for (const FormulaDefinition* formula : opened.formulas.getAll())
+    {
+        m_library.registerFormula(formula->clone());
+        m_unexportedImports.erase(formula->name);  // the file holds it
+    }
+    forgetUndoOf(opened.formulas);
+
+    if (opened.formulas.findByName(m_selectedFormulaName) != nullptr)
+    {
+        // Select the new formula of that name, with the file's values and the
+        // data and bounds already set.
+        std::vector<DataPoint> data = m_dataPoints.points();
+        const bool isHandEdited = m_hasHandEditedData;
+        std::map<std::string, CoeffBound> bounds = std::move(m_coeffBounds);
+        selectFormula(m_selectedFormulaName);
+        editData() = std::move(data);
+        for (const auto& [name, bound] : bounds)
+        {
+            if (m_selectedFormula->coefficients.count(name) > 0)
+                m_coeffBounds[name] = bound;
+        }
+        m_hasHandEditedData = isHandEdited;
+        m_coefficients = m_selectedFormula->coefficients;
+        m_startingCoefficients = m_coefficients;
+        m_seededFromHistory = false;
+        m_seededFromTimestamp.clear();
+        m_seededSimilarity = 0.0f;
+        rebuildVisualizationCache();
+    }
+
+    m_statusMessage = "Added " + std::to_string(opened.formulas.count()) + " formulas from " + opened.path + ".";
+    if (!opened.warning.empty())
+        m_statusMessage += " Warning: " + opened.warning + ".";
+    m_statusTimer = 5.0f;
 }
 
 // ---------------------------------------------------------------------------
@@ -1765,7 +1915,7 @@ void Workbench::generateSyntheticData()
         return;
     }
 
-    std::vector<DataPoint>& points = m_dataPoints.edit();
+    std::vector<DataPoint>& points = editData();
     points.clear();
     m_hasHandEditedData = false;
     std::mt19937 rng(123);
@@ -1911,14 +2061,22 @@ void Workbench::sampleReferenceCurve()
     }
 
     std::vector<DataPoint> samples;
+    std::string cutShort;
     try
     {
-        samples = sampleReferenceFormula(m_library, m_referenceFormula, sweeps);
+        samples = sampleReferenceFormula(m_library, m_referenceFormula, sweeps, &cutShort);
     }
     catch (const std::exception& e)
     {
         m_statusMessage = std::string("Could not sample the reference curve: ") + e.what();
         m_statusTimer = 4.0f;
+        return;
+    }
+    if (!cutShort.empty())
+    {
+        m_statusMessage = "Nothing was sampled: " + cutShort
+                        + ". Lower Sample Count or raise an input's Step.";
+        m_statusTimer = 6.0f;
         return;
     }
     if (samples.empty())
@@ -1938,7 +2096,7 @@ void Workbench::sampleReferenceCurve()
         }
     }
 
-    m_dataPoints.edit() = std::move(samples);
+    editData() = std::move(samples);
     m_hasHandEditedData = false;
     m_statusMessage = "Sampled " + std::to_string(m_dataPoints.points().size()) + " points of '"
                     + m_referenceFormula + "'. Fit Coefficients fits '"
@@ -2472,6 +2630,7 @@ void Workbench::rebuildVisualizationCache()
     m_curveY.clear();
     m_approxCurveY.clear();
     m_residuals.clear();
+    m_curveHeldInputs.clear();
     m_plotCacheGuard.markBuilt(m_dataPoints.revision(), m_plotVariable, m_selectedFormulaName);
 
     if (!m_selectedFormula || m_dataPoints.points().empty() || m_plotVariable.empty())
@@ -2518,6 +2677,11 @@ void Workbench::rebuildVisualizationCache()
     ExpressionEvaluator::VariableMap vars;
     for (const auto& inp : m_selectedFormula->inputs)
         vars[inp.name] = inp.defaultValue;
+    const std::vector<HeldInput> held =
+        heldInputsForCurve(*m_selectedFormula, m_dataPoints.points(), m_plotVariable);
+    for (const HeldInput& input : held)
+        vars[input.name] = input.value;
+    m_curveHeldInputs = describeHeldInputs(held);
 
     for (int i = 0; i < CURVE_SAMPLES; ++i)
     {
@@ -2762,6 +2926,14 @@ void Workbench::renderSuggestionsPanel()
 namespace
 {
 
+// The driver writes null for a number that is not finite.
+float readPySRNumber(const nlohmann::json& equation, const char* key)
+{
+    const auto it = equation.find(key);
+    return it != equation.end() && it->is_number() ? it->get<float>()
+                                                   : std::numeric_limits<float>::quiet_NaN();
+}
+
 // Extract the {"equations": [...]}-shaped JSON from the last ```json
 // fence in the driver's stdout. Returns nullopt when the fence isn't
 // present (run cancelled before completion, or driver errored).
@@ -2793,8 +2965,8 @@ std::optional<std::vector<Workbench::PySREquation>> parsePySRJsonTail(
         {
             Workbench::PySREquation row;
             row.complexity = eq.value("complexity", 0);
-            row.loss       = eq.value("loss", 0.0f);
-            row.score      = eq.value("score", 0.0f);
+            row.loss       = readPySRNumber(eq, "loss");
+            row.score      = readPySRNumber(eq, "score");
             row.equation   = eq.value("equation", std::string{});
             out.push_back(std::move(row));
         }
@@ -2803,14 +2975,68 @@ std::optional<std::vector<Workbench::PySREquation>> parsePySRJsonTail(
     catch (const nlohmann::json::exception&)
     {
         // Driver emitted something that looked like JSON but wasn't
-        // parseable (truncated stream, NaN/inf literals, etc.).
-        // Falling through keeps the raw stream visible so the user
-        // can still diagnose — the table just stays empty.
+        // parseable (a truncated stream, say). The caller says so; the raw
+        // stream stays visible so the user can still diagnose.
         return std::nullopt;
     }
 }
 
+// Orders two numbers of the leaderboard. A NaN goes last either way, so
+// std::sort gets the strict order it needs.
+bool numberRanksBefore(float a, float b, bool ascending)
+{
+    if (std::isnan(a) || std::isnan(b))
+        return !std::isnan(a) && std::isnan(b);
+    return ascending ? a < b : a > b;
+}
+
 } // namespace
+
+void Workbench::sortPySREquations(int column, bool ascending)
+{
+    std::sort(m_pysrEquations.begin(), m_pysrEquations.end(),
+              [column, ascending](const PySREquation& a, const PySREquation& b)
+              {
+                  switch (column)
+                  {
+                      case 0:
+                          return ascending ? a.complexity < b.complexity
+                                           : a.complexity > b.complexity;
+                      case 1:
+                          return numberRanksBefore(a.loss, b.loss, ascending);
+                      case 2:
+                          return numberRanksBefore(a.score, b.score, ascending);
+                      default:
+                          return ascending ? a.equation < b.equation
+                                           : a.equation > b.equation;
+                  }
+              });
+}
+
+void Workbench::takePySRResult(const CapturedDriverOutput& result)
+{
+    // Make sure any final chunk emitted between the last drain
+    // and Done lands in the panel. The result's stdout_text holds
+    // the COMPLETE stream, including what was already drained, so
+    // it replaces the panel text when longer rather than being
+    // appended to it.
+    if (result.stdout_text.size() > m_pysrStreamingOutput.size())
+        m_pysrStreamingOutput = result.stdout_text;
+
+    if (const std::string failure = pysrFailureMessage(result); !failure.empty())
+        m_pysrError = failure;
+
+    if (auto parsed = parsePySRJsonTail(m_pysrStreamingOutput))
+    {
+        m_pysrEquations = std::move(*parsed);
+        m_hasUnusedPysrResult = !m_pysrEquations.empty();
+    }
+    else if (m_pysrError.empty())
+    {
+        m_pysrError = "The run finished, but its list of equations could not be read. "
+                      "The raw output below shows what PySR found.";
+    }
+}
 
 void Workbench::runPySR()
 {
@@ -2960,24 +3186,7 @@ void Workbench::renderPySRPanel()
     {
         const auto result = m_pysrJob.takeResult();
         removeTempCsv(m_pysrCsv);
-        // Make sure any final chunk emitted between the last drain
-        // and Done lands in the panel. The result's stdout_text holds
-        // the COMPLETE stream, including what was already drained, so
-        // it replaces the panel text when longer rather than being
-        // appended to it.
-        if (result.stdout_text.size() > m_pysrStreamingOutput.size())
-            m_pysrStreamingOutput = result.stdout_text;
-
-        if (const std::string failure = pysrFailureMessage(result); !failure.empty())
-        {
-            m_pysrError = failure;
-        }
-
-        if (auto parsed = parsePySRJsonTail(m_pysrStreamingOutput))
-        {
-            m_pysrEquations = std::move(*parsed);
-            m_hasUnusedPysrResult = !m_pysrEquations.empty();
-        }
+        takePySRResult(result);
     }
 
     ImGui::TextWrapped(
@@ -3082,22 +3291,8 @@ void Workbench::renderPySRPanel()
                 if (sortSpecs->SpecsDirty && sortSpecs->SpecsCount > 0)
                 {
                     const auto& s = sortSpecs->Specs[0];
-                    std::sort(m_pysrEquations.begin(), m_pysrEquations.end(),
-                        [&](const PySREquation& a, const PySREquation& b) {
-                            const bool asc =
-                                (s.SortDirection == ImGuiSortDirection_Ascending);
-                            switch (s.ColumnIndex)
-                            {
-                                case 0: return asc ? a.complexity < b.complexity
-                                                   : a.complexity > b.complexity;
-                                case 1: return asc ? a.loss < b.loss
-                                                   : a.loss > b.loss;
-                                case 2: return asc ? a.score < b.score
-                                                   : a.score > b.score;
-                                default: return asc ? a.equation < b.equation
-                                                    : a.equation > b.equation;
-                            }
-                        });
+                    sortPySREquations(s.ColumnIndex,
+                                      s.SortDirection == ImGuiSortDirection_Ascending);
                     sortSpecs->SpecsDirty = false;
                 }
             }

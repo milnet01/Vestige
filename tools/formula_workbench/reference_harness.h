@@ -178,15 +178,18 @@ loadReferenceCase(const std::string& path, std::string& errorOut);
 /// substituted; no numerical noise is added. When ``reference_formula``
 /// is set, that formula is evaluated instead, on top of its own library
 /// defaults. Throws if the expression reads a variable nothing defines.
+/// @param[out] cutShort Why the samples cover only part of the sweeps, or
+///        empty: a sweep has a limit of samples per input and in all.
 std::vector<DataPoint>
-synthesizeDataset(const ReferenceCase& c, const FormulaLibrary& library);
+synthesizeDataset(const ReferenceCase& c, const FormulaLibrary& library,
+                  std::string* cutShort = nullptr);
 
 /// @brief Run one reference case end-to-end: synthesize → fit → check.
 ///
 /// Never throws; all failures go into ``result.failures`` with a
 /// short message. A case that can't locate its formula is a
 /// ``failed`` result, not an exception. So is a fit case that sets no
-/// limit on the fit, or whose fit could not run.
+/// limit on the fit, whose fit could not run, or whose sweep was cut short.
 ReferenceResult
 executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library);
 

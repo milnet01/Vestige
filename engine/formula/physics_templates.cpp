@@ -105,17 +105,20 @@ FormulaDefinition PhysicsTemplates::createAerodynamicDrag()
 {
     // F_scalar = 0.5 * Cd * rho * A * vDotN
     // (vec3 direction handled by caller multiplying by surface normal)
+    // The wind's drag, which is linear in speed. The physical law has the speed
+    // squared, so the two agree at 1 m/s and the result's unit is kg/s, not N.
     FormulaDefinition def;
     def.name = "aerodynamic_drag";
     def.category = "wind";
-    def.description = "Aerodynamic drag force magnitude on a surface panel. "
-                      "Multiply result by surface normal for force vector.";
+    def.description = "Wind drag on a surface panel, linear in speed. Multiply by the "
+                      "surface normal for the engine's wind force, or by the speed "
+                      "for the physical drag force in newtons.";
     def.inputs = {
         {"vDotN",       VT::FLOAT, "m/s",   0.0f},
         {"surfaceArea", VT::FLOAT, "m2",    1.0f},
         {"airDensity",  VT::FLOAT, "kg/m3", 1.225f}
     };
-    def.output = {VT::FLOAT, "N"};
+    def.output = {VT::FLOAT, "kg/s"};
     def.coefficients = {{"Cd", 0.47f}};
 
     // 0.5 * Cd * airDensity * surfaceArea * vDotN
@@ -125,7 +128,7 @@ FormulaDefinition PhysicsTemplates::createAerodynamicDrag()
                 binOp("*", var("airDensity"),
                     binOp("*", var("surfaceArea"), var("vDotN")))));
 
-    def.source = "Classical aerodynamics; matches cloth_simulator.cpp implementation";
+    def.source = "Matches EnvironmentForces::getWindForce; cloth_simulator.cpp leaves out airDensity";
     return def;
 }
 
@@ -294,19 +297,8 @@ FormulaDefinition PhysicsTemplates::createGerstnerWave()
                         binOp("*", var("omega"), var("t"))),
                     var("phase"))));
 
-    // APPROXIMATE: use cos() for the derivative-like shape, scaled.
-    // amplitude * cos(k * x - omega * t + phase) produces a phase-shifted
-    // version that's visually similar for surface animation. On many GPUs
-    // sin/cos are the same cost, but this tier exists for the workbench
-    // to curve-fit a polynomial replacement. The real win is a LUT tier.
-    def.expressions[QT::APPROXIMATE] =
-        binOp("*", var("amplitude"),
-            fn("cos",
-                binOp("+",
-                    binOp("-",
-                        binOp("*", var("k"), var("x")),
-                        binOp("*", var("omega"), var("t"))),
-                    var("phase"))));
+    // No APPROXIMATE: FULL has one sin() and no term to drop. A polynomial needs
+    // the angle brought into one turn first and uses it more than once.
 
     def.source = "Gerstner wave equation; matches water_surface.h Wave config";
     return def;
@@ -517,12 +509,10 @@ FormulaDefinition PhysicsTemplates::createHookeSpring()
             binOp("*", var("k"),
                 binOp("-", var("x"), var("restLength"))));
 
-    // APPROXIMATE: linearized for small displacements — k * abs(x - restLength).
-    // Drops the negate (always positive magnitude). Caller applies direction.
+    // APPROXIMATE: k * (restLength - x), the same force without the negate.
     def.expressions[QT::APPROXIMATE] =
         binOp("*", var("k"),
-            fn("abs",
-                binOp("-", var("x"), var("restLength"))));
+            binOp("-", var("restLength"), var("x")));
 
     def.source = "Hooke's law; used in cloth XPBD solver distance constraints";
     return def;
@@ -1040,11 +1030,8 @@ FormulaDefinition PhysicsTemplates::createBloomThreshold()
                 binOp("-", var("luminance"), var("threshold")),
                 var("knee")));
 
-    // APPROXIMATE: hard threshold — max(0, luminance - threshold).
-    // Cheaper but produces a harsh cutoff at the threshold boundary.
-    def.expressions[QT::APPROXIMATE] =
-        binOp("max", lit(0.0f),
-            binOp("-", var("luminance"), var("threshold")));
+    // No APPROXIMATE: the result is a weight that levels off at 1. Without the
+    // division it would grow with the luminance, a different quantity.
 
     def.source = "Soft bloom knee from Karis 2014 (UE4 bloom); common in post-processing";
     return def;
@@ -1181,6 +1168,7 @@ FormulaDefinition PhysicsTemplates::createDofCoC()
     // Circle of confusion diameter for depth of field:
     // CoC = abs(aperture * focalLength * (focusDistance - depth)
     //       / (depth * (focusDistance - focalLength)))
+    // where aperture is the diameter of the lens opening, focalLength / fNumber.
     FormulaDefinition def;
     def.name = "dof_coc";
     def.category = "camera";
@@ -1191,30 +1179,28 @@ FormulaDefinition PhysicsTemplates::createDofCoC()
     };
     def.output = {VT::FLOAT, "m"};
     def.coefficients = {
-        {"aperture",      2.8f},
+        {"fNumber",       2.8f},
         {"focalLength",   0.05f},
         {"focusDistance",  5.0f}
     };
 
-    // abs(aperture * focalLength * (focusDistance - depth)
-    //     / (depth * (focusDistance - focalLength)))
-    def.expressions[QT::FULL] =
-        fn("abs",
+    // Both tiers differ only in what stands for depth in the divisor.
+    const auto cocWithDivisor = [](std::unique_ptr<ExprNode> depthInDivisor)
+    {
+        return fn("abs",
             binOp("/",
-                binOp("*", var("aperture"),
+                binOp("*", binOp("/", var("focalLength"), var("fNumber")),
                     binOp("*", var("focalLength"),
                         binOp("-", var("focusDistance"), var("depth")))),
-                binOp("*", var("depth"),
+                binOp("*", std::move(depthInDivisor),
                     binOp("-", var("focusDistance"), var("focalLength")))));
+    };
+    def.expressions[QT::FULL] = cocWithDivisor(var("depth"));
 
-    // APPROXIMATE: linearized — abs(aperture * (focusDistance - depth) / focusDistance).
-    // Simpler, accurate near focus distance. Drops focalLength terms.
-    def.expressions[QT::APPROXIMATE] =
-        fn("abs",
-            binOp("/",
-                binOp("*", var("aperture"),
-                    binOp("-", var("focusDistance"), var("depth"))),
-                var("focusDistance")));
+    // APPROXIMATE: the depth in the divisor is taken as focusDistance, which
+    // makes the CoC linear in depth. The error is depth / focusDistance - 1:
+    // 5% where depth is 5% off focus.
+    def.expressions[QT::APPROXIMATE] = cocWithDivisor(var("focusDistance"));
 
     def.source = "Thin-lens CoC equation; standard depth of field model";
     return def;

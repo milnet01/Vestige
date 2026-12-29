@@ -925,6 +925,9 @@ protected:
     static constexpr std::size_t VALUE_TYPE_AT = 24;
     static constexpr std::size_t FLAGS_AT = 28;
     static constexpr std::size_t HEADER_BYTES = 32;
+    // The first axis's range, after its name hash.
+    static constexpr std::size_t AXIS_MIN_AT = HEADER_BYTES + 4;
+    static constexpr std::size_t AXIS_MAX_AT = HEADER_BYTES + 8;
     static constexpr std::size_t AXIS_BYTES = 16;
 
     /// The bytes of a table the loader accepts, with this many axes.
@@ -1110,6 +1113,46 @@ TEST(LutLoader, ClampOutOfRange)
     EXPECT_NEAR(atMax, expectedMax, 0.02f);  // Clamped to depth=10
 }
 
+TEST(LutLoader, AnInputThatIsNotANumberGivesTheFirstValue_1704)
+{
+    // fog = exp(-0.01 * distance): 1 at the minimum of each axis.
+    const auto formula = PhysicsTemplates::createExponentialFog();
+    const float notANumber = std::numeric_limits<float>::quiet_NaN();
+    const float infinite = std::numeric_limits<float>::infinity();
+
+    LutLoader line;
+    ASSERT_TRUE(line.loadFromResult(LutGenerator::generate(formula, {{"distance", 0.0f, 100.0f, 16}})));
+    EXPECT_EQ(line.sample1D(notANumber), 1.0f);
+    EXPECT_EQ(line.sample1D(-infinite), 1.0f);
+    EXPECT_NEAR(line.sample1D(infinite), std::exp(-1.0f), 1e-6f);
+
+    LutLoader cube;
+    ASSERT_TRUE(cube.loadFromResult(LutGenerator::generate(
+        formula, {{"distance", 0.0f, 100.0f, 4}, {"b", 0.0f, 1.0f, 2}, {"c", 0.0f, 1.0f, 2}})));
+    EXPECT_EQ(cube.sample3D(notANumber, notANumber, notANumber), 1.0f);
+}
+
+TEST(LutLoader, ATableOverAVerySmallRangeIsSampled_1704)
+{
+    LutLoader loader;
+    ASSERT_TRUE(loader.loadFromResult(LutGenerator::generate(
+        PhysicsTemplates::createExponentialFog(), {{"distance", 0.0f, 1e-11f, 2}},
+        QualityTier::FULL, {{"density", 1e11f}})));
+    EXPECT_NEAR(loader.sample1D(1e-11f), std::exp(-1.0f), 1e-5f);
+}
+
+TEST(LutLoader, ATableIsNotMadeOverARangeItCouldNotBeLoadedWith_1704)
+{
+    const auto formula = PhysicsTemplates::createExponentialFog();
+    for (const float end : {0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN(),
+                            std::numeric_limits<float>::infinity()})
+    {
+        const auto result = LutGenerator::generate(formula, {{"distance", 0.0f, end, 16}});
+        EXPECT_FALSE(result.success) << end;
+        EXPECT_NE(result.errorMessage.find("'distance'"), std::string::npos) << result.errorMessage;
+    }
+}
+
 TEST(LutLoader, EmptyLoaderReturnsZero)
 {
     LutLoader loader;
@@ -1153,6 +1196,21 @@ TEST_F(LutFileTest, RejectsAWrongMagicVersionOrDimensionCount)
     const std::size_t before = Testing::countWarningsContaining(refusal);
     EXPECT_FALSE(loadsWith(table, DIMENSIONS_AT, 4u));
     EXPECT_EQ(Testing::countWarningsContaining(refusal), before + 1);
+}
+
+TEST_F(LutFileTest, RejectsAnAxisRangeThatIsNotFiniteAndRising_1704)
+{
+    constexpr uint32_t NAN_BITS = 0x7FC00000u;
+    constexpr uint32_t INFINITY_BITS = 0x7F800000u;
+    constexpr uint32_t ONE_BITS = 0x3F800000u;
+    constexpr uint32_t MINUS_ONE_BITS = 0xBF800000u;
+    const std::string table = validTable(1);  // from 0 to 100
+    EXPECT_TRUE(loadsWith(table, AXIS_MAX_AT, ONE_BITS)) << "a good range must load";
+    EXPECT_FALSE(loadsWith(table, AXIS_MIN_AT, NAN_BITS));
+    EXPECT_FALSE(loadsWith(table, AXIS_MAX_AT, NAN_BITS));
+    EXPECT_FALSE(loadsWith(table, AXIS_MAX_AT, INFINITY_BITS));
+    EXPECT_FALSE(loadsWith(table, AXIS_MAX_AT, MINUS_ONE_BITS));
+    EXPECT_FALSE(loadsWith(table, AXIS_MAX_AT, 0u)) << "an empty range loaded";
 }
 
 TEST_F(LutFileTest, RejectsAxisSizesWhoseProductOverflows)

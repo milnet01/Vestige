@@ -220,15 +220,18 @@ TEST(EventBusPe4, NestedPublishDoesNotPrematurelyDrain_Pe4)
     bus.subscribe<WindowResizeEvent>([&](const WindowResizeEvent&)
     {
         ++outerCalls;
-        // Reentrant publish + subscribe-during-dispatch. The pending add
-        // must NOT fold into m_listeners until the OUTER publish unwinds —
-        // otherwise the nested publish's loop snapshot would see it and
-        // fire it twice.
+        if (outerCalls > 1)
+        {
+            return;
+        }
         bus.subscribe<WindowResizeEvent>([&](const WindowResizeEvent&)
         {
             ++afterNestedSubCalls;
         });
-        bus.publish(KeyPressedEvent(0, false, 0));  // different type — nested but unrelated
+        // The first nested publish ends while the outer one still runs. Had
+        // its end added the queued subscriber, the second would call it.
+        bus.publish(KeyPressedEvent(0, false, 0));
+        bus.publish(WindowResizeEvent(1, 1));
     });
 
     bus.subscribe<KeyPressedEvent>([&](const KeyPressedEvent&)
@@ -237,7 +240,7 @@ TEST(EventBusPe4, NestedPublishDoesNotPrematurelyDrain_Pe4)
     });
 
     bus.publish(WindowResizeEvent(1, 1));
-    EXPECT_EQ(outerCalls, 1);
+    EXPECT_EQ(outerCalls, 2);
     EXPECT_EQ(innerCalls, 1);
     EXPECT_EQ(afterNestedSubCalls, 0);  // pending — not drained mid-nest
 

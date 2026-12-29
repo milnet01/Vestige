@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1845 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1850 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -21647,7 +21647,7 @@ until every batch is done.
   Priority: 4 — templates cannot run yet (see 23-11); the comment half is C-536 in 3D_E-1294.
   Lanes: scripting.
 
-- 📋 [3D_E-1549] **A failed Windows restart reports that nothing was installed. A Windows update restarts Vestige with the same arguments.**
+- ✅ [3D_E-1549] **A failed Windows restart reports that nothing was installed. A Windows update restarts Vestige with the same arguments.**
   Part 1. A failed Windows restart reports that nothing was installed.
   Where: engine/editor/panels/update_dialog.cpp onInstallDone.
   What: the message assumes apply() replaced the program, true only for AppImage.
@@ -21659,6 +21659,11 @@ until every batch is done.
   Fix: pass the arguments to the helper, quoted safely.
   Done when: a test sees --assets reach the restarted process.
   Review ref: 32-1, 32-2.
+  Shipped 2026-12-29. Proving it on real Windows showed a larger fault: the
+  helper never ran at all. It was started with DETACHED_PROCESS, and without a
+  console Windows PowerShell ends at once with exit code 0. Versions 0.1.76 to
+  0.1.79 all do this, so their Windows users update by hand once. Fixed, with an
+  end-to-end test that starts the helper the way Vestige does.
   **Layman:** Windows can say the update is installed when it was thrown away. After a Windows update your start options are gone.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21678,24 +21683,26 @@ until every batch is done.
   Priority: 2 — damages the installed program, but only on a nearly full disk.
   Lanes: update.
 
-- 📋 [3D_E-1551] **Cancel works during the signature download.**
+- ✅ [3D_E-1551] **Cancel works during the signature download.**
   Where: engine/update/update_service.cpp download.
   What: the progress callback that carries cancel is not passed.
   Fix: forward the cancel answer only.
   Done when: a cancel during the signature transfer ends it.
   Review ref: 32-5.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Cancel does nothing and closing can hang for half a minute on a stalled link.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — a 1 KB download on a stalled link.
   Lanes: update.
 
-- 📋 [3D_E-1552] **Starting a second copy never deletes an update in progress.**
+- ✅ [3D_E-1552] **Starting a second copy never deletes an update in progress.**
   Where: engine/update/update_installer.cpp sweepStaleUpdateFiles.
   What: another copy's live staging folder or .part file is removed.
   Fix: hold a lock file while updating, or sweep only old entries.
   Done when: a sweep during a staged update leaves it intact.
   Review ref: 32-6.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Opening a second Vestige while the first updates can break that update.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24146,19 +24153,20 @@ until every batch is done.
   Priority: 3 — shipped presets are unreachable.
   Lanes: formula, tools.
 
-- 📋 [3D_E-1701] **Convergence and R-squared are judged relative to the size of the data.**
+- ✅ [3D_E-1701] **Convergence and R-squared are judged relative to the size of the data.**
   Where: engine/formula/curve_fitter.cpp gradient test and computeStatistics.
   What: Absolute limits.
   Fix: Scale both by the data’s magnitude.
   Done when: The stokes_drag case with mu doubled recovers mu and reports honest R².
   Review ref: 33-7.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Fitting very small values can report a perfect fit while the coefficient is far off.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — silently wrong fit, small magnitudes only.
   Lanes: formula.
 
-- 📋 [3D_E-1702] **The fast depth-of-field formula agrees with the full one near focus. The blur size uses the lens opening diameter computed from the f-number. The drag formula has a correct unit and states truthfully what it matches.**
+- ✅ [3D_E-1702] **The fast depth-of-field formula agrees with the full one near focus. The blur size uses the lens opening diameter computed from the f-number. The drag formula has a correct unit and states truthfully what it matches.**
   Part 1. The fast depth-of-field formula agrees with the full one near focus.
   Where: engine/formula/physics_templates.cpp createDofCoc APPROXIMATE.
   What: Drops f/(S-f).
@@ -24175,30 +24183,33 @@ until every batch is done.
   Fix: Square the speed for N, or correct source and unit.
   Done when: Unit, source text and a numeric test agree.
   Review ref: 33-14, 33-15, 33-18.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** The fast version of the blur-size formula is wrong by a large factor. The depth-of-field formula gives blur far too large, and a smaller lens opening blurs more. A drag formula claims to match the cloth code and does not.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — exported formula wrong; no engine consumer.
   Lanes: formula.
 
-- 📋 [3D_E-1703] **Every fast tier approximates the same quantity as the full formula.**
+- ✅ [3D_E-1703] **Every fast tier approximates the same quantity as the full formula.**
   Where: engine/formula/physics_templates.cpp bloom_threshold, hooke_spring, gerstner_wave APPROXIMATE.
   What: Bloom is a different curve; spring loses sign; wave is shifted a quarter.
   Fix: Correct or remove those tiers.
   Done when: A parity test bounds FULL against APPROXIMATE for each.
   Review ref: 33-16.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Some fast versions of formulas give very different answers.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — wrong results if the tier is used.
   Lanes: formula.
 
-- 📋 [3D_E-1704] **A lookup table with bad bounds is refused and a bad input returns a boundary value.**
+- ✅ [3D_E-1704] **A lookup table with bad bounds is refused and a bad input returns a boundary value.**
   Where: engine/formula/lut_loader.cpp loadFromFile, toIndex.
   What: No finiteness check.
   Fix: Require finite max > min; map NaN input to the minimum.
   Done when: Tests with NaN bounds and NaN input pass.
   Review ref: 33-19.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** A damaged lookup table would give nonsense values.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24225,7 +24236,7 @@ until every batch is done.
   Priority: 2 — crash from an ordinary action.
   Lanes: tools, formula.
 
-- 📋 [3D_E-1706] **The dumped library contains the fitted formulas the user gives it. The Workbench can open a formula library file.**
+- ✅ [3D_E-1706] **The dumped library contains the fitted formulas the user gives it. The Workbench can open a formula library file.**
   Part 1. The dumped library contains the fitted formulas the user gives it.
   Where: tools/formula_workbench/benchmark.cpp runDumpLibraryCli; README.md.
   What: No way to merge fits.
@@ -24237,6 +24248,7 @@ until every batch is done.
   Fix: Add Open library and a command line option.
   Done when: A loaded formula appears and can be fitted.
   Review ref: 36-6, 36-7.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Following the instructions saves a formula file without the fitted values. The window cannot open your own formula library although the instructions say it can.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24263,7 +24275,7 @@ until every batch is done.
   Priority: 2 — crash and lost history, narrow trigger.
   Lanes: tools, formula.
 
-- 📋 [3D_E-1708] **Changing the data discards the old fit. Validation scores the same kind of fit that is exported. The fitted curve is drawn at the values the data was taken at, and says which. The error-limit message appears only for a scored fit.**
+- ✅ [3D_E-1708] **Changing the data discards the old fit. Validation scores the same kind of fit that is exported. The fitted curve is drawn at the values the data was taken at, and says which. The error-limit message appears only for a scored fit.**
   Part 1. Changing the data discards the old fit.
   Where: tools/formula_workbench/workbench.cpp data writers.
   What: Fit outlives its data.
@@ -24285,13 +24297,14 @@ until every batch is done.
   Fix: Require a scored fit.
   Done when: A nan row shows no green line.
   Review ref: 36-9, 36-10, 36-13, 36-14.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** After changing data the old results stay on screen and can be saved against the new data. With weighting or limits on, the validation panel tests a different model. A good fit can be drawn far from its own data points. A failed fit can show a green "within the error limit".
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — misleads and poisons later seeding.
   Lanes: tools, formula.
 
-- 📋 [3D_E-1709] **Sampling a reference curve warns or refuses when it would be cut short. Symbolic regression results with non-finite numbers are still listed, and a parse failure is shown. A fit that was refused is reported with its real reason. A CSV saved with a byte-order mark loads with correct column names.**
+- ✅ [3D_E-1709] **Sampling a reference curve warns or refuses when it would be cut short. Symbolic regression results with non-finite numbers are still listed, and a parse failure is shown. A fit that was refused is reported with its real reason. A CSV saved with a byte-order mark loads with correct column names.**
   Part 1. Sampling a reference curve warns or refuses when it would be cut short.
   Where: tools/formula_workbench/reference_harness.cpp sweepRecurse; workbench.cpp sampleReferenceCurve.
   What: No truncation result.
@@ -24315,6 +24328,7 @@ until every batch is done.
   Review ref: 36-15, 36-16, 36-17, 36-19.
   Checked 2026-12-28 against the code: part 3 is done (77eeb6f0);
   nothing found for parts 1, 2 and 4.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Sampling can cover only part of the range without saying so. The results table can stay empty with no message. The benchmark calls a failed fit a perfect one. Files saved by Excel as UTF-8 are not recognised.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24355,7 +24369,7 @@ until every batch is done.
   Priority: 3 — Left over from batch 17.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1713] **Tests of the script compiler and its limits fail when a limit or loop rule breaks.**
+- ✅ [3D_E-1713] **Tests of the script compiler and its limits fail when a limit or loop rule breaks.**
   Part 1. The deep-chain cycle test makes the compiler walk the whole chain and succeed.
   Where: tests/test_script_compiler.cpp DeepPureChainNoStackOverflow_Sc7
   What: Chain is wired in add order, so depth stays one. Overlaps 3D_E-1318 T-178 (do together).
@@ -24384,13 +24398,14 @@ until every batch is done.
   Review ref: F573, F574, F576, F578, F579 (review-tests 2026-12-24, confirmed by reading; no break was run).
   2026-12-28: parts 1 and 2 are done (9ec57397). The other parts stay
   open.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Script loops and runaway-script limits could break unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — only guard.
   Lanes: tests, scripting.
 
-- 📋 [3D_E-1714] **Tests of script events and switches prove which node ran.**
+- ✅ [3D_E-1714] **Tests of script events and switches prove which node ran.**
   Part 1. Script event tests prove that the node wired after an event runs, and does not run on a mismatch.
   Where: tests/test_scripting_system_bridge.cpp
   What: No assertion on anything downstream of a real event.
@@ -24407,6 +24422,7 @@ until every batch is done.
   Fix: Wire only Case 2, or give each sink a visible effect.
   Done when: the test fails with value 2 routed to Case 0 and passes without it.
   Review ref: F580, F581, F598 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Game events could stop running scripts, or a switch take the wrong branch, unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24479,7 +24495,7 @@ until every batch is done.
   Priority: 3 — the only tests of those safeguards never run.
   Lanes: tests, tools, ci, audio.
 
-- 📋 [3D_E-1718] **Tests of the audit detectors fail when a switch, filter or threshold breaks.**
+- ✅ [3D_E-1718] **Tests of the audit detectors fail when a switch, filter or threshold breaks.**
   Part 1. The exclude-filter test fails when already-excluded tokens are proposed.
   Where: tools/audit/tests/test_propose_fixes.py test_skips_tokens_already_in_existing_exclude
   What: Bare name never appears.
@@ -24516,13 +24532,14 @@ until every batch is done.
   Fix: Put a rule and a run in the payload.
   Done when: the test fails with the version check deleted and passes with it.
   Review ref: F688, F735, F736, F744, F745, F746, F747 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** The audit tool could report the wrong things unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — only guard.
   Lanes: tests, tools, audit.
 
-- 📋 [3D_E-1719] **Tests of vulnerability lookups cover bad keys, expired answers and failed lookups.**
+- ✅ [3D_E-1719] **Tests of vulnerability lookups cover bad keys, expired answers and failed lookups.**
   Part 1. The key-shape test is rejected for its characters, not its length.
   Where: tools/audit/tests/test_tier5_nvd.py test_crlf_injection_rejected
   What: The input is rejected for length.
@@ -24539,13 +24556,14 @@ until every batch is done.
   Fix: Make urlopen raise, pass config.add_gap, assert a failed gap.
   Done when: the test fails with the failure gap call removed and passes with it.
   Review ref: F713, F714, F716 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Old or missing vulnerability answers could pass unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — only guard of expiry.
   Lanes: tests, tools, audit.
 
-- 📋 [3D_E-1720] **Tests of a crashed or interrupted audit fail when the result is misreported.**
+- ✅ [3D_E-1720] **Tests of a crashed or interrupted audit fail when the result is misreported.**
   Part 1. The unwritable-output test reaches the write.
   Where: tools/audit/tests/test_not_checked.py test_unwritable_compile_db_falls_back
   What: Returns None for the parse error.
@@ -24572,6 +24590,7 @@ until every batch is done.
   Fix: assert load_suppressions(tmp_path) == {both keys} after two saves.
   Done when: the test fails with the key written behind # and passes without it.
   Review ref: F715, F717, F718, F719, F720 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** A crashed audit step could look clean, or throw away results, unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24597,7 +24616,7 @@ until every batch is done.
   Priority: 2 — flaky test can block a push.
   Lanes: tests, motion matching.
 
-- 📋 [3D_E-1722] **Tests of events, cameras, captions and pressure plates fail when those break.**
+- ✅ [3D_E-1722] **Tests of events, cameras, captions and pressure plates fail when those break.**
   Part 1. The nested-publish test fails if the event bus applies queued subscribers before the outermost publish ends.
   Where: tests/test_event_bus.cpp NestedPublishDoesNotPrematurelyDrain_Pe4; engine/core/event_bus.h DispatchScope
   What: the nested event is a different type, so an early drain is never observed
@@ -24624,13 +24643,14 @@ until every batch is done.
   Fix: press the source with a box, assert active, then clone
   Done when: the test fails when clone copies m_activated
   Review ref: F17, F34, F174, F325, F326 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Event order, nested cameras, the captions switch and pressure plates could break unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — only nested-drain guard.
   Lanes: tests, event bus, scene, settings accessibility.
 
-- 📋 [3D_E-1723] **Tests of bloom, light through skin, light units and bounce light check the shipped shaders.**
+- ✅ [3D_E-1723] **Tests of bloom, light through skin, light units and bounce light check the shipped shaders.**
   Part 1. The shipped bloom combine step is compared with its CPU reference.
   Where: tests/test_bloom_downsample_karis.cpp; assets/shaders/bloom_downsample.frag.glsl main()
   What: only the CPU header is tested; no production code calls it
@@ -24657,13 +24677,14 @@ until every batch is done.
   Fix: use beginCascade(1) and query object and layer of GL_COLOR_ATTACHMENT0
   Done when: the test fails when beginCascade stops attaching flux
   Review ref: F47, F48, F49, F50, F243 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Lighting could change on screen while the tests still pass.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — shader step unguarded.
   Lanes: tests, renderer bloom, renderer materials, renderer lighting.
 
-- 📋 [3D_E-1724] **Tests of batching, motion blur data and views run the code the renderer uses.**
+- ✅ [3D_E-1724] **Tests of batching, motion blur data and views run the code the renderer uses.**
   Part 1. The batching tests exercise the grouping the renderer really uses.
   Where: tests/test_instanced_rendering.cpp; engine/renderer/renderer.cpp buildInstanceBatches
   What: a hand-kept mirror is tested; the scene draw threshold is untested
@@ -24692,13 +24713,14 @@ until every batch is done.
   Review ref: F67, F68, F69, F194, F224 (review-tests 2026-12-24, confirmed by reading; no break was run).
   Checked 2026-12-28 against the code: part 2 is done in part
   (3abefca3); nothing found for the others.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Objects could be drawn wrongly while the tests still pass.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — test-only copy.
   Lanes: tests, renderer instancing, renderer taa, renderer probes.
 
-- 📋 [3D_E-1725] **Tests of sky, water, reflections and fog prove the graphics card did the work.**
+- ✅ [3D_E-1725] **Tests of sky, water, reflections and fog prove the graphics card did the work.**
   Part 1. The GPU sky tests fail when the GPU conversion did not run.
   Where: tests/test_equirect_to_cubemap.cpp
   What: fallback hides failure, including the clamp test
@@ -24720,13 +24742,14 @@ until every batch is done.
   Fix: use the 60 degree view and expect 1.0
   Done when: the test fails without the max()
   Review ref: F225, F226, F227, F260 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Sky, water or reflections could go wrong unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — only GPU conversion tests.
   Lanes: tests, renderer sky, renderer water, renderer ibl.
 
-- 📋 [3D_E-1726] **Physics tests prove that bodies move, turn and stay joined as asked.**
+- ✅ [3D_E-1726] **Physics tests prove that bodies move, turn and stay joined as asked.**
   Part 1. The kinematic tests require physics steps to happen at high frame rates.
   Where: tests/test_rigid_body.cpp KinematicTrack / driveKinematic
   What: no assertion that any frame stepped
@@ -24748,13 +24771,14 @@ until every batch is done.
   Fix: use a compound rotation near Y = 90 with X and Z turns; confirm red against a round-trip version
   Done when: the test fails when the override is built from Euler angles
   Review ref: F88, F89, F90, F91 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Pushes, turns and breakable joints could stop working unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — no other accumulation test.
   Lanes: tests, physics.
 
-- 📋 [3D_E-1727] **Tests of curves, tweens and matched walking fail when the motion is wrong.**
+- ✅ [3D_E-1727] **Tests of curves, tweens and matched walking fail when the motion is wrong.**
   Part 1. The spline test checks a curved point between control points.
   Where: tests/test_catmull_rom_spline.cpp
   What: knots, two-point midpoint and continuity only
@@ -24791,13 +24815,14 @@ until every batch is done.
   Fix: assert world displacement and facing against wish for the turning case too
   Done when: the test fails when the figure circles with its parent
   Review ref: F124, F125, F126, F138, F139, F140, F156 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Characters and moving objects could move wrongly unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — only shape test.
   Lanes: tests, utils spline, animation tween, motion matching.
 
-- 📋 [3D_E-1728] **Tests of reaching limbs and turning heads use real poses.**
+- ✅ [3D_E-1728] **Tests of reaching limbs and turning heads use real poses.**
   Part 1. The ankle test checks the sole matches the slope.
   Where: tests/test_ik_solver.cpp SlopedGroundAlignsAnkle
   What: asserts only "not identity" (roadmap 3D_E-1005 covers flipped normal, not this)
@@ -24824,13 +24849,14 @@ until every batch is done.
   Fix: EXPECT_NEAR(angle, 45 degrees)
   Done when: the test fails when the anti-parallel branch returns the input
   Review ref: F158, F159, F160, F161, F162 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Arms, feet and heads could miss their target unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — production two-bone path unguarded.
   Lanes: tests, animation ik.
 
-- 📋 [3D_E-1729] **Cloth tests prove the cloth really touches what it falls on.**
+- ✅ [3D_E-1729] **Cloth tests prove the cloth really touches what it falls on.**
   Part 1. The cylinder test checks particles that are really at the cylinder.
   Where: tests/test_cloth_simulator.cpp CylinderColliderPushesParticlesOut
   What: assert is skipped for particles below the base
@@ -24852,6 +24878,7 @@ until every batch is done.
   Fix: drain glGetError, call reset, expect GL_NO_ERROR
   Done when: the test fails without the m_initialized guard
   Review ref: F273, F274, F275, F287 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Cloth could fall through objects unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24913,7 +24940,7 @@ until every batch is done.
   Priority: 2 — only test of this limit; 256 MiB default cap still applies.
   Lanes: tests, audio, acoustics, materials.
 
-- 📋 [3D_E-1733] **Tests of echo, muffling, footsteps and silence after Play fail when those break.**
+- ✅ [3D_E-1733] **Tests of echo, muffling, footsteps and silence after Play fail when those break.**
   Part 1. A reverb selection test puts the winning zone somewhere other than first.
   Where: tests/test_reverb_zone_select.cpp WinnerIsTheHighestWeightedZone
   What: in every case the heaviest zone is listed first.
@@ -24945,6 +24972,7 @@ until every batch is done.
   Fix: run long enough, or with a larger dt, that the dropped overshoot costs several steps.
   Done when: the test fails with m_distance reset to 0 on a step and passes without it.
   Review ref: F354, F355, F356, F372, F390, F336 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Sounds could be wrong or keep playing unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -25041,7 +25069,7 @@ until every batch is done.
   Priority: 3 — only test of the opt-out.
   Lanes: tests, scene2d, sprites, scene.
 
-- 📋 [3D_E-1737] **Tests of wind, plants and landscape blending check what the engine really draws.**
+- ✅ [3D_E-1737] **Tests of wind, plants and landscape blending check what the engine really draws.**
   Part 1. The wind force test fails when wind produces no force.
   Where: tests/test_environment_forces.cpp WindForceProportionalToArea
   What: a zero force satisfies both wind-force tests; nothing in the engine calls getWindForce yet.
@@ -25073,13 +25101,14 @@ until every batch is done.
   Fix: call update() at least 60 times.
   Done when: the test fails when readGpuVram throws and passes without it.
   Review ref: F335, F337, F475, F476, F477, F517 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Wind, grass and ground textures could change unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — only test of getWindForce; no engine caller.
   Lanes: tests, environment, wind, scatter.
 
-- 📋 [3D_E-1738] **Tests of grouping, wall openings and paths check the shape that results.**
+- ✅ [3D_E-1738] **Tests of grouping, wall openings and paths check the shape that results.**
   Part 1. Grouping tests check that the chosen objects end up in the new group.
   Where: tests/test_entity_actions.cpp EntityActionsGroup
   What: a no-op execute() passes.
@@ -25096,6 +25125,7 @@ until every batch is done.
   Fix: on a horizontal path assert the edge pair is 2*halfWidth apart and perpendicular to travel.
   Done when: the test fails with pathRight returning +X and passes without it.
   Review ref: F534, F550, F552 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** Doorways, groups or paths could come out wrong unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -25323,6 +25353,8 @@ until every batch is done.
   Shipped 2026-12-27. scripts/wintest_update_swap.sh on real Windows 10:
   10 checks failed before the fix, all pass after. 0.1.76 cannot be fixed
   from here, so its Windows users update by hand once (CHANGELOG).
+  Corrected 2026-12-29: this fixed one of two faults. The helper in 0.1.77 to
+  0.1.79 still never ran, so updating did not work there either (3D_E-1549).
   **Layman:** On Windows, pressing Update closed Vestige and started the same old version again.
   Kind: fix.
   Source: in-session-2026-12-27 wintest update check before release 0.1.77.
@@ -25714,7 +25746,7 @@ until every batch is done.
   Priority: 2 — the settings page cannot be reached before a first run.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1786] **A reference case with a missing input is reported, and string-table tests clean up after themselves.**
+- ✅ [3D_E-1786] **A reference case with a missing input is reported, and string-table tests clean up after themselves.**
   Part 1. A reference case with a missing input is reported.
   Where: tools/formula_workbench/reference_harness.cpp.
   What: it evaluates formulas without catching the evaluator's errors.
@@ -25724,6 +25756,7 @@ until every batch is done.
   Done when: a run leaves none.
   Checked 2026-12-28 against the code: part 1 is done (f207c4ae); part 2
   is open: test_string_table.cpp leaves files behind.
+  Shipped 2026-12-29: reviewed and joined into main.
   **Layman:** A faulty check file could stop a developer tool, and some tests leave files behind.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -25845,6 +25878,70 @@ until every batch is done.
   **Layman:** Warnings can end up in the middle of a result another program reads.
   Kind: review-fix.
   Source: review-lane-upd-2026-12-29.
+
+- 📋 [3D_E-1846] **A real Windows copy of Vestige updates itself from one release to the next.**
+  Where: engine/update/update_installer.cpp; scripts/wintest_update_swap.sh.
+  What: the end-to-end test uses a stand-in program. No real vestige.exe has
+  updated itself on Windows. The script also tests the 0.1.76 helper by
+  default, though no helper released up to 0.1.79 can run.
+  Fix: on the Windows computer, install the first release that holds the
+  3D_E-1549 fix and press Update now once the release after it is out. Make
+  the script default to the newest release with a helper that runs.
+  Done when: that real update is seen to work, with the user's files kept.
+  **Layman:** Prove with the real program that pressing Update on Windows works, from the next release to the one after it.
+  Kind: test.
+  Source: in-session-2026-12-29.
+  Priority: 2 — the Windows update has failed in every release so far.
+  Lanes: update.
+
+- 📋 [3D_E-1847] **Vestige says so when an update on Windows started it without your options.**
+  Where: engine/update/update_installer.cpp, the swap helper.
+  What: when the new version cannot start with the user's options, the helper
+  starts it without them and nothing tells the user.
+  Done when: the user sees one line naming the dropped options.
+  **Layman:** After some updates Vestige could start without the options you gave it, and not tell you.
+  Kind: enhancement.
+  Source: in-session-2026-12-29.
+  Priority: 4 — rare, and the update itself works.
+  Lanes: update.
+
+- 📋 [3D_E-1848] **Starting Vestige on Windows opens no extra black text window.**
+  Where: app/CMakeLists.txt; vestige is built as a console program.
+  What: Windows opens a console window beside the editor when it is started
+  from Explorer or a shortcut.
+  Fix: build it as a window program that still prints when started from a
+  command line, since the tests and scripts read its output.
+  Done when: a double-click shows only the editor, and --help still prints in
+  a command window.
+  **Layman:** On Windows, a black text window opens beside Vestige. It should not.
+  Kind: ux.
+  Source: in-session-2026-12-29.
+  Priority: 3 — every Windows user sees it, and the installer will bring more of them.
+  Lanes: app, packaging.
+
+- 📋 [3D_E-1849] **A fit that no coefficient can change is not called converged.**
+  Where: engine/formula/curve_fitter.cpp, the gradient check.
+  What: found by reading, not reproduced. Where no coefficient changes the
+  prediction, such as an offset starting at 0 beside values of a million, the
+  gradient is zero and the fit says converged at its starting values.
+  Done when: such a fit reports that the data cannot show the coefficient, or
+  the case is refuted by a test.
+  **Layman:** The Formula Workbench could say a fit worked when it never moved from the start.
+  Kind: fix.
+  Source: in-session-2026-12-29.
+  Priority: 4 — rare, not reproduced.
+  Lanes: formula.
+
+- 📋 [3D_E-1850] **Opening a library keeps the inputs chosen for the plot and the weighted fit.**
+  Where: tools/formula_workbench/workbench.cpp addLibrary.
+  What: a library that replaces the selected formula sets the plotted input and
+  the weighted-fit input back to the formula's first one.
+  Done when: both stay when the new formula still has them.
+  **Layman:** Opening a formula library can quietly change which value the Workbench plots.
+  Kind: fix.
+  Source: in-session-2026-12-29.
+  Priority: 4 — two clicks put it back.
+  Lanes: tools, formula.
 
 ## 0.3.0 — An editor a builder can use
 
@@ -30043,6 +30140,8 @@ The rendering research update (Phase 13 "2026-04 Research Update") makes pixels 
   belongs to the first caller. Fix both in that change, with tests in
   tests/test_ik_solver.cpp for uneven ground and the flipped normal.
   CPU / GPU placement: CPU, unchanged.
+  Added 2026-12-29: solveFootIK turns the ankle by its rotation from before the
+  leg moved, so a bent leg's sole does not match the slope.
   **Layman:** Characters' feet would not bend their knees on uneven ground, but nothing in the engine uses foot placement yet.
   Kind: fix.
   Source: review-readability 2026-10-31 at 7b2a81d (3D_E-0874 lane-06, lane-09).
@@ -30198,7 +30297,16 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
 - 📋 [3D_E-S0802] **Steam achievements (if applicable)**
   Kind: implement.
 
-- 📋 [3D_E-S0803] **Installer/packaging for Windows**
+- 🚧 [3D_E-S0803] **Installer/packaging for Windows**
+  User, 2026-12-29: Windows gets an installer, offered both as an .exe and
+  as a .msi, each with an install wizard "with all the relevant options that
+  go with that". Linux keeps the AppImage as its easy route.
+  To settle in the spec: who it installs for and where, what the updater does
+  with an installed copy, and what uninstalling leaves behind.
+  Done when: on the Windows computer each installer installs, starts,
+  updates and uninstalls Vestige, and no file the user made is lost.
+  **Layman:** On Windows, a normal setup program puts Vestige on the computer, with a Start menu entry and a clean uninstall.
+  Source: user-request-2026-12-29.
   Kind: implement.
 
 - 📋 [3D_E-S0804] **Linux AppImage or Flatpak packaging**
@@ -30950,7 +31058,7 @@ Biblical rendition of the Tabernacle as described in Exodus 25-40.
   Source: user-request-2026-12-28.
   Lanes: renderer.
 
-- 📋 [3D_E-1842] **Living NPCs, step 1: how people in a game world can notice, remember, feel and react, cheaply.**
+- ✅ [3D_E-1842] **Living NPCs, step 1: how people in a game world can notice, remember, feel and react, cheaply.**
   User, 2026-12-29: people in open worlds "don't react or behave in a way
   that is relevant to what is happening or relevant to how the player is
   behaving"; "give NPCs AI and memory", "extremly light weight", with
@@ -30973,6 +31081,9 @@ Biblical rendition of the Tabernacle as described in Exodus 25-40.
   routines, reputation, witnesses).
   Done when: a written comparison with sources recommends one design, a time
   and memory budget per frame, and says whether a spec is needed.
+  Shipped 2026-12-29: docs/research/living_npcs_research.md recommends one
+  design with its budgets, and says one spec is needed before the reactions are
+  built. Building waits for the user's go-ahead.
   **Layman:** Find out how to give the people in a game a memory, a personality and moods, so they react to what happens and to how you play, without slowing the game.
   Kind: research.
   Source: user-request-2026-12-29.

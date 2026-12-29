@@ -59,17 +59,21 @@ TEST_F(WaterRendererGlState, RenderLeavesTheCallersDepthMask)
     const std::vector<WaterRenderItem> items = {{&surface, glm::mat4(1.0f)}};
     Camera camera;
 
-    glDepthMask(GL_FALSE);
+    // Both ways: the pass itself turns depth writes off.
+    for (const GLboolean callersMask : {GLboolean{GL_FALSE}, GLboolean{GL_TRUE}})
     {
-        // llvmpipe keeps process-lifetime pipe state from the first draw: not ours.
-        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
-        water.render(items, camera, 1.0f, camera.getProjectionMatrix(1.0f), 0.0f,
-                     glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f), 0);
-    }
+        glDepthMask(callersMask);
+        {
+            // llvmpipe keeps process-lifetime pipe state from the first draw: not ours.
+            Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+            water.render(items, camera, 1.0f, camera.getProjectionMatrix(1.0f), 0.0f,
+                         glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f), 0);
+        }
 
-    GLboolean depthMask = GL_TRUE;
-    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
-    EXPECT_EQ(depthMask, GL_FALSE) << "depth writes were turned back on";
+        GLboolean depthMask = GL_FALSE;
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+        EXPECT_EQ(depthMask, callersMask);
+    }
     water.shutdown();
 }
 

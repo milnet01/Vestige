@@ -12,6 +12,9 @@
 #include "formula/formula_preset.h"
 #include "formula/physics_templates.h"
 
+#include <cmath>
+#include <limits>
+
 using namespace Vestige;
 
 // ---------------------------------------------------------------------------
@@ -673,4 +676,210 @@ TEST(CurveFitter, AFormulaTheDataCannotEvaluateIsReportedNotThrown_1119)
                 << result.statusMessage;
         }
     }
+}
+
+namespace
+{
+
+/// The Stokes drag of dust in slow air: forces near 1e-10 N. @a noise is the
+/// relative error of every other row, up and down in turn.
+std::vector<DataPoint> dustDrag(float mu, float noise)
+{
+    const float radius = 1e-6f;
+    std::vector<DataPoint> data;
+    for (int i = 1; i <= 20; ++i)
+    {
+        const float velocity = 0.005f * static_cast<float>(i);
+        const float force = 6.0f * 3.14159265f * mu * radius * velocity;
+        const float error = i % 2 == 0 ? noise : -noise;
+        data.push_back({{{"velocity", velocity}, {"radius", radius}}, force * (1.0f + error)});
+    }
+    return data;
+}
+
+} // namespace
+
+// Fixed limits stopped this fit on its starting value and called it perfect.
+TEST(CurveFitter, VerySmallValuesAreFitted_1701)
+{
+    const FormulaDefinition drag = PhysicsTemplates::createStokesDrag();
+    const float mu = 2.0f * drag.coefficients.at("mu");
+
+    const FitResult exact = CurveFitter::fit(drag, dustDrag(mu, 0.0f), drag.coefficients);
+    EXPECT_TRUE(exact.converged) << exact.statusMessage;
+    EXPECT_NEAR(exact.coefficients.at("mu"), mu, 1e-5f * mu);
+    EXPECT_GT(exact.rSquared, 0.99999f);
+
+    const FitResult noisy = CurveFitter::fit(drag, dustDrag(mu, 0.02f), drag.coefficients);
+    EXPECT_TRUE(noisy.converged) << noisy.statusMessage;
+    EXPECT_NEAR(noisy.coefficients.at("mu"), mu, 0.01f * mu);
+    EXPECT_GT(noisy.rSquared, 0.99f);
+    EXPECT_LT(noisy.rSquared, 0.9999f);
+}
+
+TEST(CurveFitter, RSquaredOfVerySmallValuesIsHonest_1701)
+{
+    const FormulaDefinition drag = PhysicsTemplates::createStokesDrag();
+    const float mu = 2.0f * drag.coefficients.at("mu");
+    FitResult half;
+    half.coefficients = drag.coefficients;  // half the viscosity the data has
+    ASSERT_TRUE(CurveFitter::rescore(drag, dustDrag(mu, 0.0f), half));
+    EXPECT_LT(half.rSquared, 0.5f);
+
+    // Rows that are all equal have no spread to explain, at any size.
+    std::vector<DataPoint> equal = dustDrag(mu, 0.0f);
+    for (DataPoint& point : equal)
+        point = equal.back();
+    ASSERT_TRUE(CurveFitter::rescore(drag, equal, half));
+    EXPECT_EQ(half.rSquared, 0.0f);
+    half.coefficients["mu"] = mu;
+    ASSERT_TRUE(CurveFitter::rescore(drag, equal, half));
+    EXPECT_EQ(half.rSquared, 1.0f);
+}
+
+// At the bottom of a noisy curve every step is worse by a rounding error.
+TEST(CurveFitter, ANoisyFitAtItsBestValuesHasConverged_1701)
+{
+    const auto line = makeFormula("affine", {{"x", FormulaValueType::FLOAT, "", 0.0f}},
+                                  {{"a", 1.0f}, {"b", 0.0f}},
+                                  binOp("+", binOp("*", var("a"), var("x")), var("b")));
+    for (const float size : {1e-6f, 1.0f, 1e5f})
+    {
+        SCOPED_TRACE(size);
+        std::vector<DataPoint> data;
+        for (int i = 0; i < 15; ++i)
+        {
+            const float x = 0.5f * static_cast<float>(i);
+            const float error = i % 2 == 0 ? 0.3f : -0.3f;
+            data.push_back({{{"x", x}}, size * (2.5f * x + 1.0f + error)});
+        }
+        const FitResult result = CurveFitter::fit(line, data, {{"a", size}, {"b", 0.0f}});
+        EXPECT_TRUE(result.converged) << result.statusMessage;
+        EXPECT_NEAR(result.coefficients.at("a"), 2.5f * size, 0.02f * size);
+    }
+}
+
+// The square of these slopes is too large, or too small, for a float.
+TEST(CurveFitter, VeryLargeAndVerySmallSlopesAreFitted_1701)
+{
+    const auto slope = makeFormula("slope", {{"x", FormulaValueType::FLOAT, "", 0.0f}},
+                                   {{"c", 1.0f}}, binOp("*", var("c"), var("x")));
+    for (const float size : {1e30f, 1e20f, 1e-23f, 1e-30f})
+    {
+        SCOPED_TRACE(size);
+        std::vector<DataPoint> data;
+        for (int i = 1; i <= 10; ++i)
+        {
+            const float x = size * static_cast<float>(i);
+            data.push_back({{{"x", x}}, 2.0f * x});
+        }
+        const FitResult result = CurveFitter::fit(slope, data, {{"c", 1.0f}});
+        EXPECT_TRUE(result.converged) << result.statusMessage;
+        EXPECT_NEAR(result.coefficients.at("c"), 2.0f, 1e-5f);
+    }
+}
+
+TEST(CurveFitter, ADerivativeThatIsNotFiniteFailsTheFit_1701)
+{
+    const auto slope = makeFormula("slope", {{"x", FormulaValueType::FLOAT, "", 0.0f}},
+                                   {{"c", 1.0f}}, binOp("*", var("c"), var("x")));
+    // The largest float: the least increase of c makes the product infinite.
+    const std::vector<DataPoint> data = {{{{"x", std::numeric_limits<float>::max()}}, 1e38f}};
+    const FitResult result = CurveFitter::fit(slope, data, {{"c", 1.0f}});
+    EXPECT_FALSE(result.converged) << result.statusMessage;
+    EXPECT_NE(result.statusMessage.find("not finite"), std::string::npos) << result.statusMessage;
+}
+
+// Below zero the Schlick curve has a pole in the data, and the search is stuck
+// on the wrong side of it: only a step too small to matter leaves the error as
+// it is.
+TEST(CurveFitter, AFitThatIsStuckFarFromTheAnswerHasNotConverged_1701)
+{
+    const FormulaDefinition schlick = PhysicsTemplates::createSchlickGeometry();
+    std::vector<DataPoint> data;
+    for (int i = 0; i <= 20; ++i)
+    {
+        const float cosine = static_cast<float>(i) / 20.0f;
+        data.push_back({{{"NdotV", cosine}}, cosine / (cosine * (1.0f - 0.125f) + 0.125f)});
+    }
+    const FitResult stuck = CurveFitter::fit(schlick, data, {{"k", -3.0f}});
+    EXPECT_FALSE(stuck.converged) << stuck.statusMessage << ", k = " << stuck.coefficients.at("k");
+
+    const FitResult found = CurveFitter::fit(schlick, data, {{"k", 1e4f}});
+    EXPECT_TRUE(found.converged) << found.statusMessage;
+    EXPECT_NEAR(found.coefficients.at("k"), 0.125f, 1e-4f);
+}
+
+// The offset is lost in the rounding of the total error, not in its own points.
+TEST(CurveFitter, ASmallOffsetBesideLargeValuesIsFitted_1701)
+{
+    const auto formula = makeFormula("offset_square", {{"x", FormulaValueType::FLOAT, "", 0.0f}},
+        {{"a", 1.0f}, {"b", 0.0f}},
+        binOp("+", binOp("*", var("a"), binOp("*", var("x"), var("x"))), var("b")));
+    std::vector<DataPoint> data;
+    for (int i = 0; i < 20; ++i)
+    {
+        const float x = 50.0f * static_cast<float>(i);
+        data.push_back({{{"x", x}}, x * x + 0.15f});
+    }
+    const FitResult result = CurveFitter::fit(formula, data, {{"a", 1.0f}, {"b", 0.0f}});
+    EXPECT_TRUE(result.converged) << result.statusMessage;
+    EXPECT_NEAR(result.coefficients.at("b"), 0.15f, 1e-3f);
+}
+
+// "Converged" means the best values, or next to them. The best line through
+// points is known exactly, so the claim can be checked.
+TEST(CurveFitter, AConvergedLineIsTheBestLine_1701)
+{
+    const auto line = makeFormula("affine", {{"x", FormulaValueType::FLOAT, "", 0.0f}},
+                                  {{"a", 1.0f}, {"b", 0.0f}},
+                                  binOp("+", binOp("*", var("a"), var("x")), var("b")));
+    int converged = 0;
+    int fits = 0;
+    for (float size = 1.0f; size < 2e12f; size *= 10.0f)
+    {
+        for (const float noise : {1.0f, 0.1f, 0.01f, 1e-3f, 1e-4f, 1e-5f})
+        {
+            for (const float slope : {-1.5f, 0.3f, 2.0f})
+            {
+                std::vector<DataPoint> data;
+                double n = 0.0, sumX = 0.0, sumY = 0.0, sumXX = 0.0, sumXY = 0.0, sumYY = 0.0;
+                for (int i = 0; i < 20; ++i)
+                {
+                    const float x = 0.3f * static_cast<float>(i) - 3.0f;
+                    const float error = noise * std::sin(static_cast<float>(i * i));
+                    const float y = size * (slope * x + 0.4f + error);
+                    data.push_back({{{"x", x}}, y});
+                    const double dx = static_cast<double>(x);
+                    const double dy = static_cast<double>(y);
+                    n += 1.0; sumX += dx; sumY += dy;
+                    sumXX += dx * dx; sumXY += dx * dy; sumYY += dy * dy;
+                }
+                const double bestA = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
+                const double bestB = (sumY - bestA * sumX) / n;
+                const auto errorOf = [&data](double a, double b)
+                {
+                    double sum = 0.0;
+                    for (const DataPoint& point : data)
+                    {
+                        const double r = a * static_cast<double>(point.variables.at("x")) + b
+                                       - static_cast<double>(point.observed);
+                        sum += r * r;
+                    }
+                    return sum;
+                };
+                const FitResult result = CurveFitter::fit(line, data, {{"a", size}, {"b", 0.0f}});
+                ++fits;
+                if (!result.converged)
+                    continue;
+                ++converged;
+                const double found = errorOf(static_cast<double>(result.coefficients.at("a")),
+                                             static_cast<double>(result.coefficients.at("b")));
+                EXPECT_LE(found, 1.001 * errorOf(bestA, bestB) + 1e-12 * sumYY)
+                    << "size " << size << ", noise " << noise << ", slope " << slope
+                    << ": " << result.statusMessage;
+            }
+        }
+    }
+    EXPECT_GT(converged, fits * 8 / 10) << "of " << fits;
 }

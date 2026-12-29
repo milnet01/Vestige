@@ -4,13 +4,16 @@
 /// @file test_terrain_material_set.cpp
 /// @brief Slice A1 unit tests — height-blend parity (pure) + TerrainMaterialSet load.
 ///
-/// The blend tests are GL-free (pure header). The load tests need a GL context and
-/// generate their own tiny fixture images at runtime via stb_image_write, so no binary
+/// The blend tests are GL-free (pure header), but for the ones that run the shader's
+/// own functions beside them. The load tests need a GL context and generate
+/// their own tiny fixture images at runtime via stb_image_write, so no binary
 /// fixtures are committed.
+#include "environment/terrain.h"
 #include "environment/terrain_material_blend.h"
 #include "environment/terrain_material_set.h"
 
 #include "gl_test_fixture.h"
+#include "shader_parity_helpers.h"
 #include "test_helpers.h"
 
 #include <stb_image_write.h>
@@ -244,6 +247,108 @@ TEST(TerrainDistanceTilingTest, MonotonicNonDecreasingAcrossTheRange)
 }
 
 // ---------------------------------------------------------------------------
+// The shader's own blend functions beside the CPU copies tested above.
+// ---------------------------------------------------------------------------
+
+class TerrainBlendShaderTest : public Vestige::Test::GLTestFixture {};
+
+TEST_F(TerrainBlendShaderTest, HeightBlendMatchesTheCpuCopy)
+{
+    using namespace Vestige::Test;
+    const std::string source = readShaderFile("terrain.frag.glsl");
+    ShaderProgram shader(
+        "#version 450 core\n"
+        "layout(location = 0) out vec4 outColor;\n"
+        "uniform vec4 u_heights;\n"
+        "uniform vec4 u_weights;\n"
+        + extractGlslConstFloat(source, "TERRAIN_BLEND_DEPTH")
+        + extractGlslFunction(source, "heightBlendWeights")
+        + "void main() { outColor = heightBlendWeights(u_heights, u_weights); }\n");
+    ASSERT_TRUE(shader.valid());
+
+    struct Case
+    {
+        std::array<float, 4> heights;
+        std::array<float, 4> weights;
+    };
+    const Case cases[] = {
+        {{0.1f, 0.2f, 0.3f, 0.4f}, {0.25f, 0.25f, 0.25f, 0.25f}},
+        {{0.9f, 0.05f, 0.5f, 0.5f}, {0.7f, 0.1f, 0.1f, 0.1f}},
+        {{0.30f, 0.55f, 0.0f, 0.0f}, {0.60f, 0.40f, 0.0f, 0.0f}},
+        {{0.0f, 1.0f, 0.25f, 0.75f}, {0.4f, 0.3f, 0.2f, 0.4f}},
+    };
+    for (const Case& c : cases)
+    {
+        SCOPED_TRACE(c.heights[1]);
+        const glm::vec4 drawn = shader.run({
+            {"u_heights", glm::vec4(c.heights[0], c.heights[1], c.heights[2], c.heights[3])},
+            {"u_weights", glm::vec4(c.weights[0], c.weights[1], c.weights[2], c.weights[3])},
+        });
+        const auto expected = heightBlendWeights(c.heights, c.weights, TERRAIN_HEIGHT_BLEND_DEPTH);
+        EXPECT_NEAR(drawn.x, expected[0], 1e-5f);
+        EXPECT_NEAR(drawn.y, expected[1], 1e-5f);
+        EXPECT_NEAR(drawn.z, expected[2], 1e-5f);
+        EXPECT_NEAR(drawn.w, expected[3], 1e-5f);
+    }
+}
+
+TEST_F(TerrainBlendShaderTest, DetailNormalBlendMatchesTheCpuCopy)
+{
+    using namespace Vestige::Test;
+    ShaderProgram shader(
+        "#version 450 core\n"
+        "layout(location = 0) out vec4 outColor;\n"
+        "uniform vec3 u_macro;\n"
+        "uniform vec3 u_detail;\n"
+        + extractGlslFunction(readShaderFile("terrain.frag.glsl"), "whiteoutBlend")
+        + "void main() { outColor = vec4(whiteoutBlend(u_macro, u_detail), 1.0); }\n");
+    ASSERT_TRUE(shader.valid());
+
+    for (const auto& macro : {normalize3({0.0f, 1.0f, 0.0f}), normalize3({-0.1f, 0.95f, 0.3f})})
+    {
+        for (const auto& detail : {normalize3({0.4f, -0.2f, 1.0f}), normalize3({-0.3f, 0.5f, 1.0f})})
+        {
+            SCOPED_TRACE(macro[2]);
+            SCOPED_TRACE(detail[0]);
+            const glm::vec4 drawn = shader.run({
+                {"u_macro", glm::vec3(macro[0], macro[1], macro[2])},
+                {"u_detail", glm::vec3(detail[0], detail[1], detail[2])},
+            });
+            const auto expected = whiteoutBlendNormal(macro, detail);
+            EXPECT_NEAR(drawn.x, expected[0], 1e-5f);
+            EXPECT_NEAR(drawn.y, expected[1], 1e-5f);
+            EXPECT_NEAR(drawn.z, expected[2], 1e-5f);
+        }
+    }
+}
+
+TEST_F(TerrainBlendShaderTest, DistanceTilingMatchesTheCpuCopy)
+{
+    using namespace Vestige::Test;
+    // The shader has it as one line of main(): that line, with its inputs as uniforms.
+    const std::string source = readShaderFile("terrain.frag.glsl");
+    const size_t start = source.find("float distBlend = ");
+    ASSERT_NE(start, std::string::npos);
+    const std::string line = source.substr(start, source.find(';', start) - start + 1);
+    ShaderProgram shader(
+        "#version 450 core\n"
+        "layout(location = 0) out vec4 outColor;\n"
+        "uniform vec2 u_distanceTiling;\n"
+        "uniform float v_viewDepth;\n"
+        "void main() { " + line + " outColor = vec4(distBlend); }\n");
+    ASSERT_TRUE(shader.valid());
+
+    for (const float distance : {0.0f, 25.0f, 40.0f, 72.5f, 110.0f, 120.0f, 500.0f})
+    {
+        const glm::vec4 drawn = shader.run({
+            {"u_distanceTiling", glm::vec2(25.0f, 120.0f)},
+            {"v_viewDepth", distance},
+        });
+        EXPECT_NEAR(drawn.x, distanceTilingBlend(distance, 25.0f, 120.0f), 1e-5f) << distance;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // `grassDirtPatchWeight` — meadow earthy-bare-ground term (3D_E-0038 C1).
 // Design §7: below threshold → 0; at noise 1 → amount; monotonic; amount 0 →
 // 0 (opt-out); and the caller's grass↔dirt move conserves mass pre-normalize.
@@ -280,21 +385,48 @@ TEST(GrassDirtPatchTest, MonotonicNonDecreasingInNoise)
     }
 }
 
-TEST(GrassDirtPatchTest, MoveConservesGrassPlusDirtMassPreNormalize)
+class GrassDirtPatchTerrainTest : public Vestige::Test::GLTestFixture {};
+
+// A patch turns grass into dirt and touches nothing else. The weights always sum
+// to 1, so what shows a patch that adds dirt without taking grass is the sand:
+// it would lose its share.
+TEST_F(GrassDirtPatchTerrainTest, APatchMovesGrassToDirtAndLeavesTheRest)
 {
-    // The real invariant (NOT post-normalize sum-to-1, which is a tautology): the
-    // caller's `dirt += grass*w; grass *= (1-w)` transfers mass grass→dirt without
-    // creating or destroying it, so grass+dirt is unchanged before renormalize.
-    const float w = grassDirtPatchWeight(0.85f, 0.6f, 0.45f);
-    ASSERT_GT(w, 0.0f);   // this hand case actually exercises the move
-    float grass = 0.8f;
-    float dirt = 0.1f;
-    const float before = grass + dirt;
-    dirt += grass * w;
-    grass *= (1.0f - w);
-    EXPECT_NEAR(grass + dirt, before, 1e-6f);
-    EXPECT_GT(dirt, 0.1f);          // dirt increased
-    EXPECT_LT(grass, 0.8f);         // grass decreased
+    TerrainConfig size;
+    size.width = 33;
+    size.depth = 33;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(size));
+    for (int z = 0; z < size.depth; ++z)
+    {
+        for (int x = 0; x < size.width; ++x)
+        {
+            terrain.setRawHeight(x, z, 0.05f);  // between the sand and the grass
+        }
+    }
+    Terrain::AutoTextureConfig config;
+    terrain.generateAutoTexture(config);
+    const std::vector<glm::vec4> without = terrain.getSplats();
+    config.dirtPatchAmount = 0.6f;
+    config.dirtPatchThreshold = 0.3f;
+    terrain.generateAutoTexture(config);
+    const std::vector<glm::vec4>& with = terrain.getSplats();
+
+    ASSERT_EQ(with.size(), without.size());
+    int patched = 0;
+    for (size_t i = 0; i < with.size(); ++i)
+    {
+        const glm::vec4& a = without[i];  // grass, rock, dirt, sand
+        const glm::vec4& b = with[i];
+        ASSERT_NEAR(b.r + b.b, a.r + a.b, 1e-5f) << "texel " << i;
+        ASSERT_NEAR(b.g, a.g, 1e-5f) << "texel " << i;
+        ASSERT_NEAR(b.a, a.a, 1e-5f) << "texel " << i;
+        if (a.a > 0.1f && b.b > a.b + 0.05f)
+        {
+            ++patched;  // a real patch, where sand could show the fault
+        }
+    }
+    EXPECT_GT(patched, 20);
 }
 
 TEST(GrassDirtPatchTest, ThresholdNearOneDoesNotDivideByZero)

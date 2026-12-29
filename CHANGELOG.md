@@ -47,6 +47,23 @@ version that has one.
 - **Changed**: baking light takes longer. The probes stand at most 2 metres
   apart, up to 16 along each side (3D_E-1654).
 
+### 2026-12-29 Fixed — updating from inside Vestige
+
+- **Fixed**: updating on Windows from inside Vestige works. In 0.1.76 to 0.1.79
+  Vestige closed and did not come back, still on the old version. Windows users
+  of those versions download the new version by hand once (3D_E-1549).
+- **Fixed**: after an update on Windows, Vestige starts again with the options
+  and folder you started it with. If the new version cannot start with those
+  options, it starts without them (3D_E-1549).
+- **Fixed**: updates on Windows work when a folder name holds `[` or `]`
+  (3D_E-1549).
+- **Fixed**: the Update Failed window says so when an earlier update is already
+  installed (3D_E-1549).
+- **Fixed**: Cancel works at once while an update's signature is downloading
+  (3D_E-1551).
+- **Fixed**: opening a second Vestige no longer deletes an update the first one
+  is installing (3D_E-1552).
+
 ### 2026-12-29 Fixed — figures and faces
 
 - **Fixed**: a figure whose file turns or scales its skeleton keeps its size and
@@ -141,6 +158,25 @@ version that has one.
   exit while the log was being written is gone (3D_E-1528, 3D_E-1565).
 - **Fixed**: an unattended run exits with an error when its scene does not load
   (3D_E-1524).
+
+### 2026-12-29 Changed — formulas and the Formula Workbench 1.21.0
+
+- **Added**: the Workbench opens your own formula library, from "Open
+  Library..." or with `--library`. It asks first when that would lose unsaved
+  work (3D_E-1706).
+- **Fixed**: the Workbench fits data with very small or very large values, and
+  "Converged" now means the best values were found (3D_E-1701).
+- **Fixed**: changing the data clears the old fit, and a fit, its check and its
+  curve belong to the data shown (3D_E-1708).
+- **Changed**: the lens blur formula gives the true thin-lens size. Its
+  coefficient is now `fNumber`; rename `aperture` in a preset or library of your
+  own (3D_E-1702).
+- **Fixed**: the fast versions of the spring, wave and bloom formulas give the
+  same quantity as the full ones (3D_E-1703).
+- **Fixed**: a lookup table with a broken range is refused, and an input that is
+  not a number gives the table's first value (3D_E-1704).
+
+The Workbench's own changelog has the rest.
 
 ## [0.1.79] - 2026-12-29
 

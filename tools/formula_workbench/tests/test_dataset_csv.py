@@ -24,6 +24,10 @@ class LoadCsv(unittest.TestCase):
     def test_header_names_are_trimmed(self):
         self.assertEqual(self.load("x , y\n1,2\n"), (["x", "y"], [[1.0, 2.0]]))
 
+    def test_a_byte_order_mark_is_no_part_of_the_first_name(self):
+        mark = "\N{ZERO WIDTH NO-BREAK SPACE}"
+        self.assertEqual(self.load(mark + "x,y\n1,2\n"), (["x", "y"], [[1.0, 2.0]]))
+
     def test_a_short_row_is_skipped_and_extra_cells_are_left_out(self):
         self.assertEqual(self.load("x,y\n1\n1,2,3\n\n")[1], [[1.0, 2.0]])
 

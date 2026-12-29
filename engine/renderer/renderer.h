@@ -708,7 +708,8 @@ public:
     };
 
     /// @brief Groups render items by (mesh, material, mirrored) for instanced drawing.
-    /// Static version for unit testing (allocates fresh containers each call).
+    /// For tests: the grouping the renderer draws with, in containers of its
+    /// own and with no previous frame, so each previous matrix is the current one.
     static std::vector<InstanceBatch> buildInstanceBatchesStatic(
         const std::vector<SceneRenderData::RenderItem>& items);
 
@@ -1108,9 +1109,16 @@ private:
             return (h1 ^ (h2 * 2654435761u)) + (k.mirrored ? 1u : 0u);
         }
     };
-    std::unordered_map<BatchKey, size_t, BatchKeyHash> m_batchIndexMap;
+    using BatchIndexMap = std::unordered_map<BatchKey, size_t, BatchKeyHash>;
+    BatchIndexMap m_batchIndexMap;
     std::vector<InstanceBatch> m_instanceBatches;
     size_t m_instanceBatchCount = 0;
+    /// Groups @a items into the first batches of @a batches, whose vectors keep
+    /// their memory between calls, and returns how many it used.
+    static size_t groupIntoBatches(const std::vector<SceneRenderData::RenderItem>& items,
+                                   const PrevWorldCache& prevWorldMatrices,
+                                   BatchIndexMap& indexMap, std::vector<InstanceBatch>& batches);
+    /// The same into the renderer's own batches, with last frame's matrices.
     void buildInstanceBatches(const std::vector<SceneRenderData::RenderItem>& items);
 
     // Material grouping for MDI path

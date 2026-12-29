@@ -32,6 +32,9 @@ namespace Vestige
 class MemoryTracker
 {
 public:
+    /// @brief update() reads the VRAM figures once every this many calls.
+    static constexpr int GPU_UPDATE_INTERVAL = 60;
+
     /// @brief Updates GPU VRAM stats (amortized). Call once per frame.
     void update();
 
@@ -84,8 +87,6 @@ private:
     std::string m_glDriver;   ///< From setGlDriver().
     std::string m_totalPdev;  ///< The card m_gpuTotalMB was read from (Linux).
     int m_updateCounter = 0;
-    static constexpr int GPU_UPDATE_INTERVAL = 60;
-
     // Static atomic counters for thread-safe heap tracking
     static std::atomic<size_t> s_allocatedBytes;
     static std::atomic<size_t> s_allocationCount;

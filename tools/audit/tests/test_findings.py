@@ -171,17 +171,13 @@ class TestDeduplicate:
         assert len(result) == 2
 
     def test_sorts_by_severity_then_file_then_line(self):
-        f1 = Finding("b.cpp", 10, Severity.LOW, "cat1", 2, "low_b")
-        f2 = Finding("a.cpp", 5, Severity.HIGH, "cat2", 1, "high_a")
-        f3 = Finding("a.cpp", 1, Severity.HIGH, "cat3", 1, "high_a_early")
-        result = deduplicate([f1, f2, f3])
-        assert result[0].severity == Severity.HIGH
-        assert result[0].file == "a.cpp"
-        assert result[0].line == 1
-        assert result[1].severity == Severity.HIGH
-        assert result[1].file == "a.cpp"
-        assert result[1].line == 5
-        assert result[2].severity == Severity.LOW
+        # Each key puts another finding first: the low one has the first file
+        # name, and the high one in c.cpp the first line.
+        low = Finding("a.cpp", 10, Severity.LOW, "cat1", 2, "low")
+        late = Finding("b.cpp", 5, Severity.HIGH, "cat2", 1, "high, later line")
+        early = Finding("b.cpp", 2, Severity.HIGH, "cat3", 1, "high, earlier line")
+        last_file = Finding("c.cpp", 1, Severity.HIGH, "cat4", 1, "high, last file")
+        assert deduplicate([low, last_file, late, early]) == [early, late, last_file, low]
 
     def test_empty_list(self):
         assert deduplicate([]) == []

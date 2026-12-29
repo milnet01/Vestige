@@ -27,6 +27,7 @@
 
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -35,7 +36,7 @@ namespace Vestige
 {
 
 /// @brief Version string for the FormulaWorkbench.
-inline constexpr const char* WORKBENCH_VERSION = "1.20.0";
+inline constexpr const char* WORKBENCH_VERSION = "1.21.0";
 
 /// @brief Interactive formula workbench application.
 class Workbench
@@ -58,6 +59,12 @@ public:
     /// @brief Ends the Workbench, or asks first when that would lose work.
     ///        Quit in the File menu and closing the window both come here.
     void requestQuit();
+
+    /// @brief Adds the formulas of a library, dump or export file to the ones
+    ///        shown. One of the same name is replaced, and its fit is dropped;
+    ///        the loaded data and the bounds stay. Asks first when that would
+    ///        lose work. The status bar says what was added or why nothing was.
+    void openLibrary(const std::string& path);
 
     /// @brief True once the Workbench may close.
     bool quitRequested() const { return m_quitRequested; }
@@ -94,6 +101,10 @@ private:
     // -- Actions --------------------------------------------------------------
     void selectFormula(const std::string& name);
     void runFit();
+    /// @brief Fits the selected formula to @a data with the weights and bounds
+    ///        set in "Fitting Controls". Fit and validation both use it.
+    /// @param[out] clamped Whether a bound moved a coefficient.
+    FitResult fitAsSet(const std::vector<DataPoint>& data, bool& clamped) const;
     void runValidation();
     void importCsv(const std::string& path);
     /// @return The names the selected formula reads that some data point has no
@@ -113,15 +124,37 @@ private:
     void copyFormulaAs(CodeLanguage language);
 
     void openFileDialog();          ///< Opens the native file dialog for CSV import and returns at once
-    void pollFileDialog();          ///< Imports the file picked, once the dialog has closed
+    void openLibraryDialog();       ///< As openFileDialog, for a formula library
+    bool startFileDialog(const char* command);  ///< False, with a message, while another dialog is open
+    void pollFileDialog();          ///< Imports or opens the file picked, once the dialog has closed
     void batchFitCategory();        ///< Fit all formulas in the current category
     /// Writes a preset's values into the library and into the shown coefficients.
     /// The loaded data stay. A fit goes when the preset changes the selected
     /// formula: Export and Copy would otherwise write the fit's values.
     void applyPresetToLibrary(const FormulaPreset& preset);
-    void dropFit();
+    void clearFit();   ///< Forgets the fit and the validation.
+    void dropFit();    ///< clearFit, and takes the curve off the plot.
+    /// @brief The data, to change. Every change of the data goes through here:
+    ///        it clears the fit, which was made on the data before.
+    std::vector<DataPoint>& editData();
     /// @return What closing now would lose, one line each; empty when nothing.
     std::string listUnsavedWork() const;
+    /// @return The part of it that belongs to the selected formula: its fit and coefficients.
+    std::string listUnsavedValues() const;
+
+    /// A library read from a file and not added yet.
+    struct OpenedLibrary
+    {
+        FormulaLibrary formulas;
+        std::string path;
+        std::string warning;  ///< What was wrong with part of the file; empty when nothing.
+    };
+    /// @return What adding this library would lose, one line each; empty when nothing.
+    std::string listWorkReplacedBy(const FormulaLibrary& opened) const;
+    void addLibrary(const OpenedLibrary& opened);
+    /// @brief Takes these formulas out of the undo and redo steps, which would
+    ///        otherwise put coefficients of the replaced ones back.
+    void forgetUndoOf(const FormulaLibrary& replaced);
 
     // -- Formula library & presets --------------------------------------------
     FormulaLibrary m_library;
@@ -134,8 +167,10 @@ private:
     bool m_quitRequested = false;
     bool m_isAskingToQuit = false;
     AsyncDriverJob m_fileDialogJob;  ///< The open file dialog, if there is one.
+    bool m_isLibraryDialog = false;  ///< It asks for a formula library, not for data.
     std::string m_fileDialogFormula; ///< The formula that was selected when it opened.
     std::string m_csvToConfirm;      ///< A picked file waiting for an answer: another formula is selected now.
+    std::optional<OpenedLibrary> m_libraryToConfirm;  ///< Waiting for an answer: adding it loses work.
 
     // -- What closing would lose ----------------------------------------------
     bool m_hasHandEditedData = false;
@@ -217,6 +252,7 @@ private:
     // -- Visualization cache --------------------------------------------------
     std::vector<float> m_curveX;
     std::vector<float> m_curveY;
+    std::string m_curveHeldInputs;  ///< The values the curve's other inputs keep, in words.
     std::vector<float> m_dataX;
     std::vector<float> m_dataY;
     std::vector<float> m_residuals;
@@ -345,6 +381,13 @@ private:
     std::string               m_pysrCsv;              ///< Private temp CSV of the run in flight; deleted when it ends.
     int                       m_pysrNiterations = 40;
     int                       m_pysrMaxComplexity = 20;
+
+    /// @brief Shows the output of a finished run: its equations, or in
+    ///        ``m_pysrError`` why there are none.
+    void takePySRResult(const CapturedDriverOutput& result);
+    /// @brief Sorts the equations by a column of the leaderboard. One whose
+    ///        value is not a number goes last.
+    void sortPySREquations(int column, bool ascending);
     void runPySR();
 
     /// @brief W2c — parse a PySR equation string and register it as a

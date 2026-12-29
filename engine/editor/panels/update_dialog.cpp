@@ -221,14 +221,15 @@ void UpdateDialog::unindentNotesLine(int indent)
 
 void UpdateDialog::onInstallDone(const std::string& error, Update::IInstaller* installer)
 {
-    m_installedBeforeFailure = false;
+    m_hasRestartFailed = false;
     if (!error.empty())
     {
-        m_message = error == "cancelled" ? "The update was cancelled." : error;
+        m_message = error == Update::CANCELLED_ERROR ? "The update was cancelled." : error;
         m_stage = Stage::Failed;
         m_openPopup = true;
         return;
     }
+    m_isUpdateInPlace = m_isUpdateInPlace || (installer && installer->isInPlace());
     // Edits made since Don't Save go with this program, so they are copied first.
     m_stage = Stage::Confirming;
     const auto restart = [this, installer]() { return restartInto(*installer); };
@@ -249,8 +250,7 @@ bool UpdateDialog::restartInto(Update::IInstaller& installer)
     const std::string relaunchError = installer.relaunch();
     if (!relaunchError.empty())
     {
-        // apply() already put the new version in place; only the restart failed.
-        m_installedBeforeFailure = true;
+        m_hasRestartFailed = true;
         m_message = relaunchError;
         m_stage = Stage::Failed;
         m_openPopup = true;
@@ -477,12 +477,17 @@ void UpdateDialog::drawProgress()
     }
 }
 
-const char* UpdateDialog::failedHeadline(bool installed)
+const char* UpdateDialog::failedHeadline() const
 {
-    return installed
+    if (!m_isUpdateInPlace)
+    {
+        return "The update was not installed. Your current version is unchanged.";
+    }
+    return m_hasRestartFailed
         ? "The update is installed, but Vestige could not restart. The new version "
           "starts the next time you open Vestige."
-        : "The update was not installed. Your current version is unchanged.";
+        : "This try installed nothing, but an earlier update is installed. It starts "
+          "the next time you open Vestige.";
 }
 
 void UpdateDialog::drawFailed()
@@ -491,7 +496,7 @@ void UpdateDialog::drawFailed()
     centreNextWindow(440.0f);
     if (ImGui::BeginPopupModal(kFailedTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        ImGui::TextWrapped("%s", failedHeadline(m_installedBeforeFailure));
+        ImGui::TextWrapped("%s", failedHeadline());
         ImGui::TextWrapped("%s", m_message.c_str());
         if (ImGui::Button("Open download page") && m_hooks.openUrl)
         {

@@ -34,7 +34,9 @@ struct FitConfig
 {
     int maxIterations = 200;             ///< Maximum LM iterations
     float convergenceThreshold = 1e-8f;  ///< Stop when relative error change < this
-    float gradientThreshold = 1e-10f;    ///< Stop when gradient norm < this
+    /// Stop when the gradient is below this fraction of the data's size times
+    /// the size of each coefficient's effect.
+    float gradientThreshold = 1e-10f;
     float initialLambda = 0.001f;        ///< Initial damping factor
     float lambdaUpFactor = 10.0f;        ///< Lambda multiplier on rejected step
     float lambdaDownFactor = 10.0f;      ///< Lambda divisor on accepted step
@@ -116,6 +118,17 @@ public:
                         FitResult& result,
                         QualityTier tier = QualityTier::FULL);
 
+    /// @brief Whether observed values differ by more than rounding, so that
+    /// R-squared means something. Judged relative to the size of the values.
+    /// @param ssTot Sum of squared differences from their mean.
+    /// @param sumSqObserved Sum of their squares.
+    static bool hasSpread(double ssTot, double sumSqObserved)
+    {
+        // Neighbouring floats among 100,000 values give a ratio near 1e-20;
+        // summing equal values in double precision leaves far below 1e-24.
+        return ssTot > 1e-24 * sumSqObserved;
+    }
+
 private:
     /// @brief The fit itself. Lets the evaluator's std::runtime_error through.
     static FitResult runLevenbergMarquardt(const FormulaDefinition& formula,
@@ -148,12 +161,32 @@ private:
                                 const std::vector<std::string>& coeffNames,
                                 const std::vector<float>& coeffValues,
                                 float step,
-                                std::vector<float>& jacobian);
+                                std::vector<float>& jacobian,
+                                float relativeStep = 0.0f);
+
+    /// @brief How far computeJacobian moves a coefficient of this value: `step`,
+    /// or `relativeStep` of the value where that is more.
+    static float finiteDifferenceStep(float value, float step, float relativeStep);
 
     /// @brief Solves Ax = b for a small symmetric system via Gaussian elimination.
     /// @return True if the system was solved successfully.
-    static bool solveLinearSystem(std::vector<float> A, std::vector<float> b,
-                                 int n, std::vector<float>& x);
+    static bool solveLinearSystem(std::vector<double> A, std::vector<double> b,
+                                  int n, std::vector<double>& x);
+
+    /// @brief Whether no step can lower the error by an amount worth having.
+    /// False when that cannot be told: the predictions do not show a change of
+    /// some coefficient, or cannot separate two of them.
+    /// @param weights Empty for equal weights.
+    /// @param currentError Weighted sum of squared residuals.
+    /// @param smallestGain A gain of this size is float rounding.
+    static bool isAtBottom(const ExprNode& expr,
+                           const std::vector<DataPoint>& data,
+                           const std::vector<float>& weights,
+                           const std::vector<std::string>& coeffNames,
+                           const std::vector<float>& coeffValues,
+                           const std::vector<float>& residuals,
+                           const FitConfig& config,
+                           double currentError, double smallestGain);
 };
 
 } // namespace Vestige

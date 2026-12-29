@@ -19,26 +19,25 @@ namespace fs = std::filesystem;
 
 namespace
 {
-// Writes `content` to a unique temp .json file and returns its path. The
-// file is left on disk for the duration of the test process (system temp
-// dir); tests are self-contained and do not depend on repo assets.
-fs::path writeTempJson(const std::string& tag, const std::string& content)
+/// Keeps each test's language files in a folder removed when the test ends.
+class StringTableTest : public ::testing::Test
 {
-    static int counter = 0;
-    // pid + test name: the suite runs as parallel shards (3D_E-0707), and a
-    // counter alone repeats in every process.
-    fs::path p = fs::temp_directory_path()
-                 / ("vestige_strtab_" + tag + "_" + Vestige::Testing::vestigeTestStamp()
-                    + "_" + std::to_string(counter++) + ".json");
-    std::ofstream f(p);
-    f << content;
-    f.close();
-    return p;
-}
+protected:
+    /// Writes `content` to a new .json file and returns its path.
+    fs::path writeTempJson(const std::string& name, const std::string& content)
+    {
+        const fs::path path = m_folder.path() / (name + ".json");
+        std::ofstream(path) << content;
+        return path;
+    }
+
+private:
+    Testing::ScopedTempDir m_folder{"string_table"};
+};
 } // namespace
 
 // Test 13 — after loading a table, a present key resolves to its value.
-TEST(StringTable, LookupHit)
+TEST_F(StringTableTest, LookupHit)
 {
     const fs::path p = writeTempJson("hit", R"({
         "ui.menu.start_game": "Start Game",
@@ -53,7 +52,7 @@ TEST(StringTable, LookupHit)
 }
 
 // Test 14 — a missing key returns the key itself (silent passthrough).
-TEST(StringTable, LookupMissReturnsKey)
+TEST_F(StringTableTest, LookupMissReturnsKey)
 {
     const fs::path p = writeTempJson("miss", R"({ "present.key": "value" })");
 
@@ -65,7 +64,7 @@ TEST(StringTable, LookupMissReturnsKey)
 
 // Test 15 — loading a missing file returns false and leaves a prior load
 // intact (pins boot-without-translations behaviour).
-TEST(StringTable, LoadMissingFileReturnsFalse)
+TEST_F(StringTableTest, LoadMissingFileReturnsFalse)
 {
     const fs::path good = writeTempJson("prior", R"({ "kept.key": "kept" })");
 
@@ -82,7 +81,7 @@ TEST(StringTable, LoadMissingFileReturnsFalse)
 
 // C-653: find() reports a hit with its value, a value equal to its key
 // included, and a miss as null.
-TEST(StringTable, FindTellsHitFromMissInOneLookup)
+TEST_F(StringTableTest, FindTellsHitFromMissInOneLookup)
 {
     const fs::path p = writeTempJson("find", R"({ "a.key": "Value", "same": "same" })");
     StringTable t;

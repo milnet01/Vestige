@@ -4,6 +4,46 @@ All notable changes to the Formula Workbench are documented in this file.
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-29
+
+### Added
+
+- **Open your own formula library (3D_E-1706).** "Open Library..." in the
+  File menu, or `--library my.json`. A formula in the file replaces the one of
+  the same name. The Workbench asks first when that would lose a fit,
+  coefficients or an imported formula no file holds. The data and the bounds
+  stay, and so do the undo steps of other formulas.
+  `--self-benchmark` and `--suggest-formulas` take `--library` too.
+- **`--dump-library` can include your exported fits (3D_E-1706).** Name the
+  files after it. An argument it does not know, or a file holding a formula it
+  cannot use, is refused, and no library is printed.
+
+### Changed
+
+- **The lens blur formula `dof_coc` gives the true thin-lens size
+  (3D_E-1702).** Its coefficient is now `fNumber`, not `aperture`. Rename it
+  in a preset or library of your own.
+- **The fast versions of the spring, wave and bloom formulas give the same
+  quantity as the full ones (3D_E-1703).**
+- **"Converged" means the best values were found (3D_E-1701).** A fit of noisy
+  data that found them used to be reported as failed. A search that is stuck,
+  or data that cannot show a coefficient's effect, still is.
+
+### Fixed
+
+- **Data with very small or very large values can be fitted (3D_E-1701).** The
+  fit stopped at its starting values, and small data got a perfect score. A
+  formula whose derivative is not finite on the data now fails with that
+  reason.
+- **A fit, its check and its curve belong to the data shown (3D_E-1708).**
+  Changing the data clears the old fit. Validation uses the weights and bounds
+  of the fit. The curve is drawn at the values your data have, and says which.
+- **A reference curve that asks for too many samples is refused with advice
+  (3D_E-1709).** It was cut short without a word.
+- **The PySR panel says when it cannot read the answer (3D_E-1709).**
+- **A CSV saved by a spreadsheet keeps its first column name (3D_E-1709).** An
+  invisible mark at the start of the file was read as part of it.
+
 ## [1.20.0] - 2026-12-28
 
 ### Fixed

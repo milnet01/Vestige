@@ -9,6 +9,7 @@
 
 #include <miniz.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <utility>
 #include <vector>
@@ -212,6 +213,38 @@ std::string extractZip(std::string_view zip, const std::filesystem::path& dest)
     return error;
 }
 
+// ---------------------------------------------------------------- command line
+
+std::wstring joinWindowsArguments(const std::vector<std::wstring>& arguments)
+{
+    std::wstring line;
+    for (const std::wstring& argument : arguments)
+    {
+        line += line.empty() ? L"\"" : L" \"";
+        // A backslash is ordinary text to Windows unless a quote follows its
+        // run; then each one, and the quote itself, needs a backslash more.
+        std::size_t backslashes = 0;
+        for (const wchar_t c : argument)
+        {
+            if (c == L'\\')
+            {
+                ++backslashes;
+                line += c;
+                continue;
+            }
+            if (c == L'"')
+            {
+                line.append(backslashes + 1, L'\\');
+            }
+            backslashes = 0;
+            line += c;
+        }
+        line.append(backslashes, L'\\');  // the closing quote follows them
+        line += L'"';
+    }
+    return line;
+}
+
 // ---------------------------------------------------------------- AppImage
 
 #ifndef _WIN32
@@ -296,7 +329,9 @@ public:
             return "the AppImage's own path is unknown";
         }
 #ifndef _WIN32
-        return replaceAppImage(m_ctx.appimagePath, verified, version);
+        const std::string error = replaceAppImage(m_ctx.appimagePath, verified, version);
+        m_isInPlace = error.empty();
+        return error;
 #else
         // An AppImage cannot run on Windows; this keeps the path testable there.
         namespace fs = std::filesystem;
@@ -326,9 +361,12 @@ public:
             fs::remove(temp, ignore);
             return "could not replace the AppImage: " + ec.message();
         }
+        m_isInPlace = true;
         return {};
 #endif
     }
+
+    bool isInPlace() const override { return m_isInPlace; }
 
     std::string relaunch() override
     {
@@ -368,13 +406,17 @@ public:
 
 private:
     InstallContext m_ctx;
+    bool m_isInPlace = false;
 };
 
 // ---------------------------------------------------------------- Windows zip
 
 /// The swap helper. Paths arrive as parameters, never pasted into the text.
 constexpr const char* kSwapScript = R"PS(
-param([string]$Install, [string]$Staged, [string]$StagingRoot)
+# $StartIn: the folder the user started Vestige from; empty for the install folder.
+# $RunningExe: vestige.exe as Windows names the running one, whose path is short
+# (C:\Users\RUNNER~1) where it was started by one; empty for $Install\vestige.exe.
+param([string]$Install, [string]$Staged, [string]$StagingRoot, [string]$StartIn, [string]$RunningExe)
 # Literal paths throughout: an install folder may contain [ or ], which
 # -Path would read as a wildcard pattern.
 $exe = Join-Path $Install 'vestige.exe'
@@ -382,7 +424,28 @@ $old = "$Install.old"
 # Not Split-Path: Windows PowerShell refuses -LiteralPath together with -Leaf.
 $leaf = [IO.Path]::GetFileName($Install)
 function Drop-Staging { Remove-Item -LiteralPath $StagingRoot -Recurse -Force -ErrorAction SilentlyContinue }
-function Start-Vestige([string]$from = $Install) { $p = Start-Process -FilePath (Join-Path $from 'vestige.exe') -WorkingDirectory $from -PassThru; $null = $p.Handle; $p }
+# The user's own arguments, as one ready-quoted command line.
+$arguments = $env:VESTIGE_RELAUNCH_ARGUMENTS
+Remove-Item Env:VESTIGE_RELAUNCH_ARGUMENTS -ErrorAction SilentlyContinue
+# Not Start-Process: it reads [ and ] in either path as a wildcard pattern.
+function Start-Vestige([string]$from = $Install, [string]$with = $arguments) {
+    $how = New-Object Diagnostics.ProcessStartInfo
+    $how.FileName = Join-Path $from 'vestige.exe'
+    $how.Arguments = $with
+    $how.WorkingDirectory = $from
+    if ($StartIn -and (Test-Path -LiteralPath $StartIn -PathType Container)) { $how.WorkingDirectory = $StartIn }
+    $how.UseShellExecute = $true
+    $p = [Diagnostics.Process]::Start($how)
+    $null = $p.Handle
+    $p
+}
+# Starts the new build; false if it exits with an error within 20 s. ExitCode is
+# only trusted once the handle was read (Start-Vestige does); a null code is not
+# a failure.
+function Test-NewBuild([string]$with) {
+    $p = Start-Vestige $Install $with
+    -not ($p.WaitForExit(20000) -and $null -ne $p.ExitCode -and $p.ExitCode -ne 0)
+}
 
 # Windows will not rename a folder while any file inside it is open, and a virus
 # scanner opens new files. It soon lets go, so keep trying for a while.
@@ -415,7 +478,7 @@ function Move-Contents([string]$from, [string]$to) {
 
 # Puts the old version back and returns the folder to start it from.
 function Restore-Old {
-    $aside = "$Install.update-failed"  # a leftover .update-* folder is removed at the next start
+    $aside = "$Install.update-failed"  # a start more than a day later removes a leftover .update-* folder
     Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
     $clear = -not (Test-Path -LiteralPath $Install) -or (Rename-Patiently $Install "$leaf.update-failed")
     if ($clear -and (Rename-Patiently $old $leaf)) {
@@ -435,7 +498,7 @@ function Restore-Old {
 }
 
 $deadline = (Get-Date).AddSeconds(60)
-while (Get-Process | Where-Object { $_.Path -eq $exe }) {
+while (Get-Process | Where-Object { $_.Path -and ($_.Path -eq $exe -or $_.Path -eq $RunningExe) }) {
     if ((Get-Date) -gt $deadline) { Drop-Staging; exit 1 }
     Start-Sleep -Milliseconds 250
 }
@@ -457,10 +520,12 @@ try {
     $renamed = $true
     Move-Item -LiteralPath $Staged -Destination $Install -ErrorAction Stop
     Drop-Staging
-    $p = Start-Vestige
-    # ExitCode is only trusted once the handle was read (Start-Vestige does);
-    # a null code is not a failure.
-    if ($p.WaitForExit(20000) -and $null -ne $p.ExitCode -and $p.ExitCode -ne 0) { throw 'new build exited with an error' }
+    $works = Test-NewBuild $arguments
+    # The user's arguments may be what it cannot use: an option it no longer
+    # knows, an assets folder of an older version. Going back for that would
+    # refuse every update, so it gets one start without them.
+    if (-not $works -and $arguments) { $works = Test-NewBuild '' }
+    if (-not $works) { throw 'new build exited with an error' }
 } catch {
     # Touch the install only if this run moved it aside and can put it back.
     $from = $Install
@@ -470,10 +535,49 @@ try {
 }
 )PS";
 
+#ifdef _WIN32
+/// Carries the user's arguments to kSwapScript. Not a parameter: PowerShell
+/// takes a parameter's value that starts with "-" for another parameter.
+constexpr const wchar_t* RELAUNCH_ARGUMENTS_VARIABLE = L"VESTIGE_RELAUNCH_ARGUMENTS";
+
+/// @a text, in the program's own 8-bit encoding as main()'s arguments are.
+std::wstring widen(const std::string& text)
+{
+    const int size = static_cast<int>(text.size());
+    std::wstring wide(static_cast<std::size_t>(MultiByteToWideChar(CP_ACP, 0, text.data(), size,
+                                                                   nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, text.data(), size, wide.data(), static_cast<int>(wide.size()));
+    return wide;
+}
+#endif
+
+/// @a path with each short 8.3 name (RUNNER~1) written out. Unchanged where it
+/// has none, does not exist or this is not Windows.
+std::filesystem::path longForm(const std::filesystem::path& path)
+{
+#ifdef _WIN32
+    const DWORD needed = GetLongPathNameW(path.c_str(), nullptr, 0);
+    std::wstring name(needed, L'\0');
+    const DWORD length = GetLongPathNameW(path.c_str(), name.data(), needed);
+    if (length > 0 && length < needed)
+    {
+        name.resize(length);
+        return name;
+    }
+#endif
+    return path;
+}
+
 class WindowsZipInstaller final : public IInstaller
 {
 public:
-    explicit WindowsZipInstaller(InstallContext ctx) : m_ctx(std::move(ctx)) {}
+    explicit WindowsZipInstaller(InstallContext ctx)
+        : m_ctx(std::move(ctx)), m_runningExe(m_ctx.installDir / "vestige.exe")
+    {
+        // The swap names folders after this one: by a short name it would leave
+        // the user's "vestige 1" called "VESTIG~1".
+        m_ctx.installDir = longForm(m_ctx.installDir);
+    }
 
     std::string apply(std::string_view verified, const std::string& version) override
     {
@@ -555,21 +659,42 @@ public:
         }
         const std::wstring powershell =
             std::wstring(systemDir, n) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-        auto quote = [](const std::wstring& s) { return L"\"" + s + L"\""; };
+        auto quote = [](const std::wstring& s) { return joinWindowsArguments({s}); };
         std::wstring cmd = quote(powershell)
             + L" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + quote(script.wstring())
             + L" -Install " + quote(m_ctx.installDir.wstring())
             + L" -Staged " + quote(m_staged.wstring())
-            + L" -StagingRoot " + quote(m_stagingRoot.wstring());
+            + L" -StagingRoot " + quote(m_stagingRoot.wstring())
+            + L" -RunningExe " + quote(m_runningExe.wstring());
+        // A relative path among the user's arguments counts from their folder.
+        const fs::path startIn = fs::current_path(ec);
+        if (!ec && !fs::equivalent(startIn, m_ctx.installDir, ec))
+        {
+            cmd += L" -StartIn " + quote(startIn.wstring());
+        }
+        std::vector<std::wstring> wideArgs;
+        for (const std::string& argument : m_ctx.relaunchArgs)
+        {
+            wideArgs.push_back(widen(argument));
+        }
+        const std::wstring arguments = joinWindowsArguments(wideArgs);
+        if (!arguments.empty()
+            && !SetEnvironmentVariableW(RELAUNCH_ARGUMENTS_VARIABLE, arguments.c_str()))
+        {
+            return fail("could not pass your start options to the update helper");
+        }
         STARTUPINFOW si{};
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         // Start the helper outside the install folder: Windows will not rename
         // a folder that is a running process's working directory.
         const std::wstring workDir = m_ctx.installDir.parent_path().wstring();
-        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
-                            DETACHED_PROCESS | CREATE_NO_WINDOW, nullptr, workDir.c_str(), &si,
-                            &pi))
+        // Not DETACHED_PROCESS: without a console, Windows PowerShell ends at
+        // once with exit code 0 and runs nothing. This gives it a hidden one.
+        const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
+                                            CREATE_NO_WINDOW, nullptr, workDir.c_str(), &si, &pi);
+        SetEnvironmentVariableW(RELAUNCH_ARGUMENTS_VARIABLE, nullptr);  // only for the helper
+        if (!started)
         {
             return fail("could not start the update helper");
         }
@@ -584,6 +709,7 @@ public:
 
 private:
     InstallContext m_ctx;
+    std::filesystem::path m_runningExe;  ///< Named as this program was started.
     std::filesystem::path m_stagingRoot;
     std::filesystem::path m_staged;
 };
@@ -647,6 +773,25 @@ bool openInBrowser(const std::string& url)
 #endif
 }
 
+namespace
+{
+
+/// Far longer than an update takes from its first file to the swap, a slow disk
+/// and the helper's wait for Vestige to close included.
+constexpr std::chrono::hours LEFTOVER_AGE{24};
+
+/// True when @a path last changed over LEFTOVER_AGE ago. A time that far ahead
+/// counts too: the clock was wrong then. One that cannot be read does not.
+bool isLeftover(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    const auto changed = std::filesystem::last_write_time(path, ec);
+    const auto now = std::filesystem::file_time_type::clock::now();
+    return !ec && (now - changed > LEFTOVER_AGE || changed - now > LEFTOVER_AGE);
+}
+
+}  // namespace
+
 void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
                            const std::filesystem::path& installDir)
 {
@@ -664,7 +809,8 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
             const bool isDir = entry.is_directory(typeEc) && !entry.is_symlink(typeEc);
             if (isDir == directories && name.size() >= prefix.size() + suffix.size()
                 && name.compare(0, prefix.size(), prefix) == 0
-                && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+                && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0
+                && isLeftover(entry.path()))
             {
                 doomed.push_back(entry.path());
             }

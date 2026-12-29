@@ -30,9 +30,15 @@
 
 #include <gtest/gtest.h>
 
+#include "gl_pass_helpers.h"
+#include "gl_test_fixture.h"
 #include "renderer/bloom_downsample_karis.h"
+#include "shader_parity_helpers.h"
 
 #include <glm/glm.hpp>
+
+#include <cstdlib>
+#include <vector>
 
 using namespace Vestige;
 
@@ -221,4 +227,59 @@ TEST(BloomDownsampleKaris, EnergyPreservedForUniformLuma_R9)
     EXPECT_NEAR(result.r, expected.r, 0.05f);
     EXPECT_NEAR(result.g, expected.g, 0.05f);
     EXPECT_NEAR(result.b, expected.b, 0.05f);
+}
+
+class BloomDownsampleKarisShaderTest : public Vestige::Test::GLTestFixture {};
+
+// The engine draws with the shader's own combine, so the shader must give what
+// combineBloomKarisGroups gives for the thirteen texels it reads.
+TEST_F(BloomDownsampleKarisShaderTest, FirstDownsampleMatchesTheCpuCombine)
+{
+    using namespace Vestige::Test;
+    ShaderProgram downsample(
+        withInputAsUniform(readShaderFile("bloom_downsample.frag.glsl"), "vec2", "v_texCoord"));
+    ASSERT_TRUE(downsample.valid());
+
+    // An odd size puts the middle of the picture, and every sample, on a texel's middle.
+    constexpr int SIZE = 9;
+    constexpr int MIDDLE = SIZE / 2;
+    // Bright within one texel of the middle, dark and different in each corner outside.
+    const auto texel = [](int dx, int dy)
+    {
+        const bool isInner = std::abs(dx) <= 1 && std::abs(dy) <= 1;
+        const float x = static_cast<float>(dx);
+        const float y = static_cast<float>(dy);
+        return isInner ? glm::vec3(4.0f + x, 3.0f, 2.0f + y)
+                       : glm::vec3(0.5f + 0.1f * x, 0.5f + 0.2f * y, 0.3f + 0.05f * x * y);
+    };
+    std::vector<glm::vec4> texels;
+    for (int y = 0; y < SIZE; ++y)
+    {
+        for (int x = 0; x < SIZE; ++x)
+        {
+            texels.emplace_back(texel(x - MIDDLE, y - MIDDLE), 1.0f);
+        }
+    }
+    const RgbaTexture source(SIZE, SIZE, texels);
+    source.bind(0);
+    const glm::vec4 drawn = downsample.run({
+        {"u_sourceTexture", 0},
+        {"v_texCoord", glm::vec2(0.5f)},
+        {"u_srcTexelSize", glm::vec2(1.0f / static_cast<float>(SIZE))},
+        {"u_useKarisAverage", 1},
+        {"u_threshold", 0.0f},
+    });
+
+    // A corner group is the square of four samples, two texels apart, from the middle outwards.
+    const auto corner = [&](int sx, int sy)
+    {
+        return (texel(0, 0) + texel(2 * sx, 0) + texel(0, 2 * sy) + texel(2 * sx, 2 * sy)) * 0.25f;
+    };
+    const glm::vec3 centre =
+        (texel(-1, 1) + texel(1, 1) + texel(-1, -1) + texel(1, -1)) * 0.25f;
+    const glm::vec3 expected = combineBloomKarisGroups(
+        centre, corner(-1, 1), corner(1, 1), corner(-1, -1), corner(1, -1));
+    EXPECT_NEAR(drawn.r, expected.r, 1e-4f);
+    EXPECT_NEAR(drawn.g, expected.g, 1e-4f);
+    EXPECT_NEAR(drawn.b, expected.b, 1e-4f);
 }

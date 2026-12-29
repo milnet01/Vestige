@@ -79,7 +79,7 @@ public:
 
 private:
     /// Normalize an input value to [0, 1] within the axis range, then scale
-    /// to continuous index in [0, size-1].
+    /// to continuous index in [0, size-1]. NaN gives 0, the axis minimum.
     float toIndex(float val, const LutAxis& axis) const;
 
     /// Fetch a value from the data array with bounds clamping.

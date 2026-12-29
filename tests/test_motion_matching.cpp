@@ -22,6 +22,7 @@
 #include "scene/entity.h"
 
 #include "alloc_counter.h"
+#include "perf_bench_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -310,25 +311,33 @@ TEST(KDTreeTest, BuildAndSearch)
 
 TEST(KDTreeTest, BruteForceMatchesKDTree)
 {
-    const int N = 200;
-    const int D = 5;
-    std::vector<float> data(N * D);
-    for (int i = 0; i < N * D; ++i)
+    constexpr int FRAMES = 4 * KDTree::MIN_FRAMES_FOR_TREE;  // below it, both are the scan
+    constexpr int DIMS = 5;
+    constexpr int QUERIES = 40;
+    std::vector<float> data(static_cast<size_t>((FRAMES + QUERIES) * DIMS));
+    uint32_t seed = 11u;
+    for (float& v : data)
     {
-        data[static_cast<size_t>(i)] = static_cast<float>(i % 17) * 0.3f;
+        seed = seed * 1664525u + 1013904223u;
+        v = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
     }
 
     KDTree tree;
-    tree.build(data.data(), N, D);
+    tree.build(data.data(), FRAMES, DIMS);
 
-    float query[] = {1.2f, 0.9f, 3.6f, 2.1f, 0.3f};
+    // Points of their own, near the edges of boxes as often as not: the nearest
+    // frame is then in a box the search does not look into first.
+    for (int q = 0; q < QUERIES; ++q)
+    {
+        SCOPED_TRACE(q);
+        const float* query = &data[static_cast<size_t>((FRAMES + q) * DIMS)];
+        const KDSearchResult scanned = tree.bruteForceSearch(query);
+        const KDSearchResult walked = tree.findNearest(query);
 
-    // Force brute force (small N will already use brute force)
-    KDSearchResult bfResult = tree.bruteForceSearch(query);
-    KDSearchResult kdResult = tree.findNearest(query);
-
-    EXPECT_EQ(bfResult.frameIndex, kdResult.frameIndex);
-    EXPECT_NEAR(bfResult.cost, kdResult.cost, 1e-5f);
+        EXPECT_EQ(scanned.frameIndex, walked.frameIndex);
+        EXPECT_NEAR(scanned.cost, walked.cost, 1e-5f);
+        EXPECT_LT(walked.distanceEvaluations, FRAMES) << "the tree was not used";
+    }
 }
 
 TEST(KDTreeTest, TagFiltering)
@@ -1688,7 +1697,10 @@ TEST(MotionMatcherTest, TransitionSeeksAnimatorToMatchedTime_C177)
     SkeletonAnimator animator;
     animator.setSkeleton(skeleton);
     animator.addClip(createRampClip(2.0f));
+    // The pose matches the clip at one second; the animator's clock is already
+    // in that clip, but elsewhere.
     poseAt(animator, 0, 1.0f);
+    animator.setCurrentTime(0.2f);
 
     MotionMatcher matcher;
     matcher.setDatabase(db);
@@ -1842,6 +1854,22 @@ TEST(MotionMatcherTest, FrameAdvanceStaysOnItsMirrorSide_C464)
 
     matcher.update(kNoInput, 0.0f, 0.0f, 0.1f);
     EXPECT_FALSE(db->getFrameInfo(matcher.getCurrentFrame()).mirrored);
+}
+
+// The same where the time is not wrapped, as at the end of a clip that plays once.
+TEST(MotionDatabaseTest, ATimePastTheEndStaysOnItsMirrorSide_1727)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 1.0f, true);
+    const int plainCount = db->getFrameCount() / 2;
+    for (const float time : {1.0f, 1.1f, 5.0f})
+    {
+        SCOPED_TRACE(time);
+        EXPECT_EQ(db->frameAt(0, false, time), plainCount - 1);
+        EXPECT_EQ(db->frameAt(0, true, time), 2 * plainCount - 1);
+    }
+    EXPECT_FALSE(db->getFrameInfo(plainCount - 1).mirrored);
+    EXPECT_TRUE(db->getFrameInfo(2 * plainCount - 1).mirrored);
 }
 
 // Review F1: a paused or finished animator does not recompute its pose, so a
@@ -3319,6 +3347,9 @@ TEST(MotionMatchingBenchmark, TheSearchHoldsItsBudget_1420)
 #else
     const bool reading = true;
 #endif
+    // GitHub's machines take four times as long as the development computer.
+    const bool isReferenceMachine =
+        Vestige::Test::budgetsApplyToThisMachine(Vestige::Test::gatedPreset());
     double load = 0.0;
     std::ifstream("/proc/loadavg") >> load;
     for (const bool mirrored : {false, true})
@@ -3338,7 +3369,7 @@ TEST(MotionMatchingBenchmark, TheSearchHoldsItsBudget_1420)
                   << " searches, load " << load << (reading ? "" : ", not a reading: a debug build")
                   << "\n[ BENCH    ]   p50 " << p50 << " us (budget 50)\n[ BENCH    ]   p99 " << p99
                   << " us\n[ BENCH    ]   max " << micros.back() << " us" << std::endl;
-        if (reading)
+        if (reading && isReferenceMachine)
         {
             EXPECT_LE(p50, 50.0);
         }

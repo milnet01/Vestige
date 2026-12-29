@@ -7,8 +7,12 @@
 ///        minimum, report min / median / max.
 #pragma once
 
+#include "core/settings.h"
+
 #include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -110,6 +114,45 @@ inline std::string benchSummary(const BenchResult& r)
     os << r.gated << " µs (min of " << r.frames << " timed frames; median "
        << r.median << ", max " << r.max << ")";
     return os.str();
+}
+
+// The quality preset these budgets are being gated for. Defaults to High, the
+// preset design § 8's table states them for, so an ordinary run on the dev rig
+// is held to them. A machine the preset system would not run
+// at High sets VESTIGE_QUALITY_PRESET to say so, as ci.yml does for GitHub's.
+inline QualityPreset gatedPreset()
+{
+    const char* env = std::getenv("VESTIGE_QUALITY_PRESET");
+    if (!env || !*env) return QualityPreset::High;
+    // qualityPresetFromString matches lowercase only, and silently returns the
+    // fallback otherwise — so an env value spelled "Medium" would read as High
+    // and the gate would fire anyway. Fold the case here rather than making the
+    // caller remember.
+    std::string name(env);
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(::tolower(c)); });
+    return qualityPresetFromString(name, QualityPreset::High);
+}
+
+// Whether this MACHINE is the hardware class the reference budgets were
+// measured on, the development computer. That is a question about the machine
+// rather than about which passes a preset runs.
+//
+// The fog figures -- volumetric, GI inject and god-ray alike -- come from
+// phase_10_fog_design.md § 8 / § 11.2, which cite research § 7, whose table is
+// headed "Performance Targets (RDNA2 / RX 6600)". The motion search's figure is
+// for that computer's processor (3D_E-1420). VESTIGE_QUALITY_PRESET is how a box
+// declares it is NOT that class: a machine the preset system would not run at
+// High (see scripts/wintest.sh) reports its cost instead of asserting it.
+// Ultra is High's grid or larger on the same class of GPU, so it qualifies.
+//
+// Read it as a hardware-class check, NOT as "does this preset run this pass"
+// (3D_E-0616). The two questions give OPPOSITE answers for god rays, which run
+// only where the froxel pass does not -- so a predicate meaning the second
+// would have to be inverted between the gates below, and it is not.
+inline bool budgetsApplyToThisMachine(QualityPreset q)
+{
+    return q == QualityPreset::High || q == QualityPreset::Ultra;
 }
 
 } // namespace Vestige::Test
