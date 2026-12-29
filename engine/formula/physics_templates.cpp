@@ -297,19 +297,8 @@ FormulaDefinition PhysicsTemplates::createGerstnerWave()
                         binOp("*", var("omega"), var("t"))),
                     var("phase"))));
 
-    // APPROXIMATE: use cos() for the derivative-like shape, scaled.
-    // amplitude * cos(k * x - omega * t + phase) produces a phase-shifted
-    // version that's visually similar for surface animation. On many GPUs
-    // sin/cos are the same cost, but this tier exists for the workbench
-    // to curve-fit a polynomial replacement. The real win is a LUT tier.
-    def.expressions[QT::APPROXIMATE] =
-        binOp("*", var("amplitude"),
-            fn("cos",
-                binOp("+",
-                    binOp("-",
-                        binOp("*", var("k"), var("x")),
-                        binOp("*", var("omega"), var("t"))),
-                    var("phase"))));
+    // No APPROXIMATE: FULL has one sin() and no term to drop. A polynomial needs
+    // the angle brought into one turn first and uses it more than once.
 
     def.source = "Gerstner wave equation; matches water_surface.h Wave config";
     return def;
@@ -520,12 +509,10 @@ FormulaDefinition PhysicsTemplates::createHookeSpring()
             binOp("*", var("k"),
                 binOp("-", var("x"), var("restLength"))));
 
-    // APPROXIMATE: linearized for small displacements — k * abs(x - restLength).
-    // Drops the negate (always positive magnitude). Caller applies direction.
+    // APPROXIMATE: k * (restLength - x), the same force without the negate.
     def.expressions[QT::APPROXIMATE] =
         binOp("*", var("k"),
-            fn("abs",
-                binOp("-", var("x"), var("restLength"))));
+            binOp("-", var("restLength"), var("x")));
 
     def.source = "Hooke's law; used in cloth XPBD solver distance constraints";
     return def;
@@ -1043,11 +1030,8 @@ FormulaDefinition PhysicsTemplates::createBloomThreshold()
                 binOp("-", var("luminance"), var("threshold")),
                 var("knee")));
 
-    // APPROXIMATE: hard threshold — max(0, luminance - threshold).
-    // Cheaper but produces a harsh cutoff at the threshold boundary.
-    def.expressions[QT::APPROXIMATE] =
-        binOp("max", lit(0.0f),
-            binOp("-", var("luminance"), var("threshold")));
+    // No APPROXIMATE: the result is a weight that levels off at 1. Without the
+    // division it would grow with the luminance, a different quantity.
 
     def.source = "Soft bloom knee from Karis 2014 (UE4 bloom); common in post-processing";
     return def;

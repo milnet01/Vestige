@@ -1493,23 +1493,6 @@ TEST(PhysicsTemplates, ExponentialFogApproximate)
     EXPECT_NEAR(approx50, 0.5f, 1e-5f);
 }
 
-TEST(PhysicsTemplates, GerstnerWaveApproximate)
-{
-    auto def = PhysicsTemplates::createGerstnerWave();
-    EXPECT_TRUE(def.hasTier(QualityTier::APPROXIMATE));
-
-    ExpressionEvaluator eval;
-    std::unordered_map<std::string, float> coeffs(
-        def.coefficients.begin(), def.coefficients.end());
-
-    // At x=0, t=0: FULL = sin(0)=0, APPROX = cos(0)=1*amplitude
-    ExpressionEvaluator::VariableMap vars = {{"x", 0.0f}, {"t", 0.0f}};
-    float full = eval.evaluate(*def.getExpression(QualityTier::FULL), vars, coeffs);
-    float approx = eval.evaluate(*def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_NEAR(full, 0.0f, 1e-5f);
-    EXPECT_NEAR(approx, 0.5f, 1e-5f);  // amplitude * cos(0) = 0.5
-}
-
 // ===========================================================================
 // New APPROXIMATE tiers for existing FULL-only templates
 // ===========================================================================
@@ -1538,32 +1521,43 @@ TEST(PhysicsTemplates, StokesDragApproximate)
     EXPECT_GT(full, 0.0f);
 }
 
-TEST(PhysicsTemplates, HookeSpringApproximate)
+// A tier may be faster, but it must give the same quantity: same sign, same
+// phase, same limit. A formula without a fast tier gives the full one.
+TEST(PhysicsTemplates, FastTiersGiveTheSameQuantityAsTheFullFormula_1703)
 {
-    auto def = PhysicsTemplates::createHookeSpring();
-    EXPECT_TRUE(def.hasTier(QualityTier::APPROXIMATE));
+    struct Sweep
+    {
+        FormulaDefinition formula;
+        std::string input;
+        float from;
+        float to;
+        ExpressionEvaluator::VariableMap others;
+    };
+    std::vector<Sweep> sweeps;
+    sweeps.push_back({PhysicsTemplates::createHookeSpring(), "x", -2.0f, 4.0f, {{"restLength", 1.0f}}});
+    sweeps.push_back({PhysicsTemplates::createGerstnerWave(), "x", 0.0f, 12.0f, {{"t", 0.7f}}});
+    sweeps.push_back({PhysicsTemplates::createBloomThreshold(), "luminance", 0.0f, 10.0f, {}});
 
-    ExpressionEvaluator eval;
-    std::unordered_map<std::string, float> coeffs(
-        def.coefficients.begin(), def.coefficients.end());
-
-    // Extension: x=1.5, restLength=1.0, k=100
-    // FULL: -100 * (1.5 - 1.0) = -50
-    // APPROX: 100 * abs(1.5 - 1.0) = 50 (always positive magnitude)
-    ExpressionEvaluator::VariableMap vars = {{"x", 1.5f}, {"restLength", 1.0f}};
-    float full = eval.evaluate(*def.getExpression(QualityTier::FULL), vars, coeffs);
-    float approx = eval.evaluate(*def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_NEAR(full, -50.0f, 0.01f);
-    EXPECT_NEAR(approx, 50.0f, 0.01f);
-
-    // Compression: x=0.5
-    // FULL: -100 * (0.5 - 1.0) = 50
-    // APPROX: 100 * abs(0.5 - 1.0) = 50
-    vars["x"] = 0.5f;
-    float fullComp = eval.evaluate(*def.getExpression(QualityTier::FULL), vars, coeffs);
-    float approxComp = eval.evaluate(*def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_NEAR(fullComp, 50.0f, 0.01f);
-    EXPECT_NEAR(approxComp, 50.0f, 0.01f);
+    const ExpressionEvaluator eval;
+    constexpr int STEPS = 48;
+    for (const Sweep& sweep : sweeps)
+    {
+        SCOPED_TRACE(sweep.formula.name);
+        const std::unordered_map<std::string, float> coeffs(
+            sweep.formula.coefficients.begin(), sweep.formula.coefficients.end());
+        for (int i = 0; i <= STEPS; ++i)
+        {
+            ExpressionEvaluator::VariableMap vars = sweep.others;
+            const float at = sweep.from
+                + (sweep.to - sweep.from) * static_cast<float>(i) / static_cast<float>(STEPS);
+            vars[sweep.input] = at;
+            const float full = eval.evaluate(
+                *sweep.formula.getExpression(QualityTier::FULL), vars, coeffs);
+            const float fast = eval.evaluate(
+                *sweep.formula.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
+            EXPECT_NEAR(fast, full, 1e-5f * std::abs(full)) << sweep.input << " = " << at;
+        }
+    }
 }
 
 TEST(PhysicsTemplates, WetDarkeningApproximate)
@@ -1603,7 +1597,6 @@ TEST(PhysicsTemplates, BloomThresholdExists)
     ASSERT_NE(bloom, nullptr);
     EXPECT_EQ(bloom->category, "post_processing");
     EXPECT_TRUE(bloom->hasTier(QualityTier::FULL));
-    EXPECT_TRUE(bloom->hasTier(QualityTier::APPROXIMATE));
 }
 
 // bloom_knee_quadratic is DOOM_Ants' bloom extract weight (its
@@ -1745,17 +1738,6 @@ TEST(PhysicsTemplates, BloomThresholdEvaluates)
     vars["luminance"] = 2.0f;
     float above = eval.evaluate(*def.getExpression(QualityTier::FULL), vars, coeffs);
     EXPECT_NEAR(above, 1.0f / 1.5f, 0.01f);
-
-    // APPROXIMATE (hard threshold): max(0, 2.0 - 1.0) = 1.0
-    float approxAbove = eval.evaluate(
-        *def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_NEAR(approxAbove, 1.0f, 0.01f);
-
-    // APPROXIMATE below threshold: max(0, 0.5 - 1.0) = 0
-    vars["luminance"] = 0.5f;
-    float approxBelow = eval.evaluate(
-        *def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_NEAR(approxBelow, 0.0f, 0.01f);
 }
 
 TEST(PhysicsTemplates, VignetteExists)
