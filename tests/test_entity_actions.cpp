@@ -293,6 +293,7 @@ TEST(EntityActionsGroup, OverrideChildKeepsWorldPlacement_1106)
 
     cmd.execute();
     f.scene.update(0.0f);
+    expectGrouped(f.scene, f.child->getId(), f.other->getId());
     expectMatrixNear(f.child->getWorldMatrix(), before);
 }
 

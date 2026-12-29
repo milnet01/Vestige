@@ -100,6 +100,11 @@ void expectHole(const ProceduralMeshData& wall, float width, float height,
             EXPECT_GE(faceTrianglesAt(solid, width, x, y), 2);
         }
     }
+    // Beside and above the opening the wall is still there, front and back.
+    EXPECT_GE(faceTrianglesAt(wall, width, opening.xOffset - 0.05f,
+                              opening.yOffset + opening.height * 0.5f), 2);
+    EXPECT_GE(faceTrianglesAt(wall, width, opening.xOffset + opening.width * 0.5f,
+                              (opening.yOffset + opening.height + height) * 0.5f), 2);
 }
 
 } // anonymous namespace
