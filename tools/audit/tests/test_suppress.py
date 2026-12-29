@@ -146,15 +146,13 @@ class TestSaveSuppression:
         save_suppression(tmp_path, "abc123", annotation="test")
         path = tmp_path / ".audit_suppress"
         assert path.exists()
-        content = path.read_text()
-        assert "abc123" in content
+        assert load_suppressions(tmp_path) == {"abc123"}
 
     def test_appends_to_existing(self, tmp_path: Path):
         (tmp_path / ".audit_suppress").write_text("existing_key  # old\n")
         save_suppression(tmp_path, "new_key", annotation="new")
-        content = (tmp_path / ".audit_suppress").read_text()
-        assert "existing_key" in content
-        assert "new_key" in content
+        save_suppression(tmp_path, "newer_key", annotation="newer")
+        assert load_suppressions(tmp_path) == {"existing_key", "new_key", "newer_key"}
 
     def test_a_file_without_a_final_line_break_keeps_both_keys(self, tmp_path: Path):
         """3D_E-1684: the new key was joined to the last line and both were lost."""
