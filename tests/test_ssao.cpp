@@ -73,8 +73,9 @@ class SSAODepthTest : public Vestige::Test::GLTestFixture {};
 namespace
 {
 
-/// Runs the shader's `viewZFromDepth` with a projection whose [3][2] holds
-/// the near plane, as the shader reads it.
+/// Runs the shader's `viewZFromDepth` with the engine's reverse-Z lens: a
+/// perspective one with its far plane at infinity, or an orthographic one that
+/// reaches u_far when that is above 0.
 Vestige::Test::ShaderProgram makeViewZProgram()
 {
     const std::string fnSrc = Vestige::Test::extractGlslFunction(
@@ -84,11 +85,23 @@ Vestige::Test::ShaderProgram makeViewZProgram()
         "layout(location = 0) out vec4 outColor;\n"
         "uniform float u_depth;\n"
         "uniform float u_near;\n"
+        "uniform float u_far;\n"
         "mat4 u_projection;\n"
         + fnSrc +
         "void main() {\n"
         "    u_projection = mat4(1.0);\n"
-        "    u_projection[3][2] = u_near;\n"
+        "    if (u_far > 0.0)\n"
+        "    {\n"
+        "        u_projection[2][2] = 1.0 / (u_far - u_near);\n"
+        "        u_projection[3][2] = u_far / (u_far - u_near);\n"
+        "    }\n"
+        "    else\n"
+        "    {\n"
+        "        u_projection[2][2] = 0.0;\n"
+        "        u_projection[2][3] = -1.0;\n"
+        "        u_projection[3][2] = u_near;\n"
+        "        u_projection[3][3] = 0.0;\n"
+        "    }\n"
         "    outColor = vec4(viewZFromDepth(u_depth), 0.0, 0.0, 1.0);\n"
         "}\n");
 }
@@ -105,6 +118,20 @@ TEST_F(SSAODepthTest, ViewZIsMinusNearOverDepth)
     {
         const float viewZ = prog.run({{"u_depth", depth}, {"u_near", nearPlane}}).r;
         EXPECT_FLOAT_EQ(viewZ, -nearPlane / depth) << "depth " << depth;
+    }
+}
+
+TEST_F(SSAODepthTest, ViewZOfAnOrthographicLensRunsEvenlyFromNearToFar)
+{
+    auto prog = makeViewZProgram();
+    ASSERT_TRUE(prog.valid());
+
+    const float nearPlane = 1.0f;
+    const float farPlane = 101.0f;
+    for (float depth : {1.0f, 0.75f, 0.5f, 0.25f})
+    {
+        const float viewZ = prog.run({{"u_depth", depth}, {"u_near", nearPlane}, {"u_far", farPlane}}).r;
+        EXPECT_NEAR(viewZ, -(farPlane - depth * (farPlane - nearPlane)), 0.01f) << "depth " << depth;
     }
 }
 
