@@ -284,6 +284,7 @@ void        runIblCaptureSequence(std::initializer_list<std::function<void()>> s
 enum class AntiAliasMode { NONE, MSAA_4X, TAA, SMAA };
 class Taa  { glm::vec2 getJitterOffset() const; void nextFrame();
              glm::mat4 jitterProjection(const glm::mat4&, int w, int h) const;
+             static glm::mat4 shiftProjection(const glm::mat4&, const glm::vec2& pixels, int w, int h);
              Framebuffer& getCurrentFbo(); Framebuffer& getHistoryFbo(); void swapBuffers(); };
 class Smaa { /* edge → blend-weight (area + search LUT) → neighborhood blend; HIGH preset */ };
 class Skybox { bool loadCubemap(const std::vector<std::string>&); bool loadEquirectangular(const std::string&);
@@ -570,7 +571,7 @@ Test files relevant to `engine/renderer/`:
 |---------|-----------|----------|
 | Camera projection (reverse-Z, culling-projection finite far) | `tests/test_camera.cpp`, `tests/test_camera_mode.cpp`, `tests/test_camera_2d.cpp`, `tests/test_camera_component.cpp` | Public API contract |
 | Shadow-map (CSM splits, cascade matrices, lifecycle) | `tests/test_cascaded_shadow_map.cpp` | Public API contract |
-| TAA jitter sequence (Halton) + motion-vector math + AntiAliasMode enum | `tests/test_taa.cpp` | Halton sequence determinism, motion-vector math, enum stability (jitterProjection / setFeedbackFactor instance methods covered by integration tests; they need a `Framebuffer` and therefore a GL context) |
+| TAA jitter sequence (Halton) + motion-vector math + AntiAliasMode enum | `tests/test_taa.cpp` | Halton sequence determinism, motion-vector math, the shift's size at every distance for both lenses, enum stability (setFeedbackFactor is covered by integration tests; it needs a `Framebuffer` and therefore a GL context) |
 | Bloom (Karis combine, 13-tap downsample energy) | `tests/test_bloom_downsample_karis.cpp`, `tests/test_bloom.cpp` | CPU-mirror parity + smoke |
 | SSAO kernel determinism | `tests/test_ssao.cpp` | Deterministic kernel + noise tile |
 | IBL split-sum (`EnvironmentMap` capture sequence + prefilter loop) | `tests/test_ibl.cpp`, `tests/test_ibl_capture_sequence.cpp` | Bracket contract (mock guard) + smoke |

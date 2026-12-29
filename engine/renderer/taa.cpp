@@ -65,12 +65,30 @@ void Taa::nextFrame()
 glm::mat4 Taa::jitterProjection(const glm::mat4& projection,
                                   int viewportWidth, int viewportHeight) const
 {
-    glm::vec2 jitter = getJitterOffset();
-    glm::mat4 jittered = projection;
-    // Apply sub-pixel offset: scale jitter to NDC (2 pixels / resolution)
-    jittered[2][0] += jitter.x * 2.0f / static_cast<float>(viewportWidth);
-    jittered[2][1] += jitter.y * 2.0f / static_cast<float>(viewportHeight);
-    return jittered;
+    return shiftProjection(projection, getJitterOffset(), viewportWidth, viewportHeight);
+}
+
+glm::mat4 Taa::shiftProjection(const glm::mat4& projection, const glm::vec2& pixels,
+                               int viewportWidth, int viewportHeight)
+{
+    // The screen is 2 wide and 2 high in the units the matrix gives.
+    const glm::vec2 shift = pixels * 2.0f
+        / glm::vec2(static_cast<float>(viewportWidth), static_cast<float>(viewportHeight));
+    glm::mat4 shifted = projection;
+    if (projection[2][3] == 0.0f)
+    {
+        // Orthographic: nothing is divided by the distance, so the shift goes
+        // where the distance does not multiply it.
+        shifted[3][0] -= shift.x;
+        shifted[3][1] -= shift.y;
+    }
+    else
+    {
+        // Perspective: multiplied by z here, then divided by w, which is -z.
+        shifted[2][0] += shift.x;
+        shifted[2][1] += shift.y;
+    }
+    return shifted;
 }
 
 int Taa::getFrameIndex() const

@@ -1348,6 +1348,13 @@ void Renderer::endFrame(float deltaTime)
         m_motionVectorShader.setMat4("u_currentInvViewProjection",
             glm::inverse(m_motionViewProjection));
         m_motionVectorShader.setMat4("u_prevViewProjection", m_prevMotionViewProjection);
+        const bool isOrtho = m_lastProjection[2][3] == 0.0f;
+        const glm::mat4 sky = skyProjection(m_lastProjection);
+        m_motionVectorShader.setMat4("u_currentInvSkyViewProjection",
+            glm::inverse(isOrtho ? sky * m_lastView : m_motionViewProjection));
+        m_motionVectorShader.setMat4("u_prevSkyViewProjection",
+            isOrtho ? sky * m_prevView : m_prevMotionViewProjection);
+        m_motionVectorShader.setFloat("u_depthTolerance", motionDepthTolerance(m_lastProjection));
         m_screenQuad->draw();
 
         // 4.7b. TAA resolve pass

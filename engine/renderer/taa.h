@@ -36,8 +36,14 @@ public:
     /// @brief Advances to the next jitter sample (call once per frame).
     void nextFrame();
 
-    /// @brief Returns the jittered projection matrix.
+    /// @brief Returns @a projection shifted by the current frame's jitter.
     glm::mat4 jitterProjection(const glm::mat4& projection, int viewportWidth, int viewportHeight) const;
+
+    /// @brief Returns @a projection with the whole picture moved by @a pixels
+    ///        (left and down for positive ones), by the same amount at every
+    ///        distance, for a perspective and an orthographic projection.
+    static glm::mat4 shiftProjection(const glm::mat4& projection, const glm::vec2& pixels,
+                                     int viewportWidth, int viewportHeight);
 
     /// @brief Gets the frame index (for Halton sequence).
     int getFrameIndex() const;

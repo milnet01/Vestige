@@ -20,14 +20,17 @@ uniform sampler2D u_sceneMotion;          // Scene-pass motion MRT (.rg motion, 
 // Both without the TAA jitter, so a still camera gives zero motion.
 uniform mat4 u_currentInvViewProjection;  // Inverse VP for this frame
 uniform mat4 u_prevViewProjection;        // VP matrix from previous frame
+// The same two for the sky (depth 0), which an orthographic view draws as a
+// perspective camera sees it. The same matrices as above for a perspective view.
+uniform mat4 u_currentInvSkyViewProjection;
+uniform mat4 u_prevSkyViewProjection;
 
 out vec4 fragColor;
 
 // How much nearer than the object that wrote motion the visible surface may be and
-// still count as that object. Reversed depth is near / distance, so this is a share
-// of the distance; it only has to exceed the attachment's half-float rounding.
-// Mirrors MOTION_DEPTH_TOLERANCE in motion_vector_math.h.
-const float MOTION_DEPTH_TOLERANCE = 0.005;
+// still count as that object, as a share of the depth: motionDepthTolerance() in
+// motion_vector_math.h.
+uniform float u_depthTolerance;
 
 // Points off the screen, where the TAA resolve takes no history. Mirrors
 // OFF_SCREEN_MOTION in motion_vector_math.h.
@@ -40,7 +43,7 @@ void main()
     // Object motion from the opaque scene pass wins where its coverage flag is set,
     // unless terrain, grass or foliage was drawn in front of the object afterwards.
     vec4 sceneMotion = texture(u_sceneMotion, v_texCoord);
-    if (sceneMotion.b > 0.5 && depth <= sceneMotion.a * (1.0 + MOTION_DEPTH_TOLERANCE))
+    if (sceneMotion.b > 0.5 && depth <= sceneMotion.a * (1.0 + u_depthTolerance))
     {
         fragColor = vec4(sceneMotion.rg, 0.0, 1.0);
         return;
@@ -53,10 +56,11 @@ void main()
     // World position, not divided by w: the sky is at depth 0, where w is 0 and
     // xyz is the view direction, so it turns with the camera but does not shift
     // when the camera walks.
-    vec4 worldPos = u_currentInvViewProjection * clipPos;
+    bool isSky = depth == 0.0;
+    vec4 worldPos = (isSky ? u_currentInvSkyViewProjection : u_currentInvViewProjection) * clipPos;
 
     // Project to previous frame's clip space
-    vec4 prevClip = u_prevViewProjection * worldPos;
+    vec4 prevClip = (isSky ? u_prevSkyViewProjection : u_prevViewProjection) * worldPos;
     if (prevClip.w <= 1e-6)
     {
         // Beside or behind the previous camera: no place on its screen.

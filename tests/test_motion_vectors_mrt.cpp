@@ -15,10 +15,12 @@
 ///   - missing prev-matrix (prev == current) yields no spurious object motion;
 ///   - skinned/morph meshes use the BASE position → rigid-body parity with the
 ///     deleted overlay (R2 is what will add animated-pose motion).
+#include "renderer/camera.h"
 #include "renderer/motion_vector_math.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/packing.hpp>
 
 #include <array>
 #include <cmath>
@@ -158,6 +160,60 @@ TEST(MotionVectorMath, SurfaceInFrontOfTheObjectTakesCameraMotion)
     // Reversed depth: 0.01 is 10 m at a 0.1 m near plane, 0.0102 is 9.8 m.
     EXPECT_EQ(combineMotion(1.0f, sceneMotion, 0.01f, 0.0102f, cameraMotion), cameraMotion);
     EXPECT_EQ(combineMotion(1.0f, sceneMotion, 0.01f, 0.010005f, cameraMotion), sceneMotion);
+}
+
+// 3D_E-1579: an orthographic depth falls evenly over the whole view range, so half a
+// percent of it was metres of grass in front of the object.
+TEST(MotionVectorMath, AnOrthographicViewTellsGrassFromTheObjectBehindIt_1579)
+{
+    const glm::vec2 sceneMotion(0.3f, -0.2f);
+    const glm::vec2 cameraMotion(-0.05f, 0.05f);
+    CameraLens lens;
+    lens.projection = ProjectionType::ORTHOGRAPHIC;
+    lens.farPlane = 1000.0f;
+    const glm::mat4 projection = lens.getProjectionMatrix(1.5f);
+    const auto depthAt = [&projection](float distance)
+    {
+        return (projection * glm::vec4(0.0f, 0.0f, -distance, 1.0f)).z;
+    };
+    const float tolerance = motionDepthTolerance(projection);
+    EXPECT_EQ(combineMotion(1.0f, sceneMotion, depthAt(17.0f), depthAt(15.0f), cameraMotion,
+                            tolerance), cameraMotion);
+    // The depth the object wrote was rounded to a half float.
+    const float rounded = glm::unpackHalf1x16(glm::packHalf1x16(depthAt(17.0f)));
+    EXPECT_EQ(combineMotion(1.0f, sceneMotion, rounded, depthAt(17.0f), cameraMotion, tolerance),
+              sceneMotion);
+    EXPECT_FLOAT_EQ(motionDepthTolerance(testProjection()), MOTION_DEPTH_TOLERANCE);
+}
+
+// 3D_E-1579: an orthographic view draws its sky as a 45-degree perspective camera sees
+// it, so turning the view moves the sky by that camera's amount.
+TEST(MotionVectorMath, TheSkyOfAnOrthographicViewMovesAsItWasDrawn_1579)
+{
+    CameraLens lens;
+    lens.projection = ProjectionType::ORTHOGRAPHIC;
+    const float aspect = 16.0f / 9.0f;
+    const glm::mat4 sky = skyProjection(lens.getProjectionMatrix(aspect));
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 eye(3.0f, 2.0f, 1.0f);
+    const glm::vec3 previousEye(-8.0f, 2.0f, 5.0f);  // walking must not move the sky
+    const glm::mat4 view = glm::lookAt(eye, eye + glm::vec3(0.1f, 0.05f, -1.0f), up);
+    const glm::mat4 previousView =
+        glm::lookAt(previousEye, previousEye + glm::vec3(0.0f, 0.0f, -1.0f), up);
+    const glm::vec3 direction = glm::normalize(glm::vec3(0.2f, 0.1f, -1.0f));
+    // Where the sky in that direction is on the screen, straight from the angles.
+    const auto drawnAt = [&](const glm::mat4& from)
+    {
+        const glm::vec3 ahead = glm::mat3(from) * direction;
+        const float height = std::tan(glm::radians(22.5f));
+        return glm::vec2(ahead.x / (height * aspect), ahead.y / height) / -ahead.z;
+    };
+    const glm::vec4 world = glm::inverse(sky * view) * glm::vec4(drawnAt(view), 0.0f, 1.0f);
+    const glm::vec4 previous = sky * previousView * world;
+    ASSERT_GT(previous.w, 1e-6f);
+    EXPECT_NEAR(previous.x / previous.w, drawnAt(previousView).x, 1e-4f);
+    EXPECT_NEAR(previous.y / previous.w, drawnAt(previousView).y, 1e-4f);
+    EXPECT_EQ(skyProjection(testProjection()), testProjection());
 }
 
 // Test 5 — cloth / transparent passes leave coverage at 0, so those pixels resolve

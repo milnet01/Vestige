@@ -5,6 +5,7 @@
 /// @brief Tests for TAA (Temporal Anti-Aliasing) logic.
 #include <gtest/gtest.h>
 #include "renderer/anti_alias_mode.h"
+#include "renderer/camera.h"
 #include "renderer/taa.h"
 
 #include <glm/glm.hpp>
@@ -58,9 +59,41 @@ TEST(TAA, HaltonDoesNotRepeatFor16Samples)
     }
 }
 
-// Note: jitterProjection / setFeedbackFactor / getFeedbackFactor tests
-// require an instance of Taa, which depends on Framebuffer (GL context).
-// They are exercised by integration tests rather than this header-only suite.
+// 3D_E-1579: the shift grew with the distance under an orthographic lens, so
+// the whole picture shook.
+TEST(TAA, TheShiftIsUnderOnePixelAtEveryDistanceForBothLenses_1579)
+{
+    constexpr int WIDTH = 1920;
+    constexpr int HEIGHT = 1080;
+    CameraLens lens;
+    for (const ProjectionType type : {ProjectionType::PERSPECTIVE, ProjectionType::ORTHOGRAPHIC})
+    {
+        lens.projection = type;
+        const glm::mat4 still = lens.getProjectionMatrix(16.0f / 9.0f);
+        for (int sample = 1; sample <= 16; ++sample)
+        {
+            const glm::vec2 pixels(Taa::halton(sample, 2) - 0.5f, Taa::halton(sample, 3) - 0.5f);
+            const glm::mat4 shifted = Taa::shiftProjection(still, pixels, WIDTH, HEIGHT);
+            for (const float distance : {1.0f, 17.0f, 100.0f})
+            {
+                const auto place = [distance](const glm::mat4& projection)
+                {
+                    const glm::vec4 clip = projection * glm::vec4(0.3f, 0.2f, -distance, 1.0f);
+                    return glm::vec2(clip) / clip.w * 0.5f * glm::vec2(WIDTH, HEIGHT);
+                };
+                const glm::vec2 moved = place(shifted) - place(still);
+                EXPECT_NEAR(moved.x, -pixels.x, 0.02f)
+                    << "at " << distance << " m, lens " << static_cast<int>(type);
+                EXPECT_NEAR(moved.y, -pixels.y, 0.02f)
+                    << "at " << distance << " m, lens " << static_cast<int>(type);
+            }
+        }
+    }
+}
+
+// Note: setFeedbackFactor / getFeedbackFactor tests require an instance of
+// Taa, which depends on Framebuffer (GL context). They are exercised by
+// integration tests rather than this header-only suite.
 
 // Phase 10.9 Slice 18 Ts1 cleanup: dropped `StaticCameraZeroMotion`
 // (computed `VP * worldPos` twice with the same VP — tautological)

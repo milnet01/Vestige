@@ -184,8 +184,39 @@ inline float computeDisocclusionVMask(float alpha,
 /// @brief How much nearer than the object that wrote motion the visible surface may be
 ///        and still count as that object, as a share of its distance. Only has to exceed
 ///        the motion attachment's half-float rounding of the depth.
-///        Mirrors the constant in motion_vectors.frag.glsl.
+///        motionDepthTolerance() picks the one the shader gets.
 inline constexpr float MOTION_DEPTH_TOLERANCE = 0.005f;
+
+/// @brief The same for an orthographic view. Its depth falls evenly from the near to
+///        the far plane, so a share of it is that share of the whole range (0.6 m of
+///        1000 m); this is just above the rounding.
+inline constexpr float MOTION_DEPTH_TOLERANCE_ORTHOGRAPHIC = 0.0006f;
+
+/// @brief The tolerance for a depth that @a projection drew.
+inline float motionDepthTolerance(const glm::mat4& projection)
+{
+    return projection[2][3] == 0.0f ? MOTION_DEPTH_TOLERANCE_ORTHOGRAPHIC
+                                    : MOTION_DEPTH_TOLERANCE;
+}
+
+/// @brief The projection the sky is drawn with. An orthographic view shows the sky as a
+///        45-degree perspective camera sees it (skybox.vert.glsl), so its motion when the
+///        camera turns is that camera's.
+/// @param projection The view's own projection, returned as it is for a perspective one.
+inline glm::mat4 skyProjection(const glm::mat4& projection)
+{
+    if (projection[2][3] != 0.0f)
+    {
+        return projection;
+    }
+    constexpr float FOCAL = 2.41421356f;  // mirrors the constant in skybox.vert.glsl
+    glm::mat4 sky(0.0f);
+    sky[0][0] = FOCAL * projection[0][0] / projection[1][1];
+    sky[1][1] = FOCAL;
+    sky[2][3] = -1.0f;
+    sky[3][2] = 1.0f;  // reversed depth: the sky, infinitely far away, is at 0
+    return sky;
+}
 
 /// @brief The motion-combine selector (mirrors phase_10_rendering_design.md §4.4
 ///        and motion_vectors.frag.glsl).
@@ -201,14 +232,16 @@ inline constexpr float MOTION_DEPTH_TOLERANCE = 0.005f;
 /// @param writtenDepth  The motion attachment's `.a`: the depth of the object that wrote it.
 /// @param depth         Resolved scene depth (reverse-Z: sky == far == 0).
 /// @param cameraMotion  Camera-reprojection motion for this pixel (from depth).
+/// @param depthTolerance motionDepthTolerance() of the view's projection.
 inline glm::vec2 combineMotion(float coverageFlag,
                                const glm::vec2& sceneMotion,
                                float writtenDepth,
                                float depth,
-                               const glm::vec2& cameraMotion)
+                               const glm::vec2& cameraMotion,
+                               float depthTolerance = MOTION_DEPTH_TOLERANCE)
 {
     // Reversed depth: a surface drawn in front has the larger value.
-    if (coverageFlag > 0.5f && depth <= writtenDepth * (1.0f + MOTION_DEPTH_TOLERANCE))
+    if (coverageFlag > 0.5f && depth <= writtenDepth * (1.0f + depthTolerance))
     {
         return sceneMotion;          // opaque renderItem wrote object motion
     }
