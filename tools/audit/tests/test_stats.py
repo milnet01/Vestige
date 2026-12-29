@@ -130,10 +130,18 @@ class TestLoadSaveRoundTrip:
         # Future-us will eventually bump the schema — make sure the file
         # doesn't silently misparse under the new version.
         (tmp_path / ".audit_stats.json").write_text(
-            json.dumps({"schema_version": 999, "runs": [], "rules": {}})
+            json.dumps({
+                "schema_version": 999,
+                "runs": [RunSummary(
+                    timestamp="2026-04-17T10:00:00+00:00", total_findings=10,
+                    duration_s=1.5, tiers_run=[1], severity_counts={},
+                ).to_dict()],
+                "rules": {"foo": RuleStat(rule_id="foo", hits=3).to_dict()},
+            })
         )
         stats = load_stats(tmp_path)
         assert stats.rules == {}
+        assert stats.runs == []
 
 
 # ---------------------------------------------------------------------------

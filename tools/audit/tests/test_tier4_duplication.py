@@ -191,13 +191,19 @@ class TestAnalyzeDuplication:
         assert len(type2) > 0
 
     def test_below_threshold_not_detected(self, tmp_path: Path):
-        _write_file(tmp_path, "a.cpp", "int x = 1;\nint y = 2;")
-        _write_file(tmp_path, "b.cpp", "int x = 1;\nint y = 2;")
+        # Both files are longer than five lines and share only the first three.
+        shared = "int x = 1;\nint y = 2;\nstore(x, y);\n"
+        _write_file(tmp_path, "a.cpp",
+                     shared + "while (x)\n{\n    x = next(x);\n}\n")
+        _write_file(tmp_path, "b.cpp",
+                     shared + "return y ? 3 : 4;\nbreak;\ngoto done;\ndone:\n")
 
-        config = _make_config(tmp_path, tier4={"duplication": {"min_lines": 5}})
-        result, findings = analyze_duplication(config)
+        def pairs(min_lines: int) -> list[ClonePair]:
+            config = _make_config(tmp_path, tier4={"duplication": {"min_lines": min_lines}})
+            return analyze_duplication(config)[0].clone_pairs
 
-        assert len(result.clone_pairs) == 0
+        assert pairs(3), "three shared lines are a clone at a limit of three"
+        assert pairs(5) == []
 
     def test_disabled_returns_empty(self, tmp_path: Path):
         _write_file(tmp_path, "a.cpp", "code\n" * 20)

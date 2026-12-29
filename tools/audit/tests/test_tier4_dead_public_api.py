@@ -202,7 +202,8 @@ class TestAnalyzeDeadPublicApi:
         assert "CustomSkippable" not in names
 
     def test_disabled_returns_empty(self, tmp_path: Path):
-        _write(tmp_path, "x.h", "class Foo {};\n")
+        _write(tmp_path, "x.h", "class OrphanWidget {};\n")
+        assert analyze_dead_public_api(_make_config(tmp_path))[1], "enabled, it is reported"
         config = _make_config(
             tmp_path,
             tier4={"dead_public_api": {"enabled": False}},
