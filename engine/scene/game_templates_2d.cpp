@@ -108,13 +108,17 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
         rb->mass = 1.0f;
         rb->fixedRotation = true;
         rb->linearDamping = 0.0f;
+        rb->gravityScale = 2.0f;  // a quicker fall than the world's
 
         auto* cc = playerOwned->addComponent<Collider2DComponent>();
         cc->shape = ColliderShape2D::Capsule;
         cc->radius = 0.4f;
         cc->height = 1.8f;
 
-        playerOwned->addComponent<CharacterController2DComponent>();
+        // 12 m/s times the square root of the gravity scale: about 1.7 s in
+        // the air, and 7.3 m high.
+        auto* controller = playerOwned->addComponent<CharacterController2DComponent>();
+        controller->jumpVelocity = 16.97f;
 
         if (config.atlas)
         {
