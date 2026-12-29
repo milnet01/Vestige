@@ -39,8 +39,8 @@ Decided here:
 - **Only for the current user.** In Program Files a normal user cannot write,
   so saving a prefab or material fails, and so does the update, which makes its
   new folder beside the old one. Settings are unaffected (they live in
-  `%LOCALAPPDATA%\Vestige`), and logs go only to stderr. "For everyone" would
-  need the editor to save elsewhere first, so neither installer offers it.
+  `%LOCALAPPDATA%\Vestige`). "For everyone" would need the editor to save
+  elsewhere first, so neither installer offers it.
 - **The setup .exe is the recommended download**: it updates itself from inside
   Vestige and speaks more languages. The `.msi` is for those who want one.
 - **One kind at a time.** Each installer refuses while the other's copy is
@@ -64,8 +64,9 @@ uninstaller alone, its `app.old` and `app.update-*` folders stay inside the
 outer folder, and the folder it must write beside `app` is always ours.
 `app` holds the same `vestige.exe`, stamped `windows-zip`, as the zip.
 
-The wizard refuses an outer folder it cannot write to, tested by making and
-deleting a file in it, or in its nearest existing parent.
+The setup `.exe` refuses an outer folder it cannot write to, tested by making and
+deleting a file in it, or in its nearest existing parent. In the `.msi`, Windows
+Installer's own error says so, and it rolls back.
 
 ### 4.2 The setup helper
 
@@ -80,10 +81,10 @@ the installers run it from a temporary folder.
 
 | Verb | What it does |
 |---|---|
-| `set-aside` | Refuses, exit 2, while any process runs from inside `app`. Else moves an existing `app.old` to a free `app.old-kept-<n>`, renames `app` to `app.old`, and writes `set-aside.txt` in the outer folder. No `app`: exit 0, nothing written. |
-| `go-back` | Only if `set-aside.txt` exists: deletes the new `app`, renames `app.old` back, deletes `set-aside.txt`. |
-| `carry` | Copies the user's files from `app.old` and every `app.old-kept-<n>` into `app`, then deletes `set-aside.txt`. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. |
-| `remove` | After `set-aside`: carries the user's files into an empty `app`, and deletes each old folder whose files all arrived. Exit 0: nothing is left. Exit 10: user files remain in `app`; the newest `release-manifest.txt` is kept with them. Deletes `app.update-*` and `app.old-done-*`, then `app` and the outer folder if empty. |
+| `set-aside` | With an `app`: refuses, exit 2, while any process runs from inside `app`. Else moves an existing `app.old` to a free `app.old-kept-<n>`, renames `app` to `app.old`, and writes `set-aside.txt` in the outer folder. When both `app.old` and `set-aside.txt` are there already, an earlier run was cut off: it moves `app` to `app.old-kept-<n>` instead and keeps `app.old`, the version to go back to. If it refuses or fails, it leaves `app` in place and no `set-aside.txt`. With no `app`: writes `set-aside.txt` if it is not there, making the outer folder if needed. |
+| `go-back` | Only if `set-aside.txt` exists: deletes the new `app`, renames `app.old`, if there is one, back to `app`, deletes `set-aside.txt`, and the outer folder if empty. |
+| `carry` | Copies the user's files from `app.old` and every `app.old-kept-<n>` into `app`, then deletes `set-aside.txt`, even if a file could not be copied. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. |
+| `remove` | After `set-aside`: carries the user's files into an empty `app`, and deletes each old folder whose files all arrived. Exit 0: nothing is left. Exit 10: user files remain in `app`; the newest `release-manifest.txt` is kept with them. Deletes `app.update-*`, `app.old-done-*` and `set-aside.txt`, then `app` and the outer folder if empty. |
 
 Any other failure is exit 1. Without `--quiet`, a refusal, a failure or exit 10
 shows a message box.
@@ -93,14 +94,17 @@ shows a message box.
   holding a running `.exe` was renamed without error. A folder with a file held
   open does refuse; that is also exit 2.
 - **`set-aside.txt` guards `go-back`.** Without it, a refused `set-aside` would
-  be "undone" by restoring an older `app.old` over the current version.
+  be "undone" by restoring an older `app.old` over the current version. One left
+  by a power cut would do the same, so a refusal deletes it. With no `app` it is
+  kept: an upgrade by `.msi` runs `set-aside` twice (§4.4).
 - **The manifest is kept with left-over files**, so that a later install still
   knows a changed shipped file is the user's (`planCarry`'s first rule).
 - A file whose place the new version takes goes to `your-files-from-<n>`, as in
   3D_E-0729 §4.6.
 
 Install, upgrade, reinstall and repair are all: `set-aside`, copy the new
-files, `carry`; on failure `go-back`. Uninstall is: `set-aside`, then `remove`.
+files, and `carry` once nothing can fail any more; on failure `go-back`.
+Uninstall is: `set-aside`, then `remove`.
 
 ### 4.3 The setup .exe
 
@@ -140,7 +144,8 @@ Behaviour:
   when the installed version is newer (`ComparePackedVersion`).
 - `PrepareToInstall` runs `set-aside`; its error text stops Setup before
   anything is written. `CurStepChanged(ssPostInstall)` runs `carry`.
-  `DeinitializeSetup` runs `go-back` if Setup did not get that far.
+  `DeinitializeSetup` runs `go-back` if this run's `set-aside` exited 0 and
+  Setup did not get as far as `carry`.
 - Files under `app` carry `uninsneveruninstall` and `ignoreversion`: the
   helper removes them, because the uninstall log lists the version first
   installed, not the one an update swapped in.
@@ -176,19 +181,32 @@ folder, ready, progress, finish. It differs from the `.exe` in these ways:
 Rules:
 
 - `HKCU\Software\Vestige\Msi`, value `InstallFolder`, records the outer folder.
-  An upgrade always uses it: a new folder would leave the user's files behind.
+  An upgrade always uses it, whatever folder is given, and hides the wizard's
+  Browse button, which `WixUI_FeatureTree` shows in an upgrade: a new folder would
+  leave the user's files behind.
 - A launch condition refuses when the setup `.exe`'s uninstall entry exists.
 - `MajorUpgrade` with `Schedule="afterInstallInitialize"`, so a failed upgrade
   restores the old version; an older package refuses to replace a newer one.
+  `AllowSameVersionUpgrades="yes"`: a rebuilt `.msi` of the same version would
+  otherwise install as a second entry.
 - The helper runs as deferred actions as the user, from the package itself:
   `go-back` as the rollback of `set-aside`; `set-aside` before `RemoveFiles`;
-  `carry` after `InstallFiles`, its failure ignored since the next start
-  repeats it; `remove` as a commit action. `remove` is skipped when
-  `UPGRADINGPRODUCTCODE` is set, so the upgrade's `carry` finds `app.old`.
-  They get `--quiet` when Windows Installer itself runs without windows
+  `carry` and `remove` as commit actions, which run once nothing else can fail:
+  an earlier `carry` would delete `set-aside.txt`, and a later failure could not
+  go back. Both ignore exit codes, since a failed commit action makes Windows
+  Installer roll back
+  (https://learn.microsoft.com/en-us/windows/win32/msi/commit-custom-actions).
+  Neither they nor `go-back` run when rollback is disabled (same page), so an
+  error action before `set-aside` stops install and uninstall when
+  `RollbackDisabled` is set, and `PROMPTROLLBACKCOST=F` keeps a nearly full disk
+  from disabling it.
+  In an upgrade the old package's own uninstall runs first, with
+  `UPGRADINGPRODUCTCODE` set: its `set-aside` moves `app`, its `remove` is
+  skipped, and the new package's `carry` finds `app.old`.
+  The helper gets `--quiet` when Windows Installer itself runs without windows
   (`UILevel` 2); otherwise the helper's own English messages tell the user that
   Vestige is running, or where the files left by an uninstall are.
-- They run on install, repair and full uninstall only. `ARPNOMODIFY=1`: a change
+- These actions run on install, repair and full uninstall only. `ARPNOMODIFY=1`: a change
   of options would set `app` aside without copying it back.
 - `REINSTALLMODE` is forced to `amus`, so every file is written whatever its
   version number. This cannot overwrite the user's, which are aside.
@@ -200,7 +218,9 @@ Rules:
 WiX 5.0.2 and `move` commands in the helper's place: after an upgrade and after
 a repair, `app` held every shipped file and `app.old` the user's; an upgrade
 made to fail put the old version and the user's files back. Files with version
-numbers, such as `.exe` and `.dll`, were not in the probe.
+numbers, such as `.exe` and `.dll`, were not in the probe. Nor were `carry` as a
+commit action, and whether the "Vestige is running" message shows in an upgrade,
+where the old package's `set-aside` is the one that refuses: probe both first.
 
 ### 4.5 Updates
 
@@ -212,8 +232,8 @@ the `.exe` copy needs detecting for that.
 What the swap leaves wrong is the version in Windows' list of apps. So at each
 start `UpdateCleanup` writes the running version to `DisplayVersion` in
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<AppId>_is1`, if that
-key's `InstallLocation` is the folder holding `app`. A version that was swapped
-back corrects it again when it starts.
+key's `InstallLocation`, which Inno writes with a `\` at the end, is the folder
+holding `app`. A version that was swapped back corrects it again when it starts.
 
 **.msi: a download page.** Windows Installer must not have its files changed
 behind its back, or its repair and uninstall go wrong. New
@@ -234,6 +254,10 @@ ends in `-windows-x86_64.zip`. The new names end in `-windows-x86_64-setup.exe`,
 - `packaging/windows/vestige.rc.in`, configured with `VESTIGE_ENGINE_VERSION`:
   version details, and the icon under the name `GLFW_ICON`, which GLFW 3.4 loads
   for the window as well (`src/win32_window.c`, read 2026-12-29).
+- A Windows release build writes its log files and `imgui.ini` in
+  `ConfigPath::getConfigDir()`, `%LOCALAPPDATA%\Vestige`. Today both go to the
+  folder Vestige is started in (`Logger::openLogFile("logs")`, ImGui's default).
+  In `app` they would count as the user's files, so no uninstall would be clean.
 - The release job copies the x64 `Microsoft.VC143.CRT` DLLs from Visual Studio's
   `VC\Redist` folder beside `vestige.exe`, before the manifest is written.
   Microsoft allows this
@@ -295,21 +319,22 @@ installers unless one is named.
   shipped texture and a file with a Hebrew name, before and after each.
   *Breaks when:* the installer writes over `app` without `set-aside`.
 - **INV-4** — An uninstall leaves exactly the user's files and the manifest, and
-  with no user files leaves no outer folder; also after an update swapped `app`
-  for a version with other files.
+  with no user files leaves no outer folder; also after Vestige has run, and after
+  an update swapped `app` for a version with other files.
   *Test:* scenario script; the swap case, for the setup `.exe` only, replaces
   `app` by a second staged tree that adds one file and drops one.
   *Breaks when:* removal follows the installer's list of files instead of the
   manifest in `app`.
 - **INV-5** — A failed or cancelled install leaves the earlier version runnable
-  and the user's files in `app`.
+  and the user's files in `app`; with no earlier version, it leaves no `app`.
   *Test:* `tests/test_setup_folders.cpp` for `go-back`; the scenario script fails
   an upgrade by a test-only build option that stops after the files are copied.
   *Breaks when:* `go-back` is not wired to the installer's failure path.
-- **INV-6** — `go-back` changes nothing unless this run's `set-aside` moved
-  `app`.
-  *Test:* `tests/test_setup_folders.cpp`: `app` and an older `app.old`, a refused
-  `set-aside`, then `go-back`; both folders are unchanged.
+- **INV-6** — `go-back` changes no folder unless this run's `set-aside` succeeded.
+  *Test:* `tests/test_setup_folders.cpp`: `app`, an older `app.old` and a left-over
+  `set-aside.txt`, a refused `set-aside`, then `go-back`; both folders are
+  unchanged. The same start, `set-aside` not refused, then `go-back`: `app` is the
+  older `app.old`.
   *Breaks when:* `go-back` takes the presence of `app.old` as its sign.
 - **INV-7** — While Vestige runs, every installer action refuses and changes
   nothing.
@@ -318,7 +343,7 @@ installers unless one is named.
 - **INV-8** — After an update of a setup `.exe` copy, Windows' list of apps shows
   the running version; a copy in another folder does not change that entry.
   *Test:* `tests/test_update_installer.cpp`, Windows only, on a throwaway `HKCU`
-  key passed in.
+  key passed in, its `InstallLocation` ending in `\`.
   *Breaks when:* the folder comparison is dropped, so that a zip copy writes too.
 - **INV-9** — An `.msi` copy is offered the download page and never downloads or
   swaps.
@@ -356,7 +381,7 @@ in it, and never follows a link or junction, as `planCarry` already does not
 |---|---|
 | Vestige is running | The installer says to close it and try again; nothing changed. |
 | Disk full while copying | The install fails, `go-back` restores the old version. |
-| Power cut in the middle | `app.old` holds the old version and the user's files. Running the installer again sets the half-made `app` aside and carries from both. |
+| Power cut in the middle | `app.old` holds the old version and the user's files. Running the installer again carries from it and from the half-made `app`; if that run fails too, the old version comes back. |
 | `carry` cannot copy a file | `app.old` stays; each start tries again (3D_E-0729 §4.6). |
 | `remove` cannot copy a file | The old folder stays, and the message names it. |
 | The user deletes the outer folder by hand | The setup `.exe`'s entry stays in the list of apps and cannot run; installing again repairs it. The `.msi` uninstalls normally. |
@@ -376,11 +401,16 @@ Windows only. It runs in three places:
 
 - **`ci.yml`, Windows job:** on two small installers of each kind, versions
   0.0.1 and 0.0.2, built by the same two scripts from a tiny staged folder whose
-  `vestige.exe` is `update_swap_stand_in`.
+  `vestige.exe` is `update_swap_stand_in`. It gains two arguments that write
+  nothing: `--help` exits 0, `--stay <milliseconds>` runs that long (INV-7).
 - **`release.yml`:** on the real installers: install, `--help`, uninstall. The
   runner has no OpenGL 4.5, so the window cannot open there.
 - **The project's Windows computer:** `scripts/wintest_installers.sh`, in the
-  shape of `scripts/wintest_update_swap.sh`, runs all scenarios. PowerShell in
+  shape of `scripts/wintest_update_swap.sh`, runs all scenarios, but through a
+  scheduled task in the logged-on user's session, as `scripts/wintest.sh` does: a
+  plain ssh session there has more rights, so it could not show INV-1. It also
+  installs the real installers, lets the real editor open and close, and
+  uninstalls: nothing may be left (INV-4). PowerShell in
   these scripts uses literal paths, and long names for the temporary folder.
 
 `scripts/local-ci.sh` cannot run it (Wine is not Windows Installer) and says so.
@@ -429,6 +459,7 @@ Each test is seen to fail first.
 |------|----------------------|
 | INV-1 | Scenario script on the Windows computer; the CI runner is an administrator, so it cannot tell |
 | INV-2, INV-3, INV-4, INV-7, INV-11 | Scenario script in `ci.yml` |
+| INV-4, once the real editor has run | `scripts/wintest_installers.sh` |
 | INV-5 | `tests/test_setup_folders.cpp`, scenario script |
 | INV-6 | `tests/test_setup_folders.cpp` |
 | INV-8 | `tests/test_update_installer.cpp`, on Windows |
@@ -453,7 +484,7 @@ Each test is seen to fail first.
 
 ## 12. Cold-eyes loop log
 
-Written by `review-contract`, one row per loop, oldest first. None yet.
+Rows live in `../reviews/3D_E-S0803-windows-installers-loop-log.md`.
 
 ## 13. Open questions
 
@@ -478,7 +509,8 @@ Nothing is added to the running program but one registry write per start.
 
 ## 15. Migration / compatibility
 
-Zip copies, old and new, behave as before. No settings change. The names
+Zip copies, old and new, behave as before, but for §4.6: logs move, and the
+window layout starts afresh once. No settings change. The names
 `app`, `installed-by-msi.txt`, the `AppId`, the `.msi`'s upgrade code and its
 registry value are fixed once released: later versions find earlier installs by
 them.
