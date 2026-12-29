@@ -9,24 +9,40 @@
 #include "input/input_bindings.h"
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace Vestige
 {
 
 /// @brief Reports the menu buttons pressed on the gamepad as keyboard keys:
-///        the D-pad as the arrows, A as Enter, B as Escape.
+///        the D-pad as the arrows, A as Enter, B as Escape. A held D-pad
+///        repeats like a held key. Start is reported too; it opens and closes
+///        the pause menu.
 class MenuGamepad
 {
 public:
+    /// @brief A button press, or its repeat while the button is held.
+    struct Press
+    {
+        int button;     ///< GLFW_GAMEPAD_BUTTON_*.
+        int key;        ///< The GLFW key it stands for; Escape for Start.
+        bool isRepeat;
+    };
+
+    /// Seconds a D-pad direction is held before it repeats, and between two
+    /// repeats after that.
+    static constexpr float REPEAT_DELAY = 0.4f;
+    static constexpr float REPEAT_INTERVAL = 0.12f;
+
     MenuGamepad();
 
     /// @brief Call once per frame, also with no menu open: a button held when
-    ///        a menu opens is then not a press in it.
+    ///        a menu opens is then not a press in it, and does not repeat.
     /// @param isBindingDown Typically `InputManager::isBindingDown`.
-    /// @returns The GLFW keys to handle, one per button pressed since the
-    ///          last call.
-    std::vector<int> poll(const std::function<bool(const InputBinding&)>& isBindingDown);
+    /// @returns The presses since the last call, then at most one repeat.
+    std::vector<Press> poll(const std::function<bool(const InputBinding&)>& isBindingDown,
+                            float deltaTime, bool isMenuOpen);
 
     /// @brief True for a gamepad button that drives the menus.
     static bool isMenuButton(int gamepadButton);
@@ -34,6 +50,8 @@ public:
 private:
     InputActionMap m_buttons;
     ButtonPressWatcher m_presses;
+    std::optional<Press> m_held;    ///< The D-pad direction that repeats: the last one pressed.
+    float m_secondsToRepeat = 0.0f;
 };
 
 } // namespace Vestige

@@ -118,6 +118,7 @@ void          Window::setWindowedSize(int w, int h);  // the size leaveFullscree
 bool          InputManager::isKeyDown(int glfwKey) const;
 bool          InputManager::isMouseButtonDown(int glfwBtn) const;
 glm::vec2     InputManager::getMouseDelta() const;
+void          InputManager::pollGamepads();             // once / frame; the binding queries answer from it
 bool          InputManager::isBindingDown(const InputBinding& b) const;
 bool          InputManager::isActionDown(const InputActionMap& m,
                                           const std::string& actionId) const;
@@ -199,7 +200,7 @@ void          SettingsEditor::revert();
 
 1. `Window::shouldClose()` or a stop signal → publish `WindowCloseEvent`; its subscriber routes through the editor's unsaved-changes guard before clearing `m_isRunning`.
 2. `Timer::update()` → `dt` (clamped to 0.25 s); then run main-thread work the job system marshalled back.
-3. `Window::pollEvents()` → drains the GLFW queue; GLFW callbacks fire on the main thread, calling into `InputManager`'s static handlers, which `EventBus::publish` typed events synchronously to every subscriber. Then the engine hotkeys bound to a mouse or gamepad button run (`Engine::runHotkeysFromButtons`). While minimised the loop waits for events, starts no editor frame and skips the rest.
+3. `Window::pollEvents()` → drains the GLFW queue; GLFW callbacks fire on the main thread, calling into `InputManager`'s static handlers, which `EventBus::publish` typed events synchronously to every subscriber. Then `InputManager::pollGamepads()` reads every connected gamepad once, the engine hotkeys bound to a mouse or gamepad button run (`Engine::runHotkeysFromButtons`), and the gamepad works the open menu or the pause menu (`Engine::runMenuGamepad`). While minimised the loop waits for events, starts no editor frame and skips the rest.
 4. Resize render FBOs, then editor viewport interaction and the editor's brush, terrain and architectural tools.
 5. `Scene::update(dt)`, then step the Jolt physics world.
 6. `SystemRegistry::updateAll(dt)` → walks systems in `UpdatePhase` order, measures each one with `steady_clock`, logs an over-budget warning when `m_lastUpdateTimeMs > m_frameBudgetMs`; then tick the subtitle queue and push the photosensitive caps into the renderer.

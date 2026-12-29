@@ -203,9 +203,6 @@ private:
     void processMouseLook();
     void processLookActions(float deltaTime);
 
-    /// @brief Keeps m_gamepadId on a connected gamepad, or -1.
-    void updateGamepadConnection(float deltaTime);
-
     /// @brief How far an action is pressed or pushed, 0 to 1: the furthest of
     ///        its three bindings, with a stick's dead zone taken off.
     float activation(const char* actionId) const;
@@ -227,24 +224,10 @@ private:
     const Terrain* m_terrain = nullptr;
     bool m_isEnabled;
     bool m_walkMode = false;
-    int m_gamepadId;
     float m_smoothedTerrainY = 0.0f; // Smoothed terrain height for damping
     float m_heightAboveGround = 0.0f; // Of the feet, while walking on terrain
     glm::vec3 m_velocity{0.0f};
     float m_cosMaxSlope = 0.0f;      // Pre-computed cos(maxSlopeAngle)
-
-    // Joystick-presence probe rate-limit (ROADMAP Pe7). Before it we ran
-    // glfwJoystickIsGamepad over all 16 slots every frame (~960 probes/sec
-    // at 60 FPS) to detect hot-plug, even on machines without a gamepad.
-    // Now we only re-scan once per second when no gamepad is connected;
-    // the connected-gamepad poll is unaffected because that's a single
-    // glfwJoystickPresent() call per frame.
-    float m_secondsUntilNextJoystickScan = 0.0f;
-    static constexpr float kJoystickScanInterval = 1.0f;
-    /// @brief Returns true if it's time to re-scan for hot-plugged gamepads,
-    /// resetting the timer. Stays at most one branch in the hot path when
-    /// a gamepad is already connected.
-    bool tickJoystickScanTimer(float deltaTime);
 };
 
 } // namespace Vestige

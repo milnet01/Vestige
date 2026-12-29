@@ -161,6 +161,7 @@ add_executable(vestige_tests
     test_footstep_system.cpp
     test_player_footsteps.cpp
     test_player_gamepad.cpp
+    test_engine_gamepad.cpp
     test_impact_audio_system.cpp
     test_audio_source_tracker.cpp
     test_audio_engine_failures.cpp

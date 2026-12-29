@@ -308,7 +308,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths. `engine/i
 | Malformed JSON: `bindingFromJson` missing fields | `value("device", "none")` / `value("scancode", -1)` defaults | Round-trip yields `InputBinding::none()`; no log, no throw. |
 | Malformed JSON: `actionBindingFromJson` missing slot objects | Slot defaults to `InputBindingWire{}` | Round-trip yields `InputBinding::none()` for that slot. |
 | Stale "none" with carried-over scancode (hand-edited file) | `bindingFromJson` zeroes `scancode` to `-1` when `device == "none"` | Caller sees a clean `InputBinding::none()` after wire→runtime translation. |
-| Gamepad disconnect mid-session | **Not handled here** — `engine/input` has no notion of device presence. `InputManager::isBindingDown` (in `engine/core`) returns `false` for a disconnected gamepad via GLFW's `glfwJoystickPresent` / `glfwGetGamepadState`. | Action queries return `false` for the gamepad slot; keyboard / mouse slots remain live (this is the parity-preserving behaviour). |
+| Gamepad disconnect mid-session | **Not handled here** — `engine/input` has no notion of device presence. `InputManager::isBindingDown` (in `engine/core`) returns `false` for a disconnected gamepad: `InputManager::pollGamepads` finds only connected ones, once per frame. | Action queries return `false` for the gamepad slot; keyboard / mouse slots remain live (this is the parity-preserving behaviour). |
 | Programmer error (e.g. caller mutates `m_actions` via a stale pointer after `addAction` reallocates) | UB | Don't hold pointers across `addAction`. The pointer returned by `addAction(...)` remains valid only until the next mutation. |
 | Out of memory | `std::bad_alloc` propagates | App aborts (matches CODING_STANDARDS §11). |
 

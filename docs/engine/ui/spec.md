@@ -486,6 +486,7 @@ Per CODING_STANDARDS §11 — no exceptions in the steady-state path.
 | Accessibility metadata — role assignment + collectAccessible walk skipping invisible / unannouncable | `tests/test_ui_accessible.cpp` | `UIElement::collectAccessible`, `UICanvas::collectAccessible`, snapshot interactivity flag |
 | Keyboard-focus tab walk + arrow / Enter / Space activation | `tests/test_ui_focus_navigation.cpp` | `UISystem::handleKey` Tab order, modal trap, invisible and disabled skip |
 | The menus with the gamepad's D-pad, A and B | `tests/test_ui_focus_navigation.cpp` | 3D_E-1628 |
+| The engine's handling of the gamepad: menus, Start and the hotkeys | `tests/test_engine_gamepad.cpp` | 3D_E-1628 |
 | Game-screen state-machine totality + transition table | `tests/test_game_screen.cpp` | Every (screen, intent) combination |
 | Screen stack push / pop / modal capture / canvas rebuild | `tests/test_ui_system_screen_stack.cpp` | `UISystem::applyIntent`, builder override, signals |
 | Menu prefabs — element counts, button-onClick wiring, default-HUD composition | `tests/test_menu_prefabs.cpp` | `buildMainMenu` / `buildPauseMenu` / `buildSettingsMenu` / `buildDefaultHud` |
@@ -532,7 +533,7 @@ This is high-stakes for `engine/ui` — UI is the **producer side** of every pla
 - **Never colour-only encoding.** State (selected, disabled, error, severity) is always backed by text, prefix, geometry, or position. The notification severity strip is colour AND positioned as a left-edge accent strip; the dropdown's selected option is colour AND an accent bar on the row's left edge.
 - **Contrast targets.** Body text must clear WCAG 1.4.3 (≥ 4.5:1) against its background. Text that stands on the game picture goes through `renderTextOnBacking` (`ui_text_backing.h`) or on a panel, and must clear it over a white and over a black picture; UI components and graphical objects must clear 1.4.11 (≥ 3:1). Verify via `ui_contrast::contrastRatio` in any palette-touching test.
 - **Keyboard parity.** Every interaction available with the mouse must be available via keyboard. A widget that responds only to `onHover` is broken.
-- **Gamepad.** `MenuGamepad` turns the D-pad, A and B into the arrow, Enter and Escape keys while a menu is open, so the pad reaches whatever `UISystem::handleKey` does. B does nothing on the main menu, where Escape ends the game.
+- **Gamepad.** `MenuGamepad` turns the D-pad, A and B into the arrow, Enter and Escape keys while a menu is open, so the pad reaches whatever `UISystem::handleKey` does. A held D-pad repeats after `REPEAT_DELAY`, like a held key. B does nothing on the main menu, where Escape ends the game. Start opens the pause menu while playing and closes it again; it runs no engine hotkey while game screens are on.
 - **Reduced-motion respect.** Any new transition / animation must read `theme.transitionDuration` and collapse cleanly when zero (no fixed-duration animations, no hard-coded easing). The toast envelope is the reference pattern.
 - **Photosensitive caps.** No element is allowed to flash > 3 times / second; the `Photosensitive` clamp helpers (`engine/accessibility/photosensitive_safety.h`) clamp upstream effects. UI itself produces no flashes by design.
 - **Caption defaults.** Subtitles default ON (`SubtitleQueue::isEnabled() == true`) — accessible by default, opt-out rather than opt-in.

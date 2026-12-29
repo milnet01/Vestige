@@ -10,13 +10,25 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
+#include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 struct GLFWwindow;
 
 namespace Vestige
 {
+
+/// @brief What is pressed and pushed on one gamepad, in GLFW's order: 1 for a
+///        pressed button, sticks from -1 to 1 and triggers from -1 (released).
+struct GamepadState
+{
+    std::array<unsigned char, 15> buttons{};
+    std::array<float, 6> axes{0.0f, 0.0f, 0.0f, 0.0f, -1.0f, -1.0f};
+};
 
 /// @brief Manages all input state — keyboard, mouse, and gamepads.
 class InputManager
@@ -30,6 +42,14 @@ public:
     /// @brief Updates input state. Call once per frame. Releases every
     ///        tracked key when the window has lost focus since the last call.
     void update();
+
+    /// @brief Reads every connected gamepad. Call once per frame, after the
+    ///        window's events; the binding queries below answer from this.
+    void pollGamepads();
+
+    /// @brief Replaces the source pollGamepads() reads, as a test does that has
+    ///        no gamepad.
+    void setGamepadSource(std::function<std::vector<GamepadState>()> source);
 
     /// @brief Marks every key released (the window lost focus).
     void releaseAllKeys();
@@ -63,9 +83,9 @@ public:
 
     /// @brief Polls a single `InputBinding` against the current GLFW
     ///        state. Keyboard + mouse bindings are answered directly;
-    ///        gamepad bindings check every connected joystick slot
-    ///        (GLFW_JOYSTICK_1..LAST) so the user doesn't have to pick
-    ///        which controller they plugged in. Axis bindings (Slice 9 I3)
+    ///        gamepad bindings check every gamepad the last pollGamepads()
+    ///        found, so the user doesn't have to pick which controller they
+    ///        plugged in. Axis bindings (Slice 9 I3)
     ///        report digital "down" when `signed_value >= AXIS_DIGITAL_THRESHOLD`.
     /// @returns true if the physical input is currently held.
     bool isBindingDown(const InputBinding& binding) const;
@@ -110,6 +130,13 @@ private:
     // position.  Sparse map: only scancodes the user has actually
     // pressed appear; absent → released.
     std::unordered_map<int, bool> m_keyDownByScancode;
+
+    /// Asks GLFW for every connected gamepad; logs one that comes or goes.
+    std::vector<GamepadState> readConnectedGamepads();
+
+    std::function<std::vector<GamepadState>()> m_gamepadSource;
+    std::vector<GamepadState> m_gamepads;    ///< As of the last pollGamepads().
+    uint32_t m_connectedGamepadSlots = 0;    ///< One bit per joystick slot, for the log.
     bool m_wasFocused = true;
 };
 

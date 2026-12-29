@@ -4,7 +4,6 @@
 /// @file first_person_controller.cpp
 /// @brief First-person controller implementation.
 #include "core/first_person_controller.h"
-#include "core/logger.h"
 #include "environment/terrain.h"
 
 #include <GLFW/glfw3.h>
@@ -23,7 +22,6 @@ FirstPersonController::FirstPersonController(Camera& camera, InputManager& input
     , m_inputManager(inputManager)
     , m_config(config)
     , m_isEnabled(true)
-    , m_gamepadId(-1)
 {
     m_camera.setSensitivity(config.mouseSensitivity);
     m_cosMaxSlope = std::cos(glm::radians(m_config.maxSlopeAngle));
@@ -35,24 +33,8 @@ FirstPersonController::FirstPersonController(Camera& camera, InputManager& input
     m_actionMap = &m_defaultActionMap;
     m_bindingProbe = [this](const InputBinding& binding)
     {
-        // Asking every joystick slot for each binding costs; without a pad
-        // there is nothing to ask.
-        const bool isPad = binding.device == InputDevice::Gamepad
-            || binding.device == InputDevice::GamepadAxis;
-        return (isPad && m_gamepadId < 0) ? 0.0f : m_inputManager.bindingAxisValue(binding);
+        return m_inputManager.bindingAxisValue(binding);
     };
-
-    // Check for connected gamepads
-    for (int i = GLFW_JOYSTICK_1; i <= GLFW_JOYSTICK_LAST; i++)
-    {
-        if (glfwJoystickIsGamepad(i))
-        {
-            m_gamepadId = i;
-            const char* name = glfwGetGamepadName(i);
-            Logger::info("Gamepad detected: " + std::string(name ? name : "Unknown"));
-            break;
-        }
-    }
 }
 
 void FirstPersonController::update(float deltaTime, const std::vector<AABB>& colliders)
@@ -63,7 +45,6 @@ void FirstPersonController::update(float deltaTime, const std::vector<AABB>& col
         return;
     }
 
-    updateGamepadConnection(deltaTime);
     processMouseLook();
     processLookActions(deltaTime);
 
@@ -225,33 +206,6 @@ void FirstPersonController::processLookActions(float deltaTime)
     {
         const float turn = m_config.gamepadLookSensitivity * deltaTime;
         m_camera.rotate(right * turn, (m_config.gamepadInvertY ? -up : up) * turn);
-    }
-}
-
-void FirstPersonController::updateGamepadConnection(float deltaTime)
-{
-    if (m_gamepadId >= 0)
-    {
-        if (!glfwJoystickPresent(m_gamepadId))
-        {
-            Logger::info("Gamepad disconnected");
-            m_gamepadId = -1;
-        }
-        return;
-    }
-    if (!tickJoystickScanTimer(deltaTime))
-    {
-        return;
-    }
-    for (int i = GLFW_JOYSTICK_1; i <= GLFW_JOYSTICK_LAST; i++)
-    {
-        if (glfwJoystickIsGamepad(i))
-        {
-            m_gamepadId = i;
-            const char* name = glfwGetGamepadName(i);
-            Logger::info("Gamepad connected: " + std::string(name ? name : "Unknown"));
-            break;
-        }
     }
 }
 
@@ -466,7 +420,6 @@ void FirstPersonController::processLookOnly(float deltaTime)
         return;
     }
 
-    updateGamepadConnection(deltaTime);
     processMouseLook();
     processLookActions(deltaTime);
 }
@@ -525,17 +478,6 @@ glm::vec3 FirstPersonController::normalizedMoveDirection(glm::vec3 moveDir, bool
         return glm::vec3(0.0f);
     }
     return glm::normalize(moveDir);
-}
-
-bool FirstPersonController::tickJoystickScanTimer(float deltaTime)
-{
-    m_secondsUntilNextJoystickScan -= deltaTime;
-    if (m_secondsUntilNextJoystickScan > 0.0f)
-    {
-        return false;
-    }
-    m_secondsUntilNextJoystickScan = kJoystickScanInterval;
-    return true;
 }
 
 } // namespace Vestige

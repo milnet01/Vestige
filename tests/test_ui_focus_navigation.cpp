@@ -388,11 +388,15 @@ TEST_F(UISystemFocusTest, TheGamepadMovesTheFocusAndPressesTheButton_1628)
     int down = GLFW_GAMEPAD_BUTTON_A;  // held since before the menu opened
     const auto step = [&]()
     {
-        const std::vector<int> keys = gamepad.poll([&down](const InputBinding& binding)
+        std::vector<int> keys;
+        for (const MenuGamepad::Press& press : gamepad.poll([&down](const InputBinding& binding)
+             {
+                 return binding == InputBinding::gamepad(down);
+             }, 1.0f / 60.0f, true))
         {
-            return binding == InputBinding::gamepad(down);
-        });
-        for (const int key : keys) sys.handleKey(key, 0);
+            sys.handleKey(press.key, 0);
+            keys.push_back(press.key);
+        }
         return keys;
     };
     EXPECT_TRUE(step().empty());
@@ -413,4 +417,44 @@ TEST_F(UISystemFocusTest, TheGamepadMovesTheFocusAndPressesTheButton_1628)
 
     EXPECT_TRUE(MenuGamepad::isMenuButton(GLFW_GAMEPAD_BUTTON_A));
     EXPECT_FALSE(MenuGamepad::isMenuButton(GLFW_GAMEPAD_BUTTON_X));
+}
+
+// 3D_E-1628 — a held D-pad moves on by itself after a short delay, like a held key.
+TEST(MenuGamepad, AHeldDpadRepeatsAfterADelay_1628)
+{
+    constexpr float FRAME = 1.0f / 60.0f;
+    MenuGamepad gamepad;
+    int down = GLFW_GAMEPAD_BUTTON_DPAD_DOWN;
+    int repeats = 0;
+    const auto hold = [&](float seconds, bool isMenuOpen)
+    {
+        const int before = repeats;
+        for (float t = 0.0f; t < seconds; t += FRAME)
+        {
+            for (const MenuGamepad::Press& press : gamepad.poll([&down](const InputBinding& binding)
+                 {
+                     return binding == InputBinding::gamepad(down);
+                 }, FRAME, isMenuOpen))
+            {
+                repeats += press.isRepeat ? 1 : 0;
+            }
+        }
+        return repeats - before;
+    };
+
+    EXPECT_EQ(hold(1.0f, false), 0) << "no menu is open";
+    EXPECT_EQ(hold(1.0f, true), 0) << "held since before the menu opened";
+    down = -1;
+    hold(FRAME, true);
+
+    down = GLFW_GAMEPAD_BUTTON_DPAD_DOWN;
+    EXPECT_EQ(hold(MenuGamepad::REPEAT_DELAY - 0.05f, true), 0) << "a short press moved twice";
+    const int inASecond = hold(1.0f, true);
+    EXPECT_GE(inASecond, 6);
+    EXPECT_LE(inASecond, 10);
+    down = -1;
+    EXPECT_EQ(hold(1.0f, true), 0) << "it was let go";
+
+    down = GLFW_GAMEPAD_BUTTON_A;
+    EXPECT_EQ(hold(1.0f, true), 0) << "a held A pressed the button again";
 }

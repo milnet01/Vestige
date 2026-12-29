@@ -9,6 +9,8 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <iterator>
+#include <utility>
 
 namespace Vestige
 {
@@ -21,6 +23,7 @@ InputManager::InputManager(GLFWwindow* window, EventBus& eventBus)
     , m_mouseDelta(0.0f)
     , m_scrollDelta(0.0f)
     , m_isFirstMouse(true)
+    , m_gamepadSource([this]() { return readConnectedGamepads(); })
 {
     glfwSetWindowUserPointer(m_window, this);
     glfwSetKeyCallback(m_window, keyCallback);
@@ -45,6 +48,47 @@ void InputManager::update()
         releaseAllKeys();
     }
     m_wasFocused = focused;
+}
+
+void InputManager::pollGamepads()
+{
+    m_gamepads = m_gamepadSource();
+}
+
+void InputManager::setGamepadSource(std::function<std::vector<GamepadState>()> source)
+{
+    m_gamepadSource = std::move(source);
+}
+
+std::vector<GamepadState> InputManager::readConnectedGamepads()
+{
+    std::vector<GamepadState> gamepads;
+    for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid)
+    {
+        GLFWgamepadstate glfwState;
+        const bool isConnected = glfwGetGamepadState(jid, &glfwState) == GLFW_TRUE;
+        const uint32_t slot = 1u << static_cast<uint32_t>(jid - GLFW_JOYSTICK_1);
+        const bool wasConnected = (m_connectedGamepadSlots & slot) != 0;
+        if (isConnected != wasConnected)
+        {
+            m_connectedGamepadSlots ^= slot;
+            const char* name = isConnected ? glfwGetGamepadName(jid) : nullptr;
+            Logger::info(isConnected
+                ? "Gamepad connected: " + std::string(name ? name : "Unknown")
+                : std::string("Gamepad disconnected"));
+        }
+        if (isConnected)
+        {
+            GamepadState state;
+            static_assert(sizeof(state.buttons) == sizeof(glfwState.buttons)
+                          && sizeof(state.axes) == sizeof(glfwState.axes));
+            std::copy(std::begin(glfwState.buttons), std::end(glfwState.buttons),
+                      state.buttons.begin());
+            std::copy(std::begin(glfwState.axes), std::end(glfwState.axes), state.axes.begin());
+            gamepads.push_back(state);
+        }
+    }
+    return gamepads;
 }
 
 void InputManager::releaseAllKeys()
@@ -101,30 +145,22 @@ bool InputManager::isBindingDown(const InputBinding& binding) const
 
         case InputDevice::Gamepad:
         {
-            // Check every connected gamepad slot — the user shouldn't
+            // Check every connected gamepad — the user shouldn't
             // have to pick which controller is "player 1" before
             // remapped bindings work. Single-player convenience; a
-            // future multiplayer split binds a specific joystick id.
-            for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid)
-            {
-                if (glfwJoystickPresent(jid) == GLFW_FALSE) continue;
-                if (glfwJoystickIsGamepad(jid) == GLFW_FALSE) continue;
-                GLFWgamepadstate state;
-                if (glfwGetGamepadState(jid, &state) == GLFW_FALSE) continue;
-                if (binding.code < 0
-                    || binding.code >= static_cast<int>(sizeof(state.buttons)))
+            // future multiplayer split binds a specific gamepad.
+            const size_t button = static_cast<size_t>(binding.code);
+            return std::any_of(m_gamepads.begin(), m_gamepads.end(),
+                [button](const GamepadState& state)
                 {
-                    continue;
-                }
-                if (state.buttons[binding.code] == GLFW_PRESS) return true;
-            }
-            return false;
+                    return button < state.buttons.size() && state.buttons[button] == GLFW_PRESS;
+                });
         }
 
         case InputDevice::GamepadAxis:
             // Slice 9 I3 — axis half is "down" when its signed deflection
             // crosses the digital threshold. `bindingAxisValue` already
-            // does the joystick scan + sign fold + trigger normalisation.
+            // does the gamepad scan + sign fold + trigger normalisation.
             return bindingAxisValue(binding) >= AXIS_DIGITAL_THRESHOLD;
 
         case InputDevice::None:
@@ -145,18 +181,13 @@ float InputManager::bindingAxisValue(const InputBinding& binding) const
                              || axis == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER);
 
         float best = 0.0f;
-        for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid)
+        for (const GamepadState& state : m_gamepads)
         {
-            if (glfwJoystickPresent(jid) == GLFW_FALSE) continue;
-            if (glfwJoystickIsGamepad(jid) == GLFW_FALSE) continue;
-            GLFWgamepadstate state;
-            if (glfwGetGamepadState(jid, &state) == GLFW_FALSE) continue;
-            if (axis < 0
-                || axis >= static_cast<int>(sizeof(state.axes) / sizeof(state.axes[0])))
+            if (axis < 0 || axis >= static_cast<int>(state.axes.size()))
             {
                 continue;
             }
-            float raw = state.axes[axis];
+            float raw = state.axes[static_cast<size_t>(axis)];
             if (isTrigger)
             {
                 // GLFW reports triggers as [-1, 1] with -1 = released.

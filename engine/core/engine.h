@@ -254,6 +254,10 @@ public:
     }
 
 private:
+    /// Runs the button handling below with a stand-in gamepad and no window
+    /// loop (tests/test_engine_gamepad.cpp).
+    friend class EngineGamepadTest;
+
     /// @brief True while a game menu takes the keyboard and mouse: the root
     ///        screen is a menu (MainMenu / Paused / Settings) or a modal is open.
     bool isMenuScreenActive() const;
@@ -268,8 +272,12 @@ private:
     ///        this frame. Those bound to a key come through key events.
     void runHotkeysFromButtons();
 
-    /// @brief Works the open menu with the gamepad's D-pad, A and B.
-    void runMenuGamepad();
+    /// @brief Works the open menu with the gamepad's D-pad, A and B, and opens
+    ///        and closes the pause menu with Start.
+    void runMenuGamepad(float deltaTime);
+
+    /// @brief True for a gamepad button that a menu, or opening one, takes now.
+    bool isTakenByMenu(int gamepadButton) const;
 
     /// @brief Saves the screenshot asked for by hotkey or menu, if one was.
     ///        Call once the frame is drawn and not yet shown.

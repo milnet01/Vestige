@@ -1707,13 +1707,12 @@ void Engine::runHotkeysFromButtons()
     }
     // A click on a menu or an editor panel belongs to that menu or panel, and
     // so does a button that works the menu.
-    const bool isMenuOpen = isMenuScreenActive();
-    const bool isMouseTaken = isMenuOpen
+    const bool isMouseTaken = isMenuScreenActive()
         || (m_editor && m_editor->wantCaptureMouse() && !m_editor->isViewportHovered());
     for (const ButtonPressWatcher::Press& press : presses)
     {
         const bool isTaken = press.device == InputDevice::Mouse
-            ? isMouseTaken : isMenuOpen && MenuGamepad::isMenuButton(press.code);
+            ? isMouseTaken : isTakenByMenu(press.code);
         if (!isTaken)
         {
             runEngineHotkey(press.actionId);
@@ -1721,23 +1720,38 @@ void Engine::runHotkeysFromButtons()
     }
 }
 
-void Engine::runMenuGamepad()
+bool Engine::isTakenByMenu(int gamepadButton) const
 {
-    const std::vector<int> keys = m_menuGamepad.poll(
-        [this](const InputBinding& b) { return m_inputManager->isBindingDown(b); });
-    for (const int key : keys)
+    // Start opens the pause menu, so it belongs to the menus while playing too.
+    const bool isPauseButton = gamepadButton == GLFW_GAMEPAD_BUTTON_START
+        && m_enableGameScreens && m_uiSystem && m_uiSystem->getCurrentScreen() != GameScreen::None;
+    return isPauseButton || (isMenuScreenActive() && MenuGamepad::isMenuButton(gamepadButton));
+}
+
+void Engine::runMenuGamepad(float deltaTime)
+{
+    const std::vector<MenuGamepad::Press> presses = m_menuGamepad.poll(
+        [this](const InputBinding& b) { return m_inputManager->isBindingDown(b); },
+        deltaTime, isMenuScreenActive());
+    for (const MenuGamepad::Press& press : presses)
     {
-        // Asked for each key: the one before may have closed the menu.
-        if (!isMenuScreenActive() || (m_editor && imguiHasTextFieldOrPopup()))
-        {
-            return;
-        }
-        // Escape on the main menu ends the game; B, pressed to go back, must not.
-        if (key == GLFW_KEY_ESCAPE && m_uiSystem->getCurrentScreen() == GameScreen::MainMenu)
+        if (!isTakenByMenu(press.button) || (m_editor && imguiHasTextFieldOrPopup()))
         {
             continue;
         }
-        m_eventBus.publish(KeyPressedEvent(key, false));
+        // Asked for each press: the one before may have changed the screen.
+        const GameScreen screen = m_uiSystem->getCurrentScreen();
+        if (press.button == GLFW_GAMEPAD_BUTTON_START)
+        {
+            // Neither intent does anything on another screen.
+            m_uiSystem->applyIntent(screen == GameScreen::Paused ? GameScreenIntent::Resume
+                                                                : GameScreenIntent::Pause);
+        }
+        // Escape on the main menu ends the game; B, pressed to go back, must not.
+        else if (press.key != GLFW_KEY_ESCAPE || screen != GameScreen::MainMenu)
+        {
+            m_eventBus.publish(KeyPressedEvent(press.key, press.isRepeat));
+        }
     }
 }
 
@@ -2081,8 +2095,9 @@ bool Engine::run()
 
         // 2. Window — poll OS events
         m_window->pollEvents();
+        m_inputManager->pollGamepads();
         runHotkeysFromButtons();
-        runMenuGamepad();
+        runMenuGamepad(deltaTime);
 
         // A screen asked the game to end, or to move on (Loading → Playing).
         tickGameScreens();
