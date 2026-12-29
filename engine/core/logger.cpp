@@ -127,9 +127,6 @@ void Logger::openLogFile(const std::string& directory)
 {
     namespace fs = std::filesystem;
 
-    // Close any previously opened log file before opening a new one
-    closeLogFile();
-
     try
     {
         fs::create_directories(directory);
@@ -139,6 +136,7 @@ void Logger::openLogFile(const std::string& directory)
         // Can't log to file, but still output to console
         std::cerr << "[Vestige][ERROR] Failed to create log directory '" << directory
                   << "': " << e.what() << '\n';
+        closeLogFile();
         return;
     }
 
@@ -189,8 +187,13 @@ void Logger::openLogFile(const std::string& directory)
 
     bool isOpen = false;
     {
-        // info() below takes the lock itself, so it is released first.
+        // A worker may be writing a line to the old file right now. info()
+        // below takes the lock itself, so it is released first.
         std::lock_guard<std::mutex> lock(s_logMutex);
+        if (s_logFile.is_open())
+        {
+            s_logFile.close();
+        }
         s_logFile.open(filename.str(), std::ios::out | std::ios::trunc);
         isOpen = s_logFile.is_open();
     }

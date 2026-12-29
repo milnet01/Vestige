@@ -5,10 +5,14 @@
 /// @brief Unit tests for the Logger class.
 #include "core/logger.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <future>
 #include <iostream>
 #include <streambuf>
@@ -225,4 +229,36 @@ TEST_F(LoggerTest, ClosingTheFileWaitsForALineBeingWritten_1528)
     std::cout.rdbuf(console);
     EXPECT_FALSE(closedMidLine) << "the file was closed under the line being written";
     EXPECT_TRUE(isClosed);
+}
+
+TEST_F(LoggerTest, OpeningAnotherFileWaitsForALineBeingWritten_1528)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("vestige_log_" + Testing::vestigeTestStamp());
+    fs::create_directories(dir);
+    // Old logs are thinned out as soon as the new file is open.
+    const fs::path oldest = dir / "vestige_20000101_000000_1.log";
+    for (std::size_t i = 0; i < Logger::kMaxLogFiles; ++i)
+    {
+        std::ofstream(dir / ("vestige_20000101_00000" + std::to_string(i) + "_1.log")) << "old";
+    }
+    ASSERT_TRUE(fs::exists(oldest));
+
+    Logger::setLevel(LogLevel::Info);
+    StuckOutput output;
+    std::streambuf* const console = std::cout.rdbuf(&output);
+    std::thread job([]() { Logger::info("a line from a job"); });
+    output.waitForAWriter();
+    std::thread opener([&dir]() { Logger::openLogFile(dir.string()); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const bool isOpenedMidLine = !fs::exists(oldest);
+    output.release();
+    job.join();
+    opener.join();
+    std::cout.rdbuf(console);
+    Logger::closeLogFile();
+
+    EXPECT_FALSE(isOpenedMidLine) << "a new file was opened under the line being written";
+    EXPECT_FALSE(fs::exists(oldest)) << "the file never opened";
+    fs::remove_all(dir);
 }
