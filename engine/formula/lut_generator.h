@@ -11,6 +11,7 @@
 
 #include "formula/formula.h"
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -39,6 +40,13 @@ struct LutAxisDef
     float maxValue = 1.0f;      ///< End of sampling range
     uint32_t resolution = 256;  ///< Number of samples along this axis
 };
+
+/// @brief Whether a table can cover this range: finite numbers, with the end
+///        above the start.
+inline bool isLutRange(float minValue, float maxValue)
+{
+    return maxValue > minValue && std::isfinite(maxValue - minValue);
+}
 
 /// @brief Result of LUT generation.
 struct LutGenerateResult

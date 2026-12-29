@@ -65,6 +65,12 @@ LutGenerateResult LutGenerator::generate(
             result.errorMessage = "Axis '" + axis.variableName + "' resolution must be >= 2";
             return result;
         }
+        if (!isLutRange(axis.minValue, axis.maxValue))
+        {
+            result.errorMessage = "Axis '" + axis.variableName
+                                + "' needs a finite range whose end is above its start";
+            return result;
+        }
     }
 
     const ExprNode* expr = formula.getExpression(tier);
