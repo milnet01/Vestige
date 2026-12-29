@@ -27,8 +27,8 @@ const CameraComponent* PlayCamera::cameraOf(const Scene* scene)
 bool PlayCamera::update(const Scene* scene, Camera& camera)
 {
     const CameraComponent* active = cameraOf(scene);
-    const bool isStart = !m_isRunning;
-    m_isRunning = true;
+    const bool isStart = !m_hasStarted;
+    m_hasStarted = true;
 
     if (active == nullptr)
     {
@@ -62,8 +62,13 @@ bool PlayCamera::end(Camera& camera)
     }
     const bool startedAtSceneCamera = m_startedAtSceneCamera;
     m_startedAtSceneCamera = false;
-    m_isRunning = false;
+    m_hasStarted = false;
     return startedAtSceneCamera;
+}
+
+void PlayCamera::sceneLoaded()
+{
+    m_hasStarted = false;
 }
 
 } // namespace Vestige

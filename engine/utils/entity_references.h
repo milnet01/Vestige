@@ -67,6 +67,12 @@ public:
     ///        while all of them still exist.
     void resolve();
 
+    /// @brief Notes the entity that carries the scene's active camera.
+    void noteActiveCamera(uint32_t entityId) { m_activeCameraEntityId = entityId; }
+
+    /// @brief The entity noted last, or 0 when the file marks none.
+    uint32_t activeCameraEntityId() const { return m_activeCameraEntityId; }
+
     /// @brief Adds models or textures an entity of this load could not find.
     void addMissingAssets(int count) { m_missingAssets += count; }
     int missingAssets() const { return m_missingAssets; }
@@ -78,6 +84,7 @@ public:
 private:
     int m_missingAssets = 0;
     int m_warnings = 0;
+    uint32_t m_activeCameraEntityId = 0;
     std::unordered_map<uint32_t, uint32_t> m_idByNumber;
     std::vector<Entity*> m_withReferences;
 };

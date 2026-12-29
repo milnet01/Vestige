@@ -129,6 +129,7 @@ void applyEmptyScene(Scene& scene, ResourceManager& resources)
         auto* cam = cameraEntity->addComponent<CameraComponent>();
         cam->projectionType = ProjectionType::PERSPECTIVE;
         cam->fov            = 60.0f;
+        scene.setActiveCamera(cam);
     }
 }
 

@@ -260,6 +260,16 @@ void InputManager::cursorPositionCallback(GLFWwindow* window, double xPos, doubl
 
     auto newPos = glm::vec2(static_cast<float>(xPos), static_cast<float>(yPos));
 
+    // GLFW counts positions differently while the cursor is captured, and
+    // reports none of a pointer outside the window, so the first position after
+    // a change says nothing about how far the mouse moved.
+    const int cursorMode = glfwGetInputMode(window, GLFW_CURSOR);
+    if (cursorMode != self->m_cursorMode)
+    {
+        self->m_cursorMode = cursorMode;
+        self->m_isFirstMouse = true;
+    }
+
     if (self->m_isFirstMouse)
     {
         self->m_lastMousePosition = newPos;

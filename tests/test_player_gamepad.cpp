@@ -77,6 +77,15 @@ protected:
         return m_camera.getPitch() - before;
     }
 
+    /// The mouse arrives at a place in the window, as GLFW reports it.
+    void mouseAt(double x, double y)
+    {
+        const GLFWcursorposfun report = glfwSetCursorPosCallback(m_window.get(), nullptr);
+        ASSERT_NE(report, nullptr);
+        glfwSetCursorPosCallback(m_window.get(), report);
+        report(m_window.get(), x, y);
+    }
+
     struct WindowDeleter
     {
         void operator()(GLFWwindow* window) const { glfwDestroyWindow(window); }
@@ -145,4 +154,21 @@ TEST_F(PlayerGamepad, InvertingTheGamepadIsNotInvertingTheMouse_1561)
     controls.gamepadInvertY = true;
     applyControls(controls, sink);
     EXPECT_LT(turnUp(), -0.01f);
+}
+
+// Play captures the mouse; where the pointer was before that is no movement.
+TEST_F(PlayerGamepad, CapturingTheMouseDoesNotTurnTheView_1579)
+{
+    mouseAt(10.0, 10.0);
+    mouseAt(12.0, 10.0);
+    EXPECT_EQ(m_input->getMouseDelta(), glm::vec2(2.0f, 0.0f));
+    m_input->update();
+
+    glfwSetInputMode(m_window.get(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    m_input->update();
+    mouseAt(500.0, 400.0);
+    EXPECT_EQ(m_input->getMouseDelta(), glm::vec2(0.0f, 0.0f)) << "the view jumps";
+    mouseAt(501.0, 400.0);
+    EXPECT_EQ(m_input->getMouseDelta(), glm::vec2(1.0f, 0.0f));
+    glfwSetInputMode(m_window.get(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 }

@@ -12,6 +12,7 @@
 #include "utils/json_dump.h"
 #include "environment/foliage_manager.h"
 #include "environment/terrain.h"
+#include "scene/camera_component.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "resource/resource_manager.h"
@@ -256,7 +257,9 @@ static json buildSceneJson(const Scene& scene, const ResourceManager& resources)
         }
     }
 
-    root["entities"] = EntitySerializer::serializeEntities(topLevel, resources);
+    const CameraComponent* activeCamera = scene.getActiveCamera();
+    root["entities"] = EntitySerializer::serializeEntities(
+        topLevel, resources, activeCamera ? activeCamera->getOwner()->getId() : 0);
 
     return root;
 }
@@ -775,6 +778,10 @@ static SceneSerializerResult loadSceneEntities(
 
     // Rebuild entity ID lookup index after bulk deserialization
     scene.rebuildEntityIndex();
+    if (Entity* cameraEntity = scene.findEntityById(references.activeCameraEntityId()))
+    {
+        scene.setActiveCamera(cameraEntity->getComponent<CameraComponent>());
+    }
 
     // Record where this scene came from so runtime systems can find its
     // sidecars (AX3 B4: ReverbSystem loads `<stem>_acoustics/` baked probe IRs).

@@ -101,7 +101,8 @@ private:
     glm::vec2 m_lastMousePosition;
     glm::vec2 m_mouseDelta;
     glm::vec2 m_scrollDelta;
-    bool m_isFirstMouse;
+    bool m_isFirstMouse;    ///< The next position is only a starting point for the movement.
+    int m_cursorMode = 0;   ///< GLFW's cursor mode at the last position; 0 before the first.
 
     // Phase 10.9 Slice 9 I1 — scancode-indexed key state, fed by
     // keyCallback. Replaces the prior `glfwGetKey(window, keycode)`

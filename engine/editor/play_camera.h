@@ -26,10 +26,13 @@ class PlayCamera
 {
 public:
     /// @brief Call every frame of Play, once the scene has moved; the first call
-    ///        after end() starts the run.
+    ///        after end() or sceneLoaded() starts at the scene's camera.
     /// @return True when it put @a camera in a new place: the caller moves the
     ///         player there too.
     bool update(const Scene* scene, Camera& camera);
+
+    /// @brief Another scene was loaded: the next update() starts at its camera.
+    void sceneLoaded();
 
     /// @brief Play is over: @a camera gets back the lens it had.
     /// @return True when this run started at the scene's camera, so the editor
@@ -39,7 +42,7 @@ public:
 private:
     static const CameraComponent* cameraOf(const Scene* scene);
 
-    bool m_isRunning = false;
+    bool m_hasStarted = false;  ///< Playing on from the start, not about to start.
     bool m_startedAtSceneCamera = false;
     std::optional<CameraLens> m_ownLens;  ///< The engine camera's, while a scene camera's replaces it.
 };

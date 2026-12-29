@@ -7,6 +7,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <cstdint>
 #include <vector>
 
 namespace Vestige
@@ -34,8 +35,11 @@ nlohmann::json serializeEntity(const Entity& entity, const ResourceManager& reso
 ///        A link from one to another (a joint, an IK target) is kept across
 ///        the whole array (entity_references.h), so a file that holds several
 ///        entities saves them in one call.
+/// @param activeCameraEntityId The entity that carries the scene's active
+///        camera, marked `"activeCamera": true`; 0 for none.
 nlohmann::json serializeEntities(const std::vector<const Entity*>& entities,
-                                 const ResourceManager& resources);
+                                 const ResourceManager& resources,
+                                 uint32_t activeCameraEntityId = 0);
 
 /// @brief As serializeEntity, plus each entity's `"id"`: the in-memory form
 ///        PlaySnapshot keeps (3D_E-1367). Never written to a scene file.

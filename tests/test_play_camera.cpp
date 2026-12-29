@@ -4,8 +4,10 @@
 /// @file test_play_camera.cpp
 /// @brief 3D_E-1579: Play starts at the scene's active camera and draws
 ///        through its lens; the editor gets its own back.
+#include "editor/panels/first_run_wizard.h"
 #include "editor/panels/template_dialog.h"
 #include "editor/play_camera.h"
+#include "editor/scene_serializer.h"
 #include "gl_test_fixture.h"
 #include "renderer/cascaded_shadow_map.h"
 #include "resource/resource_manager.h"
@@ -13,10 +15,14 @@
 #include "scene/camera_component.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <memory>
+#include <string>
 
 using namespace Vestige;
 
@@ -108,6 +114,53 @@ TEST(PlayCamera, ACameraThatGoesAwayInPlayGivesTheLensBack_1579)
     EXPECT_FLOAT_EQ(camera.getFov(), 50.0f);
 }
 
+TEST(PlayCamera, ASceneLoadedInPlayStartsAtItsOwnCamera_1579)
+{
+    CameraScene hall;
+    Camera camera = engineCamera();
+    PlayCamera play;
+    ASSERT_TRUE(play.update(&hall.scene, camera));
+
+    camera.setPosition(glm::vec3(9.0f, 5.0f, 6.0f));
+    play.sceneLoaded();
+    EXPECT_TRUE(play.update(&hall.scene, camera)) << "the player must be moved there too";
+    EXPECT_FLOAT_EQ(camera.getPosition().x, 4.0f);
+    EXPECT_FALSE(play.update(&hall.scene, camera)) << "it starts once";
+    EXPECT_TRUE(play.end(camera));
+    EXPECT_FLOAT_EQ(camera.getFov(), 50.0f) << "the engine's own lens was lost";
+}
+
+// A file marks the entity; one without the mark, as every older file, loads
+// with no active camera.
+TEST_F(CameraGlTest, ASceneFileKeepsWhichCameraIsActive_1579)
+{
+    ResourceManager resources;
+    Scene scene("Two cameras");
+    scene.createEntity("Camera")->addComponent<CameraComponent>();
+    Entity* mast = scene.createEntity("Mast");
+    Entity* second = mast->addChild(std::make_unique<Entity>("Camera"));
+    auto* camera = second->addComponent<CameraComponent>();
+    camera->fov = 33.0f;
+    scene.rebuildEntityIndex();
+
+    const auto path = std::filesystem::temp_directory_path()
+        / ("vestige_active_camera_" + Vestige::Testing::vestigeTestStamp() + ".scene");
+    const auto throughAFile = [&]()
+    {
+        auto loaded = std::make_unique<Scene>("Loaded");
+        EXPECT_TRUE(SceneSerializer::saveScene(scene, path, resources).success);
+        EXPECT_TRUE(SceneSerializer::loadScene(*loaded, path, resources).success);
+        return loaded;
+    };
+    EXPECT_EQ(throughAFile()->getActiveCamera(), nullptr);
+
+    scene.setActiveCamera(camera);
+    const auto loaded = throughAFile();
+    ASSERT_NE(loaded->getActiveCamera(), nullptr);
+    EXPECT_FLOAT_EQ(loaded->getActiveCamera()->fov, 33.0f);
+    std::filesystem::remove(path);
+}
+
 TEST(PlayCamera, ATwoDimensionalSceneKeepsItsOwnCamera_1579)
 {
     CameraScene hall;
@@ -169,7 +222,7 @@ TEST_F(CameraGlTest, ShadowCascadesCoverAnOrthographicView_1579)
     }
 }
 
-// Ticking Active Camera on a template's camera must show the template.
+// Play in a new template must show the template.
 TEST_F(CameraGlTest, EachTemplatesCameraLooksAtItsScene_1579)
 {
     ResourceManager resources;
@@ -192,6 +245,7 @@ TEST_F(CameraGlTest, EachTemplatesCameraLooksAtItsScene_1579)
             continue;  // a 2D template
         }
         ++seen;
+        EXPECT_EQ(scene.getActiveCamera(), camera) << config.displayName << ": not ticked";
         const glm::vec3 eye = camera->getWorldPosition();
         EXPECT_GT(eye.y, 0.5f) << config.displayName << ": in the ground";
         const glm::vec3 middle(0.0f, 1.0f, 0.0f);
@@ -201,4 +255,8 @@ TEST_F(CameraGlTest, EachTemplatesCameraLooksAtItsScene_1579)
             << config.displayName << ": looks past the scene";
     }
     EXPECT_EQ(seen, 6);
+
+    Scene empty("Empty");
+    applyEmptyScene(empty, resources);
+    EXPECT_NE(empty.getActiveCamera(), nullptr) << "the wizard's empty scene";
 }

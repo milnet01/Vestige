@@ -437,6 +437,7 @@ void TemplateDialog::applyTemplate(const GameTemplateConfig& config,
         cameraComp->projectionType = config.projectionType;
         cameraComp->fov = config.fov;
         cameraComp->orthoSize = config.orthoSize;
+        scene->setActiveCamera(cameraComp);
     }
 }
 

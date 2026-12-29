@@ -1003,8 +1003,10 @@ static bool isSwitchedOff(const Entity& entity, const ComponentSerializerRegistr
 
 /// @param numbers What a file writes for each entity another one names. Null
 ///        for the Play copy, which keeps every entity's own id instead.
+/// @param activeCameraEntityId See serializeEntities(); 0 marks none.
 static json serializeEntityTree(const Entity& entity, const ResourceManager& resources,
-                                const EntityReferences::FileNumbers* numbers)
+                                const EntityReferences::FileNumbers* numbers,
+                                uint32_t activeCameraEntityId)
 {
     json j;
 
@@ -1018,6 +1020,10 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
         j["refId"] = number->second;
     }
     j["name"] = entity.getName();
+    if (activeCameraEntityId != 0 && entity.getId() == activeCameraEntityId)
+    {
+        j["activeCamera"] = true;  // absent means no, as in a file saved before it was kept
+    }
 
     // Transform
     json transform;
@@ -1102,7 +1108,8 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
             {
                 continue;
             }
-            childArray.push_back(serializeEntityTree(*child, resources, numbers));
+            childArray.push_back(serializeEntityTree(*child, resources, numbers,
+                                                     activeCameraEntityId));
         }
         j["children"] = std::move(childArray);
     }
@@ -1115,14 +1122,15 @@ json serializeEntity(const Entity& entity, const ResourceManager& resources)
     return serializeEntities({&entity}, resources).front();
 }
 
-json serializeEntities(const std::vector<const Entity*>& entities, const ResourceManager& resources)
+json serializeEntities(const std::vector<const Entity*>& entities, const ResourceManager& resources,
+                       uint32_t activeCameraEntityId)
 {
     ensureBuiltinsRegistered();
     const EntityReferences::FileNumbers numbers = EntityReferences::numberTargets(entities);
     json array = json::array();
     for (const Entity* entity : entities)
     {
-        array.push_back(serializeEntityTree(*entity, resources, &numbers));
+        array.push_back(serializeEntityTree(*entity, resources, &numbers, activeCameraEntityId));
     }
     return array;
 }
@@ -1130,7 +1138,7 @@ json serializeEntities(const std::vector<const Entity*>& entities, const Resourc
 json serializeEntityWithIds(const Entity& entity, const ResourceManager& resources)
 {
     ensureBuiltinsRegistered();
-    return serializeEntityTree(entity, resources, /*numbers=*/nullptr);
+    return serializeEntityTree(entity, resources, /*numbers=*/nullptr, /*activeCameraEntityId=*/0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1287,6 +1295,10 @@ static Entity* deserializeEntityRecursive(
     {
         references->add(*entity, j);
         references->addMissingAssets(countMissingAssets(*entity));
+        if (JsonField::readOr(j, "activeCamera", false))
+        {
+            references->noteActiveCamera(entity->getId());
+        }
     }
 
     // Children (recursive)

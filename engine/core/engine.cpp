@@ -1045,9 +1045,11 @@ bool Engine::initialize(const EngineConfig& config)
         m_controller->setEnabled(true);
     }
 
-    // A newly loaded scene brings objects no frame has drawn yet (3D_E-0795).
+    // A newly loaded scene brings objects no frame has drawn yet (3D_E-0795),
+    // and its own camera.
     m_eventBus.subscribe<SceneLoadedEvent>([this](const SceneLoadedEvent&)
     {
+        m_playCamera.sceneLoaded();
         if (m_renderer)
         {
             m_renderer->requestWarmup();
