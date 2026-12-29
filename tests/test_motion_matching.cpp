@@ -22,6 +22,7 @@
 #include "scene/entity.h"
 
 #include "alloc_counter.h"
+#include "perf_bench_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -3319,6 +3320,9 @@ TEST(MotionMatchingBenchmark, TheSearchHoldsItsBudget_1420)
 #else
     const bool reading = true;
 #endif
+    // GitHub's machines take four times as long as the development computer.
+    const bool isReferenceMachine =
+        Vestige::Test::budgetsApplyToThisMachine(Vestige::Test::gatedPreset());
     double load = 0.0;
     std::ifstream("/proc/loadavg") >> load;
     for (const bool mirrored : {false, true})
@@ -3338,7 +3342,7 @@ TEST(MotionMatchingBenchmark, TheSearchHoldsItsBudget_1420)
                   << " searches, load " << load << (reading ? "" : ", not a reading: a debug build")
                   << "\n[ BENCH    ]   p50 " << p50 << " us (budget 50)\n[ BENCH    ]   p99 " << p99
                   << " us\n[ BENCH    ]   max " << micros.back() << " us" << std::endl;
-        if (reading)
+        if (reading && isReferenceMachine)
         {
             EXPECT_LE(p50, 50.0);
         }

@@ -61,7 +61,6 @@
 #include <cctype>
 #include <cmath>
 #include <chrono>
-#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -71,6 +70,8 @@ using namespace Vestige;
 using Vestige::Test::BenchResult;
 using Vestige::Test::benchSummary;
 using Vestige::Test::runBench;
+using Vestige::Test::budgetsApplyToThisMachine;
+using Vestige::Test::gatedPreset;
 
 namespace
 {
@@ -139,44 +140,6 @@ bool benchIsGating()
 #else
     return !isSoftwareRenderer();
 #endif
-}
-
-// The quality preset these budgets are being gated for. Defaults to High, the
-// preset design § 8's table states them for, so an ordinary run on the dev rig
-// or in CI behaves exactly as before. A machine the preset system would not run
-// at High sets VESTIGE_QUALITY_PRESET to say so.
-QualityPreset gatedPreset()
-{
-    const char* env = std::getenv("VESTIGE_QUALITY_PRESET");
-    if (!env || !*env) return QualityPreset::High;
-    // qualityPresetFromString matches lowercase only, and silently returns the
-    // fallback otherwise — so an env value spelled "Medium" would read as High
-    // and the gate would fire anyway. Fold the case here rather than making the
-    // caller remember.
-    std::string name(env);
-    std::transform(name.begin(), name.end(), name.begin(),
-                   [](unsigned char c) { return static_cast<char>(::tolower(c)); });
-    return qualityPresetFromString(name, QualityPreset::High);
-}
-
-// Whether this MACHINE is the hardware class every budget in this file was
-// measured on. That is the one thing the three gates below share, and it is a
-// question about the GPU rather than about which passes a preset runs.
-//
-// Every figure here -- volumetric, GI inject and god-ray alike -- comes from
-// design § 8 / § 11.2, which cite research § 7, whose table is headed
-// "Performance Targets (RDNA2 / RX 6600)". VESTIGE_QUALITY_PRESET is how a box
-// declares it is NOT that class: a machine the preset system would not run at
-// High (see scripts/wintest.sh) reports its cost instead of asserting it.
-// Ultra is High's grid or larger on the same class of GPU, so it qualifies.
-//
-// Read it as a hardware-class check, NOT as "does this preset run this pass"
-// (3D_E-0616). The two questions give OPPOSITE answers for god rays, which run
-// only where the froxel pass does not -- so a predicate meaning the second
-// would have to be inverted between the gates below, and it is not.
-bool budgetsApplyToThisMachine(QualityPreset q)
-{
-    return q == QualityPreset::High || q == QualityPreset::Ultra;
 }
 
 // Whether the god-ray gate uses the TIER budget rather than the RX 6600
