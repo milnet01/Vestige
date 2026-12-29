@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Runs the Windows update helper on small fake installs (3D_E-1537, 3D_E-1538,
-# 3D_E-1752).
+# 3D_E-1549, 3D_E-1752).
 # Copied to the test box and started by scripts/wintest_update_swap.sh, whose
 # folder holds stand-in.exe, its DLLs, swap-new.ps1 and swap-released.ps1.
 $ErrorActionPreference = 'Stop'
@@ -45,11 +45,15 @@ $holdOpen = {
     $handle.Close()
 }
 
+# $newBehaviour: the new version's stand-in.txt; a fourth word is an option it
+# does not know, and exits with 2 when given.
 # $holdSeconds: how long another program holds a file of the new version open.
-function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]$leftover, [int]$holdSeconds = 0, [string]$holdFile = 'assets\only-in-new.txt') {
+# $folder: the install folder's name. $startIn: the user's folder beside it.
+# $startedByShortName: the old version is still running, started by its 8.3 path.
+function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]$leftover, [int]$holdSeconds = 0, [string]$holdFile = 'assets\only-in-new.txt', [string]$folder = 'vestige 1', [string]$startIn = '', [switch]$startedByShortName) {
     Write-Output "$name"
     $base = Join-Path $root "runs\$name"
-    $install = "$base\vestige 1"
+    $install = "$base\$folder"
     $stagingRoot = "$install.update-9"
     $staged = "$stagingRoot\vestige-9"
     New-FakeInstall $install 'old 1000 0'
@@ -64,8 +68,29 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         $holder = Start-Job -ScriptBlock $holdOpen -ArgumentList $install, "$install\$holdFile", $holdSeconds, "$base\let-go"
     }
 
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root $swap) -Install $install -Staged $staged -StagingRoot $stagingRoot
-    $fails = $newBehaviour.Split(' ')[2] -ne '0'
+    $env:VESTIGE_RELAUNCH_ARGUMENTS = '"--assets" "C:\my maps\\" "--play"'
+    $more = @()
+    if ($startIn) {
+        $startIn = "$base\$startIn"
+        $null = [IO.Directory]::CreateDirectory($startIn)
+        $more += '-StartIn', $startIn
+    }
+    if ($startedByShortName) {
+        Put "$install\stand-in.txt" 'old 5000 0'
+        $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($install).ShortPath + '\vestige.exe'
+        Check 'the drive gives short names' ($short.Contains('~'))
+        $running = New-Object Diagnostics.ProcessStartInfo $short
+        $running.WorkingDirectory = $install  # as a double-click does; Windows then refuses the rename
+        $running.UseShellExecute = $false
+        $null = [Diagnostics.Process]::Start($running)
+        Start-Sleep -Seconds 1
+        $more += '-RunningExe', $short
+    }
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root $swap) -Install $install -Staged $staged -StagingRoot $stagingRoot @more
+    Remove-Item Env:VESTIGE_RELAUNCH_ARGUMENTS
+    $words = $newBehaviour.Split(' ')
+    $fails = $words[2] -ne '0'
+    $refusesAnOption = $words.Count -gt 3
     # The helper in 0.1.76 cannot swap at all (3D_E-1755): it must
     # leave the old version in place and start it again.
     $cannotSwap = (Get-Text (Join-Path $root $swap)).Contains('Split-Path -LiteralPath $Install -Leaf')
@@ -96,14 +121,26 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         } else {
             Check 'nothing is left as .old' (-not (Test-Path -LiteralPath "$install.old"))
             Check 'the shader is the old one' ((Get-Text "$install\assets\shaders\scene.vert") -eq 'old shader')
-            Check 'no other folder is left' (@(Get-ChildItem -LiteralPath $base -Directory).Count -eq 1)
+            Check 'no other folder is left' (@(Get-ChildItem -LiteralPath $base -Directory | Where-Object { $_.FullName -ne $startIn }).Count -eq 1)
         }
     } else {
         Check 'the old folder is still there when the helper ends' (Test-Path -LiteralPath "$install.old\vestige.exe")
         Start-Sleep -Seconds 40   # the new version deletes it 43 s after its start
         Check 'the new version is in place' ((Get-Text "$install\stand-in.txt").StartsWith('new '))
-        Check 'no copy of an old version is left' (@(Get-ChildItem -LiteralPath $base -Directory).Count -eq 1)
+        Check 'no copy of an old version is left' (@(Get-ChildItem -LiteralPath $base -Directory | Where-Object { $_.FullName -ne $startIn }).Count -eq 1)
         if ($leftover) { Check 'a prefab from a folder left earlier' ((Get-Text "$install\assets\prefabs\earlier.json") -eq 'my earlier prefab') }
+    }
+    if ($swap -eq 'swap-new.ps1') {
+        # Each start as its role and arguments: "<role>|<folder>|<arguments>".
+        $starts = @([IO.File]::ReadAllLines("$base\arguments.txt") | ForEach-Object { ,$_.Split([char[]]'|', 3) })
+        $seen = @($starts | ForEach-Object { "$($_[0]) $($_[2])".Trim() }) -join ', '
+        $expected = 'new --assets|C:\my maps\|--play'
+        if ($fails -or $refusesAnOption) { $expected += ', new' }
+        if ($fails) { $expected += ', old --assets|C:\my maps\|--play' }
+        if ($startedByShortName) { $expected = "old, $expected" }
+        Check 'the starts, each with the arguments it should have' ($seen -eq $expected)
+        if ($seen -ne $expected) { Write-Output "        started:  $seen"; Write-Output "        expected: $expected" }
+        if ($startIn) { Check 'every start was in the user''s folder' (@($starts | Where-Object { $_[1] -ne $startIn }).Count -eq 0) }
     }
     Check 'the prefab' ((Get-Text "$install\assets\prefabs\mine.json") -eq 'my prefab')
     Check 'the texture' ((Get-Text "$install\assets\textures\mine.png") -eq 'my texture')
@@ -116,8 +153,14 @@ foreach ($swap in 'swap-new.ps1', 'swap-released.ps1') {
     Invoke-Case "$which, new version works" $swap 'new 55000 0' $false
 }
 Invoke-Case 'swap-new, with a folder left by an earlier update' 'swap-new.ps1' 'new 55000 0' $true
-# The new version fails after 10 s; the file is held from about its start.
-Invoke-Case 'swap-new, a file held for a while' 'swap-new.ps1' 'new 10000 3' $false 16
+Invoke-Case 'swap-new, an option the new version does not know' 'swap-new.ps1' 'new 55000 0 --play' $false
+# "[1]" and "[a]" name no folder as wildcard patterns; the helper must not read them as such.
+Invoke-Case 'swap-new, brackets in the folder names' 'swap-new.ps1' 'new 55000 0' $false -folder 'vestige [1]' -startIn 'my maps [a]'
+Invoke-Case 'swap-new, brackets and a new version that fails' 'swap-new.ps1' 'new 10000 3' $false -folder 'vestige [1]' -startIn 'my maps [a]'
+Invoke-Case 'swap-new, started by its short name' 'swap-new.ps1' 'new 55000 0' $false -startedByShortName
+# The new version fails after 10 s, twice; the file is held from about its first
+# start until after the helper begins to go back.
+Invoke-Case 'swap-new, a file held for a while' 'swap-new.ps1' 'new 10000 3' $false 26
 Invoke-Case 'swap-new, a file held throughout' 'swap-new.ps1' 'new 10000 3' $false 300
 Invoke-Case 'swap-new, a file both versions have is held' 'swap-new.ps1' 'new 10000 3' $false 300 'assets\shaders\scene.vert'
 Invoke-Case 'swap-new, the new program is held' 'swap-new.ps1' 'new 10000 3' $false 300 'vestige.exe'

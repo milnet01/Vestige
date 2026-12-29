@@ -66,6 +66,11 @@ public:
     ///        on success. Windows: starts the swap helper; the caller then
     ///        exits. Returns an error if it could not.
     virtual std::string relaunch() = 0;
+
+    /// @brief Whether apply() has replaced the program, so that the new version
+    ///        starts next time even if relaunch() failed. False for an
+    ///        installer that only makes the swap once relaunch() has worked.
+    virtual bool isInPlace() const { return false; }
 };
 
 #ifndef _WIN32
@@ -112,6 +117,10 @@ std::vector<std::string> userArguments(const std::vector<std::string>& argv,
 ///        Returns an error, or empty on success.
 std::string extractZip(std::string_view zip, const std::filesystem::path& dest);
 
+/// @brief @a arguments as the tail of a Windows command line, quoted so that the
+///        program it starts reads back exactly these.
+std::wstring joinWindowsArguments(const std::vector<std::wstring>& arguments);
+
 /// @brief Opens an https page in the user's browser (xdg-open / the Windows
 ///        shell). Anything but https:// is refused. Returns false on failure.
 bool openInBrowser(const std::string& url);
@@ -119,7 +128,8 @@ bool openInBrowser(const std::string& url);
 /// @brief Removes what a failed or interrupted update left behind: the
 ///        `.vestige-update-*` temp files beside the AppImage and the
 ///        `<install>.update-*` staging folders beside a Windows install.
-///        Either path may be empty.
+///        One less than a day old is left alone: another running copy of
+///        Vestige may be updating with it. Either path may be empty.
 void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
                            const std::filesystem::path& installDir);
 

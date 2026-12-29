@@ -28,6 +28,9 @@ struct HttpResult
 ///        Returning false cancels the transfer.
 using ProgressFn = std::function<bool(std::size_t received, std::size_t total)>;
 
+/// @brief HttpResult::error of a transfer that its ProgressFn cancelled.
+inline constexpr const char* CANCELLED_ERROR = "cancelled";
+
 /// @brief HTTPS GET, nothing else.
 class IHttpTransport
 {

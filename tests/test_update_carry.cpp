@@ -257,6 +257,8 @@ TEST_F(UpdateCarryTest, StoppedHalfWayTheNextStartFinishesTheJob)
     ASSERT_EQ(plan.userFiles[0], fs::path("assets/prefabs/a.json"));
     carryUserFiles(plan, m_old, m_install, m_root / "vestige.update-carry-1", m_stop);
     write(m_root / "vestige.update-carry-1/unfinished", "sec");
+    fs::last_write_time(m_root / "vestige.update-carry-1",
+                        fs::file_time_type::clock::now() - 48h);
     EXPECT_EQ(contentsOf(m_old), before) << "the old folder must stay whole";
 
     {

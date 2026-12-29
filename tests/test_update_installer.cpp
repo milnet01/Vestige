@@ -9,19 +9,33 @@
 
 #include <gtest/gtest.h>
 
+#include "editor/panels/update_dialog.h"
 #include "update/update_installer.h"
+#include "utils/asset_locator.h"
 
 #include "test_helpers.h"
 
 #include <miniz.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+
+#include <thread>
+#else
 #include <sys/stat.h>
 #endif
 
@@ -82,6 +96,35 @@ protected:
     }
 };
 
+/// An installer whose restart always fails.
+struct CannotRestart final : IInstaller
+{
+    explicit CannotRestart(bool inPlace) : m_inPlace(inPlace) {}
+    std::string apply(std::string_view, const std::string&) override { return {}; }
+    std::string relaunch() override { return "it did not start"; }
+    bool isInPlace() const override { return m_inPlace; }
+    bool m_inPlace;
+};
+
+// 3D_E-1549: on Windows a failed restart throws the unpacked version away, and
+// the window said it was installed.
+TEST(UpdateDialogRestart, AFailedRestartSaysWhetherTheUpdateIsInstalled_1549)
+{
+    UpdateDialog dialog;
+    CannotRestart swapsLater(false);
+    dialog.onInstallDone("", &swapsLater);
+    EXPECT_NE(std::string(dialog.failedHeadline()).find("was not installed"), std::string::npos)
+        << dialog.failedHeadline();
+    CannotRestart replaced(true);
+    dialog.onInstallDone("", &replaced);
+    EXPECT_NE(std::string(dialog.failedHeadline()).find("is installed"), std::string::npos)
+        << dialog.failedHeadline();
+    // The file stays replaced, whatever a second try does.
+    dialog.onInstallDone(CANCELLED_ERROR, nullptr);
+    EXPECT_NE(std::string(dialog.failedHeadline()).find("earlier update is installed"),
+              std::string::npos) << dialog.failedHeadline();
+}
+
 // INV-7
 TEST_F(UpdateInstallerTest, OnlyAppImageAndWindowsZipCanInstall)
 {
@@ -98,7 +141,9 @@ TEST_F(UpdateInstallerTest, AppImageIsReplacedAndExecutable)
     InstallContext ctx;
     ctx.appimagePath = image;
     auto installer = installerFor(InstallKind::AppImage, ctx);
+    EXPECT_FALSE(installer->isInPlace());
     ASSERT_EQ(installer->apply("new build", "0.1.76"), "");
+    EXPECT_TRUE(installer->isInPlace());
     EXPECT_EQ(read(image), "new build");
     EXPECT_NE(fs::status(image).permissions() & fs::perms::owner_exec, fs::perms::none);
     EXPECT_EQ(std::distance(fs::directory_iterator(m_root), fs::directory_iterator{}), 1)
@@ -173,6 +218,7 @@ TEST_F(UpdateInstallerTest, WindowsZipIsStagedBesideTheInstall)
     const auto zip = makeZip({{"vestige-0.1.76-windows-x86_64/vestige.exe", "new"},
                               {"vestige-0.1.76-windows-x86_64/assets/a.txt", "asset"}});
     ASSERT_EQ(installer->apply(zip, "0.1.76"), "");
+    EXPECT_FALSE(installer->isInPlace());
     const fs::path staged = m_root / "vestige-0.1.75-windows-x86_64.update-0.1.76"
                           / "vestige-0.1.76-windows-x86_64";
     EXPECT_EQ(read(staged / "vestige.exe"), "new");
@@ -238,6 +284,12 @@ TEST_F(UpdateInstallerTest, AppImageTempFileIsNotAPlantedLink)
 }
 #endif
 
+/// Makes @a path look last changed @a age ago; a negative age is in the future.
+void setAge(const fs::path& path, std::chrono::hours age)
+{
+    fs::last_write_time(path, fs::file_time_type::clock::now() - age);
+}
+
 // C-694
 TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
 {
@@ -251,16 +303,56 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     fs::create_directories(install.string() + ".update-0.1.70" );
     write(install.string() + ".update-0.1.70/vestige.exe", "x");
     fs::create_directories(m_root / "other.update-1");
+    for (const auto& entry : fs::directory_iterator(m_root))
+    {
+        setAge(entry.path(), std::chrono::hours(48));
+    }
+    // Written while the clock was wrong. An hour ahead is no more than a clock
+    // set back since.
+    write(m_root / ".vestige-update-0.1.72.part", "half");
+    setAge(m_root / ".vestige-update-0.1.72.part", std::chrono::hours(-48));
+    write(m_root / ".vestige-update-0.1.73.part", "half");
+    setAge(m_root / ".vestige-update-0.1.73.part", std::chrono::hours(-1));
 
     sweepStaleUpdateFiles(image, install);
 
     EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.70.part"));
     EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.71-abc123.part"));
+    EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.72.part"));
+    EXPECT_TRUE(fs::exists(m_root / ".vestige-update-0.1.73.part"));
     EXPECT_FALSE(fs::exists(install.string() + ".update-0.1.70"));
     EXPECT_TRUE(fs::exists(image));
     EXPECT_TRUE(fs::exists(install));
     EXPECT_TRUE(fs::exists(m_root / "notes.txt"));
     EXPECT_TRUE(fs::exists(m_root / "other.update-1"));
+}
+
+// 3D_E-1552: opening a second Vestige while the first updates deleted the
+// folder, or part of it, just before it was swapped in.
+TEST_F(UpdateInstallerTest, SweepLeavesAnUpdateInProgressAlone_1552)
+{
+    const fs::path install = m_root / "vestige";
+    fs::create_directories(install);
+    InstallContext ctx;
+    ctx.installDir = install;
+    ASSERT_EQ(installerFor(InstallKind::WindowsZip, ctx)
+                  ->apply(makeZip({{"vestige-2/vestige.exe", "new"}}), "2"), "");
+    sweepStaleUpdateFiles({}, install);
+    EXPECT_EQ(read(m_root / "vestige.update-2" / "vestige-2" / "vestige.exe"), "new");
+
+#ifndef _WIN32
+    const fs::path image = m_root / "Vestige.AppImage";
+    write(image, "old");
+    const FileReplaceCalls real = systemFileReplaceCalls();
+    FileReplaceCalls calls = real;
+    calls.rename = [&](const char* from, const char* to)
+    {
+        sweepStaleUpdateFiles(image, {});  // the second copy starts here
+        return real.rename(from, to);
+    };
+    EXPECT_EQ(replaceAppImage(image, "new", "2", calls), "");
+    EXPECT_EQ(read(image), "new");
+#endif
 }
 
 TEST_F(UpdateInstallerTest, SweepWithNoPathsDoesNothing)
@@ -282,6 +374,79 @@ TEST(UpdateRelaunch, DropsAppRunsAssetsPairAndKeepsTheUsersArguments)
     EXPECT_EQ(userArguments({"vestige", "--play"}, nullptr),
               (std::vector<std::string>{"--play"}));
 }
+
+// 3D_E-1549: the rules CommandLineToArgvW and the C++ runtime read by.
+TEST(UpdateRelaunch, WindowsArgumentsAreQuotedToReadBackTheSame_1549)
+{
+    EXPECT_EQ(joinWindowsArguments({}), L"");
+    const std::vector<std::wstring> arguments = {
+        L"--assets", L"C:\\my maps\\", L"", L"say \"hi\"", L"a\\\"b", L"C:\\x\\y"};
+    const std::wstring line = joinWindowsArguments(arguments);
+    EXPECT_EQ(line, LR"("--assets" "C:\my maps\\" "" "say \"hi\"" "a\\\"b" "C:\x\y")");
+#ifdef _WIN32
+    int count = 0;
+    wchar_t** read = CommandLineToArgvW((L"vestige.exe " + line).c_str(), &count);
+    ASSERT_NE(read, nullptr);
+    EXPECT_EQ(std::vector<std::wstring>(read + 1, read + count), arguments);
+    LocalFree(read);
+#endif
+}
+
+#ifdef _WIN32
+// 3D_E-1549: the whole Windows restart, on a fake install whose vestige.exe is
+// the stand-in. Only a real Windows has the PowerShell this needs. The install is
+// given by its short 8.3 name, as Windows gives it to a program started by one.
+TEST_F(UpdateInstallerTest, AWindowsUpdateRestartsWithTheUsersArgumentsAndFolder_1549)
+{
+    if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr)
+    {
+        GTEST_SKIP() << "Wine has no PowerShell";
+    }
+    const fs::path standIn = executableDir() / "update_swap_stand_in.exe";
+    ASSERT_TRUE(fs::exists(standIn)) << "build the target update_swap_stand_in";
+    const fs::path install = m_root / "vestige 1";
+    fs::create_directories(install);
+    fs::copy_file(standIn, install / "vestige.exe");
+    const std::string top = "vestige-2-windows-x86_64/";
+    std::vector<std::pair<std::string, std::string>> files = {
+        {top + "vestige.exe", read(standIn)}, {top + "stand-in.txt", "restarted 0 0"}};
+    for (const auto& entry : fs::directory_iterator(executableDir()))
+    {
+        if (entry.path().extension() == ".dll")  // the C++ runtime, if it is shipped
+        {
+            files.emplace_back(top + entry.path().filename().string(), read(entry.path()));
+        }
+    }
+    InstallContext ctx;
+    wchar_t shortName[MAX_PATH] = L"";  // the long name where the drive has none
+    ASSERT_GT(GetShortPathNameW(install.c_str(), shortName, MAX_PATH), 0u);
+    ctx.installDir = shortName;
+    ctx.relaunchArgs = {"--assets", "C:\\my maps\\", "say \"hi\"", "--play"};
+    auto installer = installerFor(InstallKind::WindowsZip, ctx);
+    ASSERT_EQ(installer->apply(makeZip(files), "2"), "");
+    ASSERT_EQ(installer->relaunch(), "");
+
+    const fs::path record = m_root / "arguments.txt";
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (read(record).find('\n') == std::string::npos
+           && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    EXPECT_EQ(read(record), "restarted|" + fs::current_path().string()
+                                + "|--assets|C:\\my maps\\|say \"hi\"|--play\r\n");
+    EXPECT_TRUE(fs::exists(m_root / "vestige 1.old" / "vestige.exe")) << "the old version is gone";
+    EXPECT_TRUE(fs::exists(install / "vestige.exe")) << "the install folder lost its name";
+    // The helper works in this folder; it ends with the stand-in.
+    std::error_code ec;
+    fs::remove_all(m_root, ec);
+    while (fs::exists(m_root, ec) && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        fs::remove_all(m_root, ec);
+    }
+}
+#endif
 
 }  // namespace
 }  // namespace Vestige::Update::Test
