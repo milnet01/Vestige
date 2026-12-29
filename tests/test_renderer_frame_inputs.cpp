@@ -210,6 +210,7 @@ public:
     {
         s_real = glad_glDrawElements;
         s_probes.clear();
+        s_hasProbe.clear();
         glad_glDrawElements = draw;
     }
     ~ScopedProbeDrawWatch() { glad_glDrawElements = s_real; }
@@ -217,17 +218,25 @@ public:
     ScopedProbeDrawWatch& operator=(const ScopedProbeDrawWatch&) = delete;
 
     static const std::vector<int>& probes() { return s_probes; }
+    static const std::vector<int>& hasProbe() { return s_hasProbe; }
 
 private:
     static void GLAD_API_PTR draw(GLenum mode, GLsizei count, GLenum type, const void* indices)
     {
         // u_probeIrradianceMap is unit 10.
         s_probes.push_back(boundTexture(10, GL_TEXTURE_BINDING_CUBE_MAP));
+        GLint program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        const GLint place = glGetUniformLocation(static_cast<GLuint>(program), "u_hasProbe");
+        int hasProbe = -1;
+        if (place >= 0) glGetUniformiv(static_cast<GLuint>(program), place, &hasProbe);
+        s_hasProbe.push_back(hasProbe);
         s_real(mode, count, type, indices);
     }
 
     static inline PFNGLDRAWELEMENTSPROC s_real = nullptr;
     static inline std::vector<int> s_probes;
+    static inline std::vector<int> s_hasProbe;
 };
 
 /// A lit cube at the origin, seen from eight metres.
@@ -580,6 +589,30 @@ TEST_F(RendererFrameInputsTest, EveryDrawnItemGetsTheProbeThatCoversIt_1610)
     EXPECT_NE(bound[4], bound[0]) << "no probe covers the last item";
     EXPECT_NE(bound[4], bound[1]) << "no probe covers the last item";
     EXPECT_EQ(intUniform("u_hasProbe"), 0);
+}
+
+TEST_F(RendererFrameInputsTest, TheFirstSeeThroughItemUsesItsProbeAfterTheSky_1610)
+{
+    LightProbeManager* probes = m_renderer->getLightProbeManager();
+    const glm::vec3 covered(-8.0f, 0.0f, 0.0f);
+    GLuint surroundings = 0;
+    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &surroundings);
+    glTextureStorage2D(surroundings, 1, GL_RGBA16F, 4, 4);
+    const int probe = probes->addProbe(covered, AABB{covered - 4.0f, covered + 4.0f});
+    probes->generateProbe(probe, surroundings);
+    glDeleteTextures(1, &surroundings);
+    ASSERT_TRUE(probes->getProbe(probe)->isReady());
+
+    m_data.hasDirectionalLight = false;  // no shadow draws among those watched
+    SceneRenderData::RenderItem glass = m_data.renderItems[0];
+    glass.worldMatrix = glm::translate(glm::mat4(1.0f), covered);
+    glass.worldBounds = AABB{covered - 0.5f, covered + 0.5f};
+    m_data.transparentItems = {glass};  // the opaque cube stands outside the probe
+
+    const ScopedProbeDrawWatch watch;
+    drawMainPass(Camera(glm::vec3(0.0f, 0.0f, 30.0f), -90.0f, 0.0f));
+    EXPECT_EQ(watch.hasProbe(), (std::vector<int>{0, 1}))
+        << "the sky, drawn between the two, left its own shader in use";
 }
 
 TEST_F(RendererFrameInputsTest, ALoadedCubeFileGradesThePicture_1609)

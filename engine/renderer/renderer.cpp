@@ -4664,6 +4664,8 @@ void Renderer::applyLightProbeAt(const glm::vec3& position)
         glBindTextureUnit(10, m_fallbackCubemap);
         glBindTextureUnit(11, m_fallbackCubemap);
     }
+    // The sky, drawn before the see-through items, leaves its own shader in use.
+    m_sceneShader.use();
     m_sceneShader.setBool("u_hasProbe", hasProbe);
     m_sceneShader.setFloat("u_probeWeight", hasProbe ? assignment.weight : 0.0f);
 }
