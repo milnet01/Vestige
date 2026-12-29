@@ -1,0 +1,484 @@
+# 3D_E-S0803 — Windows installers: a setup .exe and an .msi
+
+**Status:** spec draft (2026-12-29).
+**Kind:** implement.
+**Source:** ROADMAP 3D_E-S0803 (user-request-2026-12-29).
+**Pairs with:** 3D_E-0729 (the updater, whose folder swap and file carrying this reuses).
+
+Layman: on Windows, a normal setup program puts Vestige on the computer, with a Start menu entry, updates and a clean uninstall that never takes your own files with it.
+
+## 1. Goal
+
+Each release offers, beside the Windows zip, a setup `.exe` and an `.msi`.
+Either one installs Vestige through a wizard, for the person running it,
+without administrator rights. Vestige then starts from the Start menu, gets
+updates, and uninstalls from Windows' list of apps. No install, update,
+repair, change of version or uninstall deletes a file the user made or changed.
+
+## 2. Problem
+
+1. Windows has only a zip. The user picks a folder, makes shortcuts by hand and
+   deletes the folder to uninstall, with whatever they saved in it.
+2. The editor saves inside its own folder: `prefab_system.cpp` and
+   `material_library.cpp` write under `assets/`, and shipped files can be edited
+   in place. An ordinary installer overwrites changed files on upgrade and
+   deletes them on uninstall.
+3. The updater swaps the whole folder (3D_E-0729 §4.6). An installer's own list
+   of files knows nothing of that swap.
+4. The zip holds no Microsoft C++ runtime (`unzip -l` on the 0.1.79 zip), so on
+   a computer without it Vestige does not start. `vestige.exe` has no icon and
+   no version details.
+
+## 3. Scope decisions (agreed with the user)
+
+By the user, 2026-12-29: Windows gets both an `.exe` and an `.msi`, each with an
+install wizard "with all the relevant options that go with that".
+
+Decided here:
+
+- **Only for the current user.** In Program Files a normal user cannot write,
+  so saving a prefab or material fails, and so does the update, which makes its
+  new folder beside the old one. Settings are unaffected (they live in
+  `%LOCALAPPDATA%\Vestige`), and logs go only to stderr. "For everyone" would
+  need the editor to save elsewhere first, so neither installer offers it.
+- **The setup .exe is the recommended download**: it updates itself from inside
+  Vestige and speaks more languages. The `.msi` is for those who want one.
+- **One kind at a time.** Each installer refuses while the other's copy is
+  present, and says to uninstall that first.
+- **The zip stays**, unchanged in name and content, apart from §4.6's additions.
+
+## 4. Design
+
+### 4.1 Folders
+
+```
+%LOCALAPPDATA%\Programs\Vestige\      the folder the wizard asks for (the outer folder)
+    unins000.exe, unins000.dat        setup .exe only
+    vestige-setup-helper.exe          setup .exe only (§4.2)
+    installed-by-msi.txt              .msi only (§4.5)
+    app\                              exactly the zip's inner folder
+```
+
+The updater takes `app` as the install folder. Its swap therefore leaves the
+uninstaller alone, its `app.old` and `app.update-*` folders stay inside the
+outer folder, and the folder it must write beside `app` is always ours.
+`app` holds the same `vestige.exe`, stamped `windows-zip`, as the zip.
+
+The wizard refuses an outer folder it cannot write to, tested by making and
+deleting a file in it, or in its nearest existing parent.
+
+### 4.2 The setup helper
+
+`vestige-setup-helper.exe` does all work on the user's files, for both
+installers. It is a new target, `app/setup_helper.cpp`, over functions in
+`engine/update/setup_folders.{h,cpp}` that call the existing `planCarry`,
+`carryUserFiles` and `carryLinks`. It is a windowed program (no console
+flash), links the C++ runtime statically and needs no DLL beside it, because
+the installers run it from a temporary folder.
+
+`vestige-setup-helper.exe <verb> <outer folder> [--quiet]`:
+
+| Verb | What it does |
+|---|---|
+| `set-aside` | Refuses, exit 2, while any process runs from inside `app`. Else moves an existing `app.old` to a free `app.old-kept-<n>`, renames `app` to `app.old`, and writes `set-aside.txt` in the outer folder. No `app`: exit 0, nothing written. |
+| `go-back` | Only if `set-aside.txt` exists: deletes the new `app`, renames `app.old` back, deletes `set-aside.txt`. |
+| `carry` | Copies the user's files from `app.old` and every `app.old-kept-<n>` into `app`, then deletes `set-aside.txt`. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. |
+| `remove` | After `set-aside`: carries the user's files into an empty `app`, and deletes each old folder whose files all arrived. Exit 0: nothing is left. Exit 10: user files remain in `app`; the newest `release-manifest.txt` is kept with them. Deletes `app.update-*` and `app.old-done-*`, then `app` and the outer folder if empty. |
+
+Any other failure is exit 1. Without `--quiet`, a refusal, a failure or exit 10
+shows a message box.
+
+- **The running check looks at processes.** A rename does not fail while the
+  program runs: measured on the `wintest` box (Windows 10, 2026-12-29), a folder
+  holding a running `.exe` was renamed without error. A folder with a file held
+  open does refuse; that is also exit 2.
+- **`set-aside.txt` guards `go-back`.** Without it, a refused `set-aside` would
+  be "undone" by restoring an older `app.old` over the current version.
+- **The manifest is kept with left-over files**, so that a later install still
+  knows a changed shipped file is the user's (`planCarry`'s first rule).
+- A file whose place the new version takes goes to `your-files-from-<n>`, as in
+  3D_E-0729 §4.6.
+
+Install, upgrade, reinstall and repair are all: `set-aside`, copy the new
+files, `carry`; on failure `go-back`. Uninstall is: `set-aside`, then `remove`.
+
+### 4.3 The setup .exe
+
+Inno Setup 7.1.1 (https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1,
+opened 2026-12-29), script `packaging/windows/vestige.iss`. `release.yml`
+downloads `innosetup-7.1.1-x64.exe` and checks its sha256,
+`8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0`.
+
+Settings: `PrivilegesRequired=lowest`, no override;
+`DefaultDirName={localappdata}\Programs\Vestige`; a fixed `AppId`;
+`UsePreviousAppDir=yes`; `DisableDirPage=auto`; `UninstallDisplayName=Vestige`;
+`ChangesAssociations=yes`; `CloseApplications=no`, since closing Vestige from
+outside can lose unsaved work; `MinVersion=10.0.18362`, the first Windows that
+honours `cmake/utf8_code_page.manifest`.
+
+| Page | Options (default) |
+|---|---|
+| Language | English, German, Greek, Spanish, French, Hebrew, Italian, Brazilian Portuguese (the computer's own) |
+| Welcome | — |
+| Licence | `LICENSE`; must be accepted |
+| Folder | §4.1; skipped on an upgrade, which reuses the folder |
+| Tasks | Desktop shortcut (off). Open `.scene` files with Vestige (on) |
+| Ready, Installing | — |
+| Finished | Start Vestige (on) |
+
+The Start menu entry is always made, so it has no page: an app without one
+cannot be found. These are Vestige's interface languages less Latin, for which
+Inno has no translation. Greek is in Inno's "Unofficial" folder, so
+`Greek.isl` is copied from the 7.1.1 tag into `packaging/windows/`. The task
+and "start" texts are Inno's own translated messages; the script adds only its
+messages for: Vestige is running, the other kind is installed, a newer version
+is installed, the folder cannot be written to, and where the user's files are.
+
+Behaviour:
+
+- `InitializeSetup` stops when the `.msi`'s registry value (§4.4) exists, or
+  when the installed version is newer (`ComparePackedVersion`).
+- `PrepareToInstall` runs `set-aside`; its error text stops Setup before
+  anything is written. `CurStepChanged(ssPostInstall)` runs `carry`.
+  `DeinitializeSetup` runs `go-back` if Setup did not get that far.
+- Files under `app` carry `uninsneveruninstall` and `ignoreversion`: the
+  helper removes them, because the uninstall log lists the version first
+  installed, not the one an update swapped in.
+- `CurUninstallStepChanged(usUninstall)`, before the uninstaller removes
+  anything itself, runs `set-aside`, calls `Abort` when it refuses, and then runs
+  `remove`. On exit 10 the script shows where the user's files are, and that
+  settings stay in `%LOCALAPPDATA%\Vestige`. The uninstaller then removes its own
+  files, and the outer folder if it is empty.
+- Setup runs the helper with `--quiet` and shows its own translated text.
+
+### 4.4 The .msi
+
+WiX Toolset, source `packaging/windows/vestige.wxs`, `Scope="perUser"`.
+Written for WiX 5.0.2, whose compiler accepts that scope and whose UI extension
+holds `WixUI_FeatureTree` (both read in the v5.0.2 source, 2026-12-29). Which
+version to pin is §13's question.
+
+`scripts/write_msi_files.py <staged folder> <out.wxs>` writes the file list, one
+component per folder: a stable GUID (`uuid5` of the folder's path), a `HKCU`
+registry value as key path and `RemoveFolder` rows, which Windows Installer
+asks of a per-user package. It also writes `LICENSE` as the RTF the licence
+page needs. WiX's own `<Files>` does not pass validation in a per-user package
+(https://docs.firegiant.com/wix/schema/wxs/files/).
+
+The wizard is `WixUI_FeatureTree`: welcome, licence, a tree of options with the
+folder, ready, progress, finish. It differs from the `.exe` in these ways:
+
+- **English only**: one `.msi` holds one language.
+- The options are a tree (Vestige, always on; desktop shortcut, off; open
+  `.scene` files, on), not tick boxes.
+- **It does not update itself** (§4.5).
+
+Rules:
+
+- `HKCU\Software\Vestige\Msi`, value `InstallFolder`, records the outer folder.
+  An upgrade always uses it: a new folder would leave the user's files behind.
+- A launch condition refuses when the setup `.exe`'s uninstall entry exists.
+- `MajorUpgrade` with `Schedule="afterInstallInitialize"`, so a failed upgrade
+  restores the old version; an older package refuses to replace a newer one.
+- The helper runs as deferred actions as the user, from the package itself:
+  `go-back` as the rollback of `set-aside`; `set-aside` before `RemoveFiles`;
+  `carry` after `InstallFiles`, its failure ignored since the next start
+  repeats it; `remove` as a commit action. `remove` is skipped when
+  `UPGRADINGPRODUCTCODE` is set, so the upgrade's `carry` finds `app.old`.
+  They get `--quiet` when Windows Installer itself runs without windows
+  (`UILevel` 2); otherwise the helper's own English messages tell the user that
+  Vestige is running, or where the files left by an uninstall are.
+- They run on install, repair and full uninstall only. `ARPNOMODIFY=1`: a change
+  of options would set `app` aside without copying it back.
+- `REINSTALLMODE` is forced to `amus`, so every file is written whatever its
+  version number. This cannot overwrite the user's, which are aside.
+- Shortcuts are plain ones, not advertised, which could start a repair unasked.
+- `MSIRESTARTMANAGERCONTROL=Disable`, for the reason `CloseApplications=no` is.
+- Version: the tag's three numbers, which is all Windows Installer compares.
+
+**Measured** on the `wintest` box, 2026-12-29, with small packages built there by
+WiX 5.0.2 and `move` commands in the helper's place: after an upgrade and after
+a repair, `app` held every shipped file and `app.old` the user's; an upgrade
+made to fail put the old version and the user's files back. Files with version
+numbers, such as `.exe` and `.dll`, were not in the probe.
+
+### 4.5 Updates
+
+**Setup .exe: the existing folder swap, unchanged.** The updater downloads the
+zip, as for a zip copy. It swaps `app` whole, watches the new version for 20 s
+and goes back if it fails; a silent setup run offers neither. Nothing about
+the `.exe` copy needs detecting for that.
+
+What the swap leaves wrong is the version in Windows' list of apps. So at each
+start `UpdateCleanup` writes the running version to `DisplayVersion` in
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<AppId>_is1`, if that
+key's `InstallLocation` is the folder holding `app`. A version that was swapped
+back corrects it again when it starts.
+
+**.msi: a download page.** Windows Installer must not have its files changed
+behind its back, or its repair and uninstall go wrong. New
+`InstallKind::WindowsMsi`: `detectInstall` returns it for a `windows-zip` stamp
+when `installed-by-msi.txt` lies in the folder above the executable's. It has no
+installer and no asset suffix, so `UpdateService::check` offers the new version
+with its notes and `UpdateDialog` shows *Open download page*, as for the Linux
+tarball. `cleanupAfterUpdate` and the sweep of leftovers accept this kind too.
+
+**Copies already out there (0.1.76 to 0.1.79)** choose the one asset whose name
+ends in `-windows-x86_64.zip`. The new names end in `-windows-x86_64-setup.exe`,
+`-windows-x86_64.msi` and those with `.sig`, so they still find exactly one.
+
+### 4.6 The program itself
+
+- `packaging/windows/vestige.ico`, made once from `packaging/vestige.png`
+  (16 to 256 pixels) and committed.
+- `packaging/windows/vestige.rc.in`, configured with `VESTIGE_ENGINE_VERSION`:
+  version details, and the icon under the name `GLFW_ICON`, which GLFW 3.4 loads
+  for the window as well (`src/win32_window.c`, read 2026-12-29).
+- The release job copies the x64 `Microsoft.VC143.CRT` DLLs from Visual Studio's
+  `VC\Redist` folder beside `vestige.exe`, before the manifest is written.
+  Microsoft allows this
+  (https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution,
+  opened 2026-12-29).
+
+**Opening `.scene` files.** Under `HKCU\Software\Classes`: `Vestige.scene` with
+the icon and the command `"<app>\vestige.exe" "%1"`, which `cli_args.cpp`
+already accepts as the scene to open; and `.scene`, whose default value is
+`Vestige.scene`. Windows puts the user's own choice of program above this. Both
+are removed at uninstall.
+
+### 4.7 The user's files, case by case
+
+| Case | What happens |
+|---|---|
+| New version over an old one, same version again, repair | Files set aside, then carried back (§4.2). |
+| Uninstall | Shipped, unchanged files go. Files the user made or changed stay at their paths in `app`, and a message says where. |
+| Install again in the same folder | The files left there are carried into the new version. |
+| From `.exe` to `.msi` or back | Uninstall one, install the other. The default folder is the same, so the files return by themselves. |
+| From the zip | The zip's folder is not touched. Settings are shared. The user copies saved files across; README says which folders. |
+| An older version over a newer one | Refused: the older one may not read the newer one's files. |
+
+### 4.8 Building and signing
+
+In `release.yml`'s Windows job, after the zip and from the same staged folder:
+
+1. Build `vestige-<v>-windows-x86_64-setup.exe` and
+   `vestige-<v>-windows-x86_64.msi`. `wix msi validate` runs on the `.msi`.
+2. Run `scripts/test_windows_installers.ps1` on both (§7).
+3. Sign and verify both with `tools/sign_release.py` in the existing step, so
+   that every download still has a `.sig`. The updater does not use these two.
+4. Attach both and their `.sig` files to the draft.
+
+The job's `fail_on_unmatched_files: true` then keeps a release without either
+installer private. The WiX packages are downloaded by exact version and checked
+by sha256, like the AppImage tools. The installers carry no Windows code
+signature, so SmartScreen warns, for each new release again.
+
+## 5. Invariants
+
+"Scenario script" is `scripts/test_windows_installers.ps1`, run on both
+installers unless one is named.
+
+- **INV-1** — Neither installer asks for administrator rights, and neither
+  writes outside the outer folder, the user's Start menu and desktop, and
+  `HKCU`.
+  *Test:* the scenario script runs on the `wintest` box as a normal, not
+  elevated, process, then finds the app in `HKCU`'s list and not in `HKLM`'s.
+  *Breaks when:* a scope or privilege setting is changed to per-machine.
+- **INV-2** — After an install, `app` holds every file of the staged folder's
+  manifest with its listed hash, and `vestige.exe --help` exits 0.
+  *Test:* scenario script.
+  *Breaks when:* `write_msi_files.py` skips a file, or a needed DLL is missing.
+- **INV-3** — An upgrade, a same-version reinstall and an `.msi` repair keep
+  every file the user added or changed, at its path or under
+  `your-files-from-<n>`.
+  *Test:* scenario script: an added prefab, a changed shipped prefab, a changed
+  shipped texture and a file with a Hebrew name, before and after each.
+  *Breaks when:* the installer writes over `app` without `set-aside`.
+- **INV-4** — An uninstall leaves exactly the user's files and the manifest, and
+  with no user files leaves no outer folder; also after an update swapped `app`
+  for a version with other files.
+  *Test:* scenario script; the swap case, for the setup `.exe` only, replaces
+  `app` by a second staged tree that adds one file and drops one.
+  *Breaks when:* removal follows the installer's list of files instead of the
+  manifest in `app`.
+- **INV-5** — A failed or cancelled install leaves the earlier version runnable
+  and the user's files in `app`.
+  *Test:* `tests/test_setup_folders.cpp` for `go-back`; the scenario script fails
+  an upgrade by a test-only build option that stops after the files are copied.
+  *Breaks when:* `go-back` is not wired to the installer's failure path.
+- **INV-6** — `go-back` changes nothing unless this run's `set-aside` moved
+  `app`.
+  *Test:* `tests/test_setup_folders.cpp`: `app` and an older `app.old`, a refused
+  `set-aside`, then `go-back`; both folders are unchanged.
+  *Breaks when:* `go-back` takes the presence of `app.old` as its sign.
+- **INV-7** — While Vestige runs, every installer action refuses and changes
+  nothing.
+  *Test:* scenario script, with the stand-in program running from `app`.
+  *Breaks when:* the check relies on the rename failing (§4.2).
+- **INV-8** — After an update of a setup `.exe` copy, Windows' list of apps shows
+  the running version; a copy in another folder does not change that entry.
+  *Test:* `tests/test_update_installer.cpp`, Windows only, on a throwaway `HKCU`
+  key passed in.
+  *Breaks when:* the folder comparison is dropped, so that a zip copy writes too.
+- **INV-9** — An `.msi` copy is offered the download page and never downloads or
+  swaps.
+  *Test:* `tests/test_update_installer.cpp`: `detectInstall` with the marker gives
+  `WindowsMsi` and `installerFor` gives null;
+  `tests/test_update_service.cpp`: the offer is `Available` with no asset.
+  *Breaks when:* the marker is looked for in `app`, where a swap or a carry could
+  add or lose it.
+- **INV-10** — With all the new assets in a release, `selectAsset` still finds
+  exactly one zip.
+  *Test:* `tests/test_update_core.cpp`, on the full list of names from §4.8.
+  *Breaks when:* a new asset's name ends in `-windows-x86_64.zip`.
+- **INV-11** — Each installer refuses while the other's copy is installed, and
+  refuses to replace a newer version.
+  *Test:* scenario script, both orders.
+  *Breaks when:* the `AppId` or the `.msi`'s registry value differs between the
+  two scripts.
+- **INV-12** — The helper loads no DLL that Windows itself does not have.
+  *Test:* the release job runs `dumpbin /dependents` on it and fails on
+  `VCRUNTIME*`, `MSVCP*` or `OpenAL32`.
+  *Breaks when:* it is linked against `vestige_engine` with the shared runtime.
+- **INV-13** — The staged folder holds `vcruntime140.dll`, `vcruntime140_1.dll`
+  and `msvcp140.dll`.
+  *Test:* the staging step fails when one is missing.
+  *Breaks when:* a new Visual Studio moves the folder and the copy finds nothing.
+
+The helper deletes files under a folder name given on its command line. It
+accepts only an absolute path, touches only `app`, `app.*` and `set-aside.txt`
+in it, and never follows a link or junction, as `planCarry` already does not
+(`tests/test_setup_folders.cpp`).
+
+## 6. Failure modes
+
+| When | Result |
+|---|---|
+| Vestige is running | The installer says to close it and try again; nothing changed. |
+| Disk full while copying | The install fails, `go-back` restores the old version. |
+| Power cut in the middle | `app.old` holds the old version and the user's files. Running the installer again sets the half-made `app` aside and carries from both. |
+| `carry` cannot copy a file | `app.old` stays; each start tries again (3D_E-0729 §4.6). |
+| `remove` cannot copy a file | The old folder stays, and the message names it. |
+| The user deletes the outer folder by hand | The setup `.exe`'s entry stays in the list of apps and cannot run; installing again repairs it. The `.msi` uninstalls normally. |
+| Something else already opens `.scene` | The user's own choice in Windows wins. |
+| Installer blocked by SmartScreen | *More info → Run anyway*, as TESTING.md says for the zip. |
+
+## 7. Tests
+
+Unit tests, on Linux and Windows: `tests/test_setup_folders.cpp` (INV-5, INV-6),
+`tests/test_update_installer.cpp` (INV-8, INV-9), `tests/test_update_service.cpp`
+(INV-9), `tests/test_update_core.cpp` (INV-10). `tests/test_msi_files.py` checks
+that the written list names each staged file once and gives the same GUIDs twice.
+
+The scenario script covers INV-1 to INV-5, INV-7 and INV-11. It takes built
+installers, installs silently (`/VERYSILENT`, `msiexec /qn`), and works on real
+Windows only. It runs in three places:
+
+- **`ci.yml`, Windows job:** on two small installers of each kind, versions
+  0.0.1 and 0.0.2, built by the same two scripts from a tiny staged folder whose
+  `vestige.exe` is `update_swap_stand_in`.
+- **`release.yml`:** on the real installers: install, `--help`, uninstall. The
+  runner has no OpenGL 4.5, so the window cannot open there.
+- **The project's Windows computer:** `scripts/wintest_installers.sh`, in the
+  shape of `scripts/wintest_update_swap.sh`, runs all scenarios. PowerShell in
+  these scripts uses literal paths, and long names for the temporary folder.
+
+`scripts/local-ci.sh` cannot run it (Wine is not Windows Installer) and says so.
+
+By hand on the Windows computer, before the item closes: each wizard clicked
+through, in English and in Hebrew for the `.exe`; the window opens from the
+Start menu and from a double-clicked `.scene`; the icon shows; and a setup
+`.exe` copy updates itself to the next real release.
+
+Each test is seen to fail first.
+
+## 8. Alternatives considered (and rejected)
+
+- **Run the new setup silently as the update.** It keeps the installer's records
+  right by itself, but overwrites files in place, so a full disk or a new
+  version that does not start leaves no working Vestige; and it is a second
+  signed download for the updater to choose.
+- **`unins000.exe` inside the swapped folder.** `planCarry` would carry it as if
+  it were the user's file, and its list would be the old version's.
+- **The file work in Pascal for the `.exe` and in PowerShell for the `.msi`.** Two
+  copies of the rule that protects the user's files, neither testable on Linux.
+- **An `.msi` that only runs the setup `.exe`.** Two entries in the list of apps,
+  and an uninstall that removes one of them.
+- **Let the `.msi` copy update by the swap.** Repair would restore the old
+  version's files.
+- **Allow both kinds side by side, with a warning.** They share settings and the
+  `.scene` link, and the default folder is what carries files between them.
+- **A wizard page that brings files from a zip copy.** Worth adding if users ask;
+  the zip folder is not touched meanwhile.
+- **Ask Windows to close a running Vestige.** Unsaved work could be lost.
+
+## 9. Out of scope
+
+- Installing for all users — needs the editor to save outside its own folder;
+  deferred, not yet queued.
+- Windows code signing, for which the SignPath Foundation route exists —
+  deferred, not yet queued.
+- Hiding the console window that opens with `vestige.exe` — deferred, not yet
+  queued.
+- winget, the Microsoft Store, ARM — deferred, not yet queued.
+- An `.msi` in other languages — deferred, not yet queued.
+
+## 10. What checks this
+
+| Rule | What catches a breach |
+|------|----------------------|
+| INV-1 | Scenario script on the Windows computer; the CI runner is an administrator, so it cannot tell |
+| INV-2, INV-3, INV-4, INV-7, INV-11 | Scenario script in `ci.yml` |
+| INV-5 | `tests/test_setup_folders.cpp`, scenario script |
+| INV-6 | `tests/test_setup_folders.cpp` |
+| INV-8 | `tests/test_update_installer.cpp`, on Windows |
+| INV-9 | `tests/test_update_installer.cpp`, `tests/test_update_service.cpp` |
+| INV-10 | `tests/test_update_core.cpp` |
+| INV-12, INV-13 | `release.yml` |
+| The wizard's pages, languages and icon | **nothing** automatic — by hand (§7) |
+| A computer without the C++ runtime starts Vestige | **Partial:** INV-13 checks the files are there; both Windows machines have the runtime |
+
+## 11. Cross-doc impact
+
+- `README.md`: the download table lists the setup `.exe` first, then the `.msi`,
+  then the zip; what uninstalling leaves; moving from the zip.
+- `TESTING.md`: the list of downloads, first run on Windows (SmartScreen on the
+  installers; the "missing `vcruntime140.dll`" note goes).
+- `RELEASING.md`: what the Windows job builds and signs; the manual checks.
+- `THIRD_PARTY_NOTICES.md`: the Microsoft C++ runtime, Inno Setup, WiX.
+- `DEPENDENCY_STANDARDS.md`: only if WiX 5.0.2 is chosen (§13).
+- `docs/specs/3D_E-0729-self-update.md` §4.6: `WindowsMsi`, and `DisplayVersion`.
+- `SECURITY.md`: the installers are not code-signed and have `.sig` files.
+- `CHANGELOG.md`. `release.yml`'s header comment.
+
+## 12. Cold-eyes loop log
+
+Written by `review-contract`, one row per loop, oldest first. None yet.
+
+## 13. Open questions
+
+- **For the user: which WiX version?** WiX 7.0.1 is the newest (2026-10-26). To
+  build with it one must accept its maintenance-fee agreement; projects earning
+  under US$10,000 a year owe nothing but must still accept
+  (https://docs.firegiant.com/wix/osmf/faq/, opened 2026-12-29). The same page
+  says the fee started with v6, so 5.0.2 (2024-10-05) needs no agreement.
+  Recommended: 7.0.1 if the user is content to accept, since each major version
+  gets security updates for only 22 months (same page); otherwise 5.0.2. Pinning
+  5.0.2 needs its reason written at the pin, and `DEPENDENCY_STANDARDS.md` §2,
+  which allows two reasons and neither is a licence, needs a third. The design
+  was tried on 5.0.2 only; with 7.0.1, repeat §4.4's probe first.
+
+## 14. Resource cost
+
+Two more downloads per release, each about the size of the zip (103 MB for
+0.1.79). An installed copy takes about 121 MB; an upgrade needs that twice until
+the next start. New build tools, not shipped: Inno Setup and WiX. New shipped
+files: the C++ runtime DLLs, and the helper inside the installers.
+Nothing is added to the running program but one registry write per start.
+
+## 15. Migration / compatibility
+
+Zip copies, old and new, behave as before. No settings change. The names
+`app`, `installed-by-msi.txt`, the `AppId`, the `.msi`'s upgrade code and its
+registry value are fixed once released: later versions find earlier installs by
+them.
