@@ -2728,7 +2728,9 @@ bool Engine::run()
                         glEnable(GL_CLIP_DISTANCE0);
 
                         m_waterFbo->bindReflection();
-                        m_renderer->renderScene(m_renderData, reflectedCamera, aspectRatio, reflClipPlane, true);
+                        m_renderer->renderScene(m_renderData, reflectedCamera, aspectRatio, reflClipPlane,
+                                                true, glm::mat4(0.0f), glm::mat4(0.0f),
+                                                /*isReflection=*/true);
 
                         if (m_terrainEnabled && m_terrain->isInitialized())
                         {

@@ -62,7 +62,7 @@ struct SceneRenderData
         // non-motion-path consumers don't pay the copy cost).
         glm::mat4 prevWorldMatrix = glm::mat4(1.0f);
 
-        bool mainViewOnly = false;  ///< Left out of water and light-probe pictures.
+        bool notInReflections = false;  ///< Left out of water reflections and light probes.
     };
 
     std::vector<RenderItem> renderItems;

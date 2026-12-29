@@ -75,7 +75,7 @@ void ScatterPalette::loadBuiltInTypes(ResourceManager& resources, const std::str
         {"rocks/rock_moss_set_01_rock03", FULL, 0.4f},
         {"rocks/rock_moss_set_01_rock01", FULL, 1.6f},
         {"logs/dead_tree_trunk", FULL, 1.0f},
-        {"rocks/rock_moss_set_01_rock03", PEBBLE, 0.12f},
+        {"rocks/rock_moss_set_01_pebble", PEBBLE, 0.12f},
     };
     uint32_t index = 0;
     for (const BuiltIn& builtIn : BUILT_INS)
@@ -191,7 +191,7 @@ void ScatterPalette::appendRenderItems(const std::vector<const FoliageChunk*>& c
                 item.worldMatrix = world * part.transform;
                 item.worldBounds = part.bounds.transformed(item.worldMatrix);
                 item.castsShadow = distance < SHADOW_DISTANCE_IN_SIZES;
-                item.mainViewOnly = size < SMALLEST_IN_REFLECTIONS;
+                item.notInReflections = size < SMALLEST_IN_REFLECTIONS;
                 out.push_back(item);
             }
         }

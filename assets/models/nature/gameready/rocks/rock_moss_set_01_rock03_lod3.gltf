@@ -43,67 +43,67 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 112,
+   "count": 66,
    "max": [
-    0.8178454041481018,
-    0.6166718006134033,
-    1.0290000438690186
+    1.057128667831421,
+    0.7075617909431458,
+    1.0094010829925537
    ],
    "min": [
-    -1.050908088684082,
-    -0.4119400382041931,
-    -0.9986957907676697
+    -1.0152872800827026,
+    -0.39386072754859924,
+    -1.0035971403121948
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 112,
+   "count": 66,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 112,
+   "count": 66,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 240,
+   "count": 180,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 1344,
+   "byteLength": 792,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1344,
-   "byteOffset": 1344,
+   "byteLength": 792,
+   "byteOffset": 792,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 896,
-   "byteOffset": 2688,
+   "byteLength": 528,
+   "byteOffset": 1584,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 480,
-   "byteOffset": 3584,
+   "byteLength": 360,
+   "byteOffset": 2112,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 4064,
+   "byteLength": 2472,
    "uri": "rock_moss_set_01_rock03_lod3.bin"
   }
  ],

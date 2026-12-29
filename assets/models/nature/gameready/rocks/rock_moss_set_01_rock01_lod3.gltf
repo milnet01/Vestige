@@ -15,7 +15,7 @@
  "nodes": [
   {
    "mesh": 0,
-   "name": "rock_moss_set_01_rock01",
+   "name": "rock_moss_set_01_rock01.001",
    "translation": [
     -0.0040395259857177734,
     0.6565686464309692,
@@ -25,7 +25,7 @@
  ],
  "meshes": [
   {
-   "name": "modelShape.005",
+   "name": "modelShape.002",
    "primitives": [
     {
      "attributes": {
@@ -43,29 +43,29 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 83,
+   "count": 32,
    "max": [
-    0.8564560413360596,
-    0.8090681433677673,
-    1.6013891696929932
+    1.1508504152297974,
+    0.8231881856918335,
+    1.6775953769683838
    ],
    "min": [
-    -0.9991017580032349,
-    -0.6139721274375916,
-    -1.7341432571411133
+    -1.112596869468689,
+    -0.6472970247268677,
+    -1.7108596563339233
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 83,
+   "count": 32,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 83,
+   "count": 32,
    "type": "VEC2"
   },
   {
@@ -78,32 +78,32 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 996,
+   "byteLength": 384,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 996,
-   "byteOffset": 996,
+   "byteLength": 384,
+   "byteOffset": 384,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 664,
-   "byteOffset": 1992,
+   "byteLength": 256,
+   "byteOffset": 768,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 360,
-   "byteOffset": 2656,
+   "byteOffset": 1024,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 3016,
+   "byteLength": 1384,
    "uri": "rock_moss_set_01_rock01_lod3.bin"
   }
  ],

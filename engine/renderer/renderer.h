@@ -459,11 +459,14 @@ public:
     ///        Used for water reflection/refraction passes that reuse existing shadow maps.
     /// @param viewOverride Optional view matrix override (for cubemap face rendering).
     /// @param projOverride Optional projection matrix override (for cubemap face rendering).
+    /// @param isReflection Leaves out the items marked notInReflections. For the
+    ///        water reflection and light probes, not for the view into the water.
     void renderScene(const SceneRenderData& renderData, const Camera& camera, float aspectRatio,
                      const glm::vec4& clipPlane = glm::vec4(0.0f),
                      bool geometryOnly = false,
                      const glm::mat4& viewOverride = glm::mat4(0.0f),
-                     const glm::mat4& projOverride = glm::mat4(0.0f));
+                     const glm::mat4& projOverride = glm::mat4(0.0f),
+                     bool isReflection = false);
 
     /// @brief Re-binds the active scene FBO and restores viewport.
     /// Call after rendering to an external FBO (e.g., water reflection/refraction).

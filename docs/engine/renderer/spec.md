@@ -124,7 +124,8 @@ public:
     void   endFrame(float deltaTime = 1.0f / 60.0f);
     void   renderScene(const SceneRenderData&, const Camera&, float aspect,
                        const glm::vec4& clipPlane = {}, bool geometryOnly = false,
-                       const glm::mat4& viewOverride = {}, const glm::mat4& projOverride = {});
+                       const glm::mat4& viewOverride = {}, const glm::mat4& projOverride = {},
+                       bool isReflection = false);
     void   resizeRenderTarget(int w, int h);
     GLuint getOutputTextureId() const;
     void   blitToScreen(int screenW = 0, int screenH = 0);

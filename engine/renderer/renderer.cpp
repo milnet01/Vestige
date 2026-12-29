@@ -2695,7 +2695,8 @@ void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderDa
             // drawn above (no post-processing)
             renderScene(renderData, camera, 1.0f, glm::vec4(0.0f),
                         true,  // geometryOnly
-                        faceView, captureProj);
+                        faceView, captureProj,
+                        true);  // isReflection
         }
     }
 
@@ -2836,7 +2837,7 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
                     {
                         const glm::mat4 faceView = target.beginFace(probePos, face);
                         renderScene(renderData, camera, 1.0f, glm::vec4(0.0f),
-                                    true, faceView, captureProj);
+                                    true, faceView, captureProj, true);
                     }
 
                     if (queued == ring.size())
@@ -3326,7 +3327,8 @@ void Renderer::restoreViewState()
 
 void Renderer::renderScene(const SceneRenderData& renderData, const Camera& camera, float aspectRatio,
                             const glm::vec4& clipPlane, bool geometryOnly,
-                            const glm::mat4& viewOverride, const glm::mat4& projOverride)
+                            const glm::mat4& viewOverride, const glm::mat4& projOverride,
+                            bool isReflection)
 {
     // AUDIT.md §H15 / FIXPLAN G1: stash for endFrame()'s prev-world-matrix
     // cache update. Only the non-geometryOnly main render is used; capture
@@ -3444,7 +3446,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     m_culledItems.reserve(renderData.renderItems.size());
     for (const auto& item : renderData.renderItems)
     {
-        if (geometryOnly && item.mainViewOnly)
+        if (isReflection && item.notInReflections)
         {
             continue;
         }

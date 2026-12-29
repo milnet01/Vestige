@@ -204,8 +204,12 @@ TEST_F(ScatterPaletteTest, EqualRocksAreOneDrawAndSmallOnesStayOutOfReflections_
     EXPECT_GE(renderer.getCullingStats().instanceBatches, 2);
     EXPECT_LE(renderer.getCullingStats().drawCalls, 4) << "each rock is its own draw";
 
-    // As the water passes draw it: the large rocks only.
+    // The view into the water shows the small rocks on its bed.
     renderer.renderScene(data, camera, 1.0f, glm::vec4(0.0f), true);
+    EXPECT_EQ(renderer.getCullingStats().culledItems, 100) << "small rocks fade under water";
+    // The reflection and the light probes hold the large rocks only.
+    renderer.renderScene(data, camera, 1.0f, glm::vec4(0.0f), true, glm::mat4(0.0f),
+                         glm::mat4(0.0f), true);
     EXPECT_EQ(renderer.getCullingStats().culledItems, 50);
     renderer.endFrame(1.0f / 60.0f);
 }
