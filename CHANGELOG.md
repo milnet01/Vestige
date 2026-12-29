@@ -47,6 +47,23 @@ version that has one.
 - **Changed**: baking light takes longer. The probes stand at most 2 metres
   apart, up to 16 along each side (3D_E-1654).
 
+### 2026-12-29 Fixed — updating from inside Vestige
+
+- **Fixed**: updating on Windows from inside Vestige works. In 0.1.76 to 0.1.79
+  Vestige closed and did not come back, still on the old version. Windows users
+  of those versions download the new version by hand once (3D_E-1549).
+- **Fixed**: after an update on Windows, Vestige starts again with the options
+  and folder you started it with. If the new version cannot start with those
+  options, it starts without them (3D_E-1549).
+- **Fixed**: updates on Windows work when a folder name holds `[` or `]`
+  (3D_E-1549).
+- **Fixed**: the Update Failed window says so when an earlier update is already
+  installed (3D_E-1549).
+- **Fixed**: Cancel works at once while an update's signature is downloading
+  (3D_E-1551).
+- **Fixed**: opening a second Vestige no longer deletes an update the first one
+  is installing (3D_E-1552).
+
 ### 2026-12-29 Fixed — figures and faces
 
 - **Fixed**: a figure whose file turns or scales its skeleton keeps its size and
