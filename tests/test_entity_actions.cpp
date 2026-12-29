@@ -220,6 +220,15 @@ void expectMatrixNear(const glm::mat4& a, const glm::mat4& b)
     }
 }
 
+/// Both entities are children of one "Group" entity.
+void expectGrouped(Scene& scene, uint32_t first, uint32_t second)
+{
+    const Entity* group = scene.findEntityById(first)->getParent();
+    ASSERT_NE(group, nullptr);
+    EXPECT_EQ(group->getName(), "Group");
+    EXPECT_EQ(scene.findEntityById(second)->getParent(), group);
+}
+
 }  // namespace
 
 TEST(EntityActionsGroup, CommandKeepsWorldOrientationAndSize_0855)
@@ -232,6 +241,7 @@ TEST(EntityActionsGroup, CommandKeepsWorldOrientationAndSize_0855)
     cmd.execute();
     f.scene.update(0.0f);
 
+    expectGrouped(f.scene, f.child->getId(), f.other->getId());
     expectMatrixNear(f.child->getWorldMatrix(), before);
 }
 
@@ -248,6 +258,7 @@ TEST(EntityActionsGroup, UndoKeepsSiblingOrder_1105)
 
     GroupEntitiesCommand cmd(scene, selection, {a, c});
     cmd.execute();
+    expectGrouped(scene, a, c);
     cmd.undo();
 
     std::vector<std::string> names;
@@ -273,6 +284,7 @@ TEST(EntityActionsGroup, OverrideChildKeepsWorldPlacement_1106)
                              {f.child->getId(), f.other->getId()});
     cmd.execute();
     f.scene.update(0.0f);
+    expectGrouped(f.scene, f.child->getId(), f.other->getId());
     expectMatrixNear(f.child->getWorldMatrix(), before);
 
     cmd.undo();
@@ -295,17 +307,20 @@ TEST(EntityActionsGroup, UndoRestoresLocalTransformExactly_0855)
     GroupEntitiesCommand cmd(f.scene, f.selection,
                              {f.child->getId(), f.other->getId()});
     cmd.execute();
+    expectGrouped(f.scene, f.child->getId(), f.other->getId());
     cmd.undo();
 
     EXPECT_EQ(f.child->getParent(), oldParent);
+    EXPECT_EQ(f.other->getParent(), f.scene.getRoot());
     EXPECT_EQ(f.child->transform.position, pos);
     EXPECT_EQ(f.child->transform.rotation, rot);
     EXPECT_EQ(f.child->transform.scale, scl);
 
-    // Redo keeps the world transform too.
+    // Redo groups them again and keeps the world transform too.
     const glm::mat4 before = f.child->getWorldMatrix();
     cmd.execute();
     f.scene.update(0.0f);
+    expectGrouped(f.scene, f.child->getId(), f.other->getId());
     expectMatrixNear(f.child->getWorldMatrix(), before);
 }
 
@@ -318,6 +333,7 @@ TEST(EntityActionsGroup, DirectGroupKeepsWorldOrientationAndSize_0855)
 
     ASSERT_NE(EntityActions::groupEntities(f.scene, f.selection), nullptr);
     f.scene.update(0.0f);
+    expectGrouped(f.scene, f.child->getId(), f.other->getId());
 
     expectMatrixNear(f.child->getWorldMatrix(), before);
 }
