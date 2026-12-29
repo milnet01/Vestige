@@ -232,6 +232,37 @@ TEST_F(TerrainDrawnSurfaceTest, AMapThatIsNotSquareStopsAtItsEdges_1556)
     }
 }
 
+// 21-3: declaring ten ranges is not enough; each must also be sent.
+TEST_F(TerrainDrawnSurfaceTest, EveryLevelsRangeReachesBothShaders_1556)
+{
+    TerrainConfig config;
+    config.width = 65;
+    config.depth = 65;
+    config.gridResolution = 17;
+    config.maxLodLevels = Terrain::MAX_LOD_LEVELS;
+    ASSERT_TRUE(m_terrain.initialize(config));
+    const std::vector<float>& ranges = m_terrain.getLodRanges();
+    ASSERT_EQ(ranges.size(), static_cast<size_t>(Terrain::MAX_LOD_LEVELS));
+
+    drawFromAbove(glm::vec2(0.0f), 64.0f);
+    // A set sun leaves no node out, so the flat ground is drawn.
+    m_renderer.renderShadow(m_terrain, Camera(glm::vec3(32.0f, 50.0f, 32.0f)),
+                            glm::scale(glm::mat4(1.0f), glm::vec3(0.001f)),
+                            glm::vec3(1.0f, 0.1f, 0.0f));
+    for (const Shader* shader : {&m_renderer.getTerrainShader(), &m_renderer.getShadowShader()})
+    {
+        for (size_t level = 0; level < ranges.size(); ++level)
+        {
+            const std::string name = "u_lodRanges[" + std::to_string(level) + "]";
+            const GLint location = glGetUniformLocation(shader->getId(), name.c_str());
+            ASSERT_GE(location, 0) << name;
+            float sent = 0.0f;
+            glGetUniformfv(shader->getId(), location, &sent);
+            EXPECT_FLOAT_EQ(sent, ranges[level]) << name;
+        }
+    }
+}
+
 // 21-3: levels 9 and 10 are accepted, but the shaders held ranges for eight, so
 // the coarsest nodes read past the array.
 TEST(TerrainLodLevels, TheShadersHoldARangeForEveryAcceptedLevel_1556)
