@@ -382,6 +382,8 @@ public:
 - `Terrain::initialize` refuses a configuration `Terrain::configProblem` finds fault with: a size, grid resolution or LOD count out of range, a spacing below 0.01 m, or a value that is not finite. It logs the setting, returns `false` and leaves the terrain as it was. `(width − 1)` and `(depth − 1)` should be powers of two so LOD nodes line up with texels; other sizes are accepted, because the quadtree works in world units.
 - `Terrain::getHeight` / `getNormal` clamp the position to the map, so a point off it reads the nearest edge point.
 - `Terrain::deserializeSettings` **reinitialises** the terrain (destructive). Heightmap data is reset to flat; load the `.r32` heightmap separately via `loadHeightmap`.
+- The LOD quadtree is square. On a map that is not, nodes wholly outside it are left out, and the vertex shaders fold the rest of an overhanging node onto the map's edge.
+- The terrain shaders read the heightmap at texel centres, as `getHeight` does, so at full detail the drawn ground is the ground reported. `Terrain::MAX_LOD_LEVELS` is the size of their `u_lodRanges` arrays.
 - `Terrain::raycast` uses uniform stepping then bilinear-height refinement — `maxDist` is metres, not heightmap texels.
 - `FoliageChunk::CHUNK_SIZE = 16.0` m is **load-bearing** for the packed-key format (`packChunkKey(x, z)` assumes int32 grid coords); changing it without a versioned save migration breaks scene files.
 - `FoliageChunk::getFoliage(typeId)` returns `EMPTY_FOLIAGE` (a static empty vector) when the type id is not present — never returns a dangling reference. Mutable equivalent (`getFoliageMutable`) returns `nullptr`.
@@ -532,6 +534,7 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 | `EnvironmentForces` wind / gust / weather query API + determinism | `tests/test_environment_forces.cpp` | Public API contract + LCG-seeded replay |
 | `Terrain` config limits (size, spacing, usable numbers) | `tests/test_terrain_size_caps.cpp` | Settings validation |
 | `Terrain` heights and normals at and beyond the edge; refused `initialize` | `tests/test_terrain_edges.cpp` | GL fixture |
+| Drawn terrain against `getHeight`; maps that are not square | `tests/test_terrain_drawn_surface.cpp` | GL fixture |
 | `Terrain::selectNodes` LOD scale; quadtree height ranges | `tests/test_terrain_lod_scale.cpp` | GL fixture |
 | `FoliageChunk` / `FoliageManager` add / remove / serialize round-trip; damaged entries | `tests/test_foliage_chunk.cpp` | Public API contract |
 | `BiomePreset` + `BiomeLibrary` JSON round-trip + built-in invariance | `tests/test_biome_preset.cpp` | Schema |

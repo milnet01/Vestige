@@ -76,6 +76,10 @@ public:
     Terrain(const Terrain&) = delete;
     Terrain& operator=(const Terrain&) = delete;
 
+    /// @brief The most LOD levels a terrain may have. The terrain shaders'
+    ///        u_lodRanges arrays hold this many.
+    static constexpr int MAX_LOD_LEVELS = 10;
+
     /// @brief What makes initialize() refuse a configuration, in words a user
     ///        can act on; empty when it is accepted. Sizes that are not a
     ///        power of two plus one are accepted.
@@ -261,7 +265,8 @@ public:
     /// @brief Every texel's splat weights, row-major.
     const std::vector<glm::vec4>& getSplats() const { return m_splatData; }
 
-    /// @brief The LOD quadtree's nodes, children after their parent.
+    /// @brief The LOD quadtree's nodes, children after their parent. One may
+    ///        reach past the map; the shaders stop drawing at the map's edge.
     const std::vector<CDLODNode>& getNodes() const { return m_nodes; }
 
     /// @brief Loads a heightmap from a raw R32F binary file. A height that is
@@ -369,6 +374,8 @@ private:
     void blendBankChannel(int x, int z, int channel, float blendFactor);
 
     /// @brief Recursive CDLOD quadtree builder.
+    /// @return The node's index, or -1 when it lies wholly outside the map: the
+    ///         root is square, so a map that is not leaves part of it empty.
     int buildNode(float cx, float cz, float halfSize, int lodLevel);
 
     /// Sets a leaf node's height range by reading every texel it covers.

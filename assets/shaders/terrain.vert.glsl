@@ -20,7 +20,7 @@ uniform vec2 u_terrainOrigin;   // World position of heightmap origin
 uniform int u_gridResolution;
 
 // LOD ranges for per-vertex morphing
-uniform float u_lodRanges[8];
+uniform float u_lodRanges[10];  // Terrain::MAX_LOD_LEVELS
 
 // Camera
 uniform mat4 u_viewProjection;
@@ -33,6 +33,17 @@ out vec2 v_terrainUV;
 out vec3 v_worldPos;
 out float v_viewDepth;
 
+// The texture position of a world position. Texel centres stand on the map's
+// grid points, the first and last on its edges, as in Terrain::getHeight.
+// terrain.vert.glsl and terrain_shadow.vert.glsl hold registered copies
+// (tests/test_shader_copies_registry.cpp).
+vec2 terrainTexelUV(vec2 worldXZ)
+{
+    vec2 size = vec2(textureSize(u_heightmap, 0));
+    vec2 onMap = clamp((worldXZ - u_terrainOrigin) / u_terrainSize, vec2(0.0), vec2(1.0));
+    return (onMap * (size - 1.0) + 0.5) / size;
+}
+
 void main()
 {
     vec2 gridPos = a_gridPosAndSkirt.xy;
@@ -42,9 +53,7 @@ void main()
     vec2 worldXZ = u_nodeOffset + gridPos * u_nodeScale;
 
     // Pre-sample height at unmorphed position for 3D morph distance
-    vec2 preSampleUV = (worldXZ - u_terrainOrigin) / u_terrainSize;
-    preSampleUV = clamp(preSampleUV, vec2(0.0), vec2(1.0));
-    float preHeight = texture(u_heightmap, preSampleUV).r * u_heightScale;
+    float preHeight = texture(u_heightmap, terrainTexelUV(worldXZ)).r * u_heightScale;
 
     // Per-vertex morph factor using 3D distance (better on steep terrain)
     float vertexDist = distance(u_cameraPos, vec3(worldXZ.x, preHeight, worldXZ.y));
@@ -70,9 +79,12 @@ void main()
     vec2 morphOffset = mod(worldInGrid, 2.0) * step;
     worldXZ -= morphOffset * morphFactor;
 
+    // A node of a map that is not square can reach past the map; fold that part
+    // onto the edge, where it covers nothing.
+    worldXZ = clamp(worldXZ, u_terrainOrigin, u_terrainOrigin + u_terrainSize);
+
     // Compute terrain UV for heightmap/normal/splat lookup
-    v_terrainUV = (worldXZ - u_terrainOrigin) / u_terrainSize;
-    v_terrainUV = clamp(v_terrainUV, vec2(0.0), vec2(1.0));
+    v_terrainUV = terrainTexelUV(worldXZ);
 
     // Sample heightmap for vertical displacement
     float height = texture(u_heightmap, v_terrainUV).r * u_heightScale;

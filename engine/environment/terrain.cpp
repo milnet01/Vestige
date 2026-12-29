@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <string_view>
 #include <type_traits>
@@ -213,6 +214,14 @@ void Terrain::buildQuadtree()
 
 int Terrain::buildNode(float cx, float cz, float halfSize, int lodLevel)
 {
+    const float mapEndX = m_config.origin.x + getWorldWidth();
+    const float mapEndZ = m_config.origin.z + getWorldDepth();
+    if (cx + halfSize <= m_config.origin.x || cx - halfSize >= mapEndX
+        || cz + halfSize <= m_config.origin.z || cz - halfSize >= mapEndZ)
+    {
+        return -1;
+    }
+
     CDLODNode node{};
     node.center = glm::vec2(cx, cz);
     node.size = halfSize;
@@ -242,6 +251,10 @@ int Terrain::buildNode(float cx, float cz, float halfSize, int lodLevel)
         node.maxHeight = std::numeric_limits<float>::lowest();
         for (const int child : node.children)
         {
+            if (child < 0)
+            {
+                continue;
+            }
             const CDLODNode& c = m_nodes[static_cast<size_t>(child)];
             node.minHeight = std::min(node.minHeight, c.minHeight);
             node.maxHeight = std::max(node.maxHeight, c.maxHeight);
@@ -340,7 +353,8 @@ void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
     float lodRange = m_lodRanges[static_cast<size_t>(lod)] * lodRangeScale;
 
     // If this node has children and the camera is close enough to warrant finer detail
-    bool hasChildren = (node.children[0] >= 0);
+    const bool hasChildren = std::any_of(std::begin(node.children), std::end(node.children),
+                                         [](int child) { return child >= 0; });
     // CDLOD: a node with children is drawn only when the camera is FARTHER
     // than the range of the level below it, so its draw interval is
     // [range[lod-1], range[lod]) — which is exactly the band the morph factor
@@ -772,7 +786,6 @@ std::string Terrain::configProblem(const TerrainConfig& config)
     constexpr int kMinDimension = 3;          // 2x2 grid + 1 (smallest valid heightmap)
     constexpr int kMaxGridResolution = 257;   // 2^8 + 1
     constexpr int kMinGridResolution = 3;
-    constexpr int kMaxLodLevels = 10;         // 1024x reduction at deepest LOD
     constexpr int kMinLodLevels = 1;
     // raycast() steps one texel at a time and worldToTexel() divides by the
     // spacing, so a tiny, zero or negative spacing never ends or gives infinity.
@@ -798,9 +811,9 @@ std::string Terrain::configProblem(const TerrainConfig& config)
         return outOfRange("gridResolution", config.gridResolution,
                           kMinGridResolution, kMaxGridResolution);
     }
-    if (config.maxLodLevels < kMinLodLevels || config.maxLodLevels > kMaxLodLevels)
+    if (config.maxLodLevels < kMinLodLevels || config.maxLodLevels > MAX_LOD_LEVELS)
     {
-        return outOfRange("maxLodLevels", config.maxLodLevels, kMinLodLevels, kMaxLodLevels);
+        return outOfRange("maxLodLevels", config.maxLodLevels, kMinLodLevels, MAX_LOD_LEVELS);
     }
 
     // The world position of the far edge, which overflows when the spacing or

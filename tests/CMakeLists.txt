@@ -186,6 +186,7 @@ add_executable(vestige_tests
     test_audio_distance_model.cpp
     test_shipped_mix_graph.cpp
     test_terrain_render_no_shadows.cpp
+    test_terrain_drawn_surface.cpp
     test_caustics_uniforms.cpp
     test_mirrored_winding_render.cpp
     test_point_shadow_instancing.cpp

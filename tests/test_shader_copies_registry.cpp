@@ -75,6 +75,7 @@ const std::vector<Copy> kCopies = {
     {"shadowAlphaCutout", {"point_shadow_depth.frag.glsl", "shadow_depth.frag.glsl"}, {}, ""},
     {"sliceToViewDepth", {"volumetric_inject.comp.glsl", "volumetric_scatter.comp.glsl"},
      {"gi_inject.comp.glsl"}, "gi_inject takes the slice index as a float; same formula"},
+    {"terrainTexelUV", {"terrain.vert.glsl", "terrain_shadow.vert.glsl"}, {}, ""},
     {"viewDepthOf", {"particle.frag.glsl", "water.frag.glsl"}, {}, ""},
     {"viewPosFromDepth", {"contact_shadows.frag.glsl", "ssao.frag.glsl"}, {}, ""},
     {"waterColumnTint", {"screen_quad.frag.glsl", "water.frag.glsl"}, {}, ""},

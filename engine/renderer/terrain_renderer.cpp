@@ -10,8 +10,24 @@
 #include "renderer/cascaded_shadow_map.h"
 #include "core/logger.h"
 
+#include <array>
+
 namespace Vestige
 {
+
+/// Sets the LOD ranges both terrain vertex shaders morph their vertices by.
+static void setLodRangeUniforms(Shader& shader, const Terrain& terrain, float scale)
+{
+    static constexpr std::array<const char*, Terrain::MAX_LOD_LEVELS> kNames = {
+        "u_lodRanges[0]", "u_lodRanges[1]", "u_lodRanges[2]", "u_lodRanges[3]", "u_lodRanges[4]",
+        "u_lodRanges[5]", "u_lodRanges[6]", "u_lodRanges[7]", "u_lodRanges[8]", "u_lodRanges[9]",
+    };
+    const std::vector<float>& ranges = terrain.getLodRanges();
+    for (size_t i = 0; i < ranges.size(); ++i)
+    {
+        shader.setFloat(kNames[i], ranges[i] * scale);
+    }
+}
 
 TerrainRenderer::~TerrainRenderer()
 {
@@ -127,17 +143,7 @@ void TerrainRenderer::render(const Terrain& terrain,
                                                           config.origin.z));
     m_terrainShader.setInt("u_gridResolution", config.gridResolution);
 
-    // LOD ranges for per-vertex morphing
-    static const char* lodRangeNames[8] = {
-        "u_lodRanges[0]", "u_lodRanges[1]", "u_lodRanges[2]", "u_lodRanges[3]",
-        "u_lodRanges[4]", "u_lodRanges[5]", "u_lodRanges[6]", "u_lodRanges[7]"
-    };
-    const auto& lodRanges = terrain.getLodRanges();
-    for (int i = 0; i < config.maxLodLevels && i < 8; ++i)
-    {
-        m_terrainShader.setFloat(lodRangeNames[i],
-                                 lodRanges[static_cast<size_t>(i)] * lodScale);
-    }
+    setLodRangeUniforms(m_terrainShader, terrain, lodScale);
 
     // Bind heightmap (texture unit 0)
     glBindTextureUnit(0, terrain.getHeightmapTexture());
@@ -275,17 +281,7 @@ void TerrainRenderer::renderShadow(const Terrain& terrain,
                                                          config.origin.z));
     m_shadowShader.setInt("u_gridResolution", config.gridResolution);
 
-    // LOD ranges for per-vertex morphing
-    static const char* lodRangeNames[8] = {
-        "u_lodRanges[0]", "u_lodRanges[1]", "u_lodRanges[2]", "u_lodRanges[3]",
-        "u_lodRanges[4]", "u_lodRanges[5]", "u_lodRanges[6]", "u_lodRanges[7]"
-    };
-    const auto& lodRanges = terrain.getLodRanges();
-    for (int i = 0; i < config.maxLodLevels && i < 8; ++i)
-    {
-        m_shadowShader.setFloat(lodRangeNames[i],
-                                 lodRanges[static_cast<size_t>(i)]);
-    }
+    setLodRangeUniforms(m_shadowShader, terrain, 1.0f);
 
     // Bind heightmap
     glBindTextureUnit(0, terrain.getHeightmapTexture());
