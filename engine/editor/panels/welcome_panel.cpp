@@ -29,8 +29,8 @@ void WelcomePanel::initialize(const std::string& configDir)
     // The legacy flag file is still read here and still written by
     // markAsShown (Close or "Don't show on startup"). It no longer
     // opens the panel. Settings::loadFromDisk promotes its presence into
-    // `onboarding.hasCompletedFirstRun` and deletes it (slice 14.1), so
-    // closing this panel can mark first run complete on the next launch
+    // `onboarding.hasCompletedFirstRun`, and the next save that succeeds
+    // deletes it, so closing this panel can mark first run complete on the next launch
     // and suppress the wizard.
     m_shownBefore = std::filesystem::exists(m_flagPath);
 }
