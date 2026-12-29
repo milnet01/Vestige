@@ -156,6 +156,93 @@ version that has one.
 - **Fixed**: calls that other graphics cards could answer with wrong particles,
   cloth, leaf edges or depth (3D_E-1505, 3D_E-1632, 3D_E-1642).
 
+### 2026-12-29 Changed — check your figures, lights and cameras
+
+- **Changed**: check scenes you made with 0.1.78 or earlier:
+  - Some figures were drawn far too large while a clip played. If you scaled one
+    down by hand, set it back to its normal size (3D_E-1482).
+  - A saved figure whose skinned parts, such as hair, hang in different places
+    in its file must be placed again (3D_E-1426).
+  - Sun shafts have a new, natural strength. If you turned them down because
+    they were too strong, turn them up again (3D_E-1641).
+  - A light's Range shows a smaller number, and so does its outline. Its
+    brightness is the same (3D_E-1649).
+  - Play looks through the scene's active camera, no longer through the editor's
+    view (3D_E-1579).
+- **Changed**: baking light takes longer. The probes stand at most 2 metres
+  apart, up to 16 along each side (3D_E-1654).
+
+### 2026-12-29 Fixed — figures and faces
+
+- **Fixed**: a figure whose file turns or scales its skeleton keeps its size and
+  stance with a clip, without one, as a ragdoll and after a cut. Its hands, head
+  and feet reach the right place, and it stands right when it is paused
+  (3D_E-1482).
+- **Fixed**: animation-driven movement no longer jumps while one animation fades
+  into another, and a foot or hand held in place no longer drifts (3D_E-1479,
+  3D_E-1430).
+- **Fixed**: every mesh of a model has its own face shapes, so a head and its
+  teeth move separately. A model without a skeleton plays its face shapes too,
+  and the Model Viewer shows them (3D_E-1426, 3D_E-1480).
+- **Fixed**: a clip that plays once can play backward: it begins at its end and
+  stops at its start (3D_E-1483).
+- **Fixed**: mirrored movement works for more character files, fingers and toes
+  included. The log names a joint that cannot be mirrored (3D_E-1487).
+- **Fixed**: a hidden or mirrored joint no longer bends limbs the wrong way
+  (3D_E-1481).
+- **Fixed**: a looping tween fires each event once per loop. A lip-sync file
+  with a typing mistake is reported with its line (3D_E-1484, 3D_E-1489).
+- **Fixed**: a glTF model without a material is drawn; it was invisible
+  (3D_E-1480).
+
+### 2026-12-29 Fixed — light and fog
+
+- **Fixed**: sun shafts no longer turn the picture white, and a scene without a
+  sun has no sunlit haze (3D_E-1640, 3D_E-1641).
+- **Fixed**: smoke and fire fade along the right outlines while the camera
+  moves (3D_E-1613).
+- **Fixed**: the two shadow lamps nearest the camera cast the shadows, and
+  walking past a row of lamps no longer redraws every lamp's shadow
+  (3D_E-1631).
+- **Fixed**: baked light lands where it was captured, is the same wherever the
+  camera stands, and does not carry over into the next scene or the next bake
+  (3D_E-1631, 3D_E-1651, 3D_E-1652).
+- **Fixed**: water reflections no longer shift the fog. Cloth and see-through
+  objects take the light of the place they stand in, and very finely divided
+  models show their surface detail (3D_E-1608, 3D_E-1610, 3D_E-1648).
+- **Added**: the editor loads a colour look from a `.cube` file: Render > Load
+  Color Grade. It is not remembered after a restart (3D_E-1609).
+- **Added**: an EXR sky can be previewed and set as the scene's sky; one that is
+  too large is refused with a message (3D_E-1655, 3D_E-1656).
+
+### 2026-12-29 Fixed — window, cameras and controls
+
+- **Fixed**: the window comes back at the size and place you left it, also after
+  fullscreen, and ticking VSync leaves it alone. `--window-size` no longer
+  changes the saved size (3D_E-1560).
+- **Changed**: a window size typed by hand into `settings.json` is ignored while
+  a saved `window.json` exists. The Settings window still changes it
+  (3D_E-1560).
+- **Added**: a scene remembers its active camera, and starter templates start at
+  theirs. An orthographic camera shows the whole scene (3D_E-1579).
+- **Fixed**: starting Play or closing the pause menu no longer turns the view,
+  and after Play the editor's view moves again (3D_E-1525, 3D_E-1579).
+- **Added**: gamepad sticks and triggers can be rebound, and vertical look can be
+  inverted for the gamepad alone. Each key binding has its own Reset
+  (3D_E-1561).
+- **Added**: a game's menus work with a gamepad: D-pad, A and B. Start opens and
+  closes the pause menu (3D_E-1628).
+- **Fixed**: hotkeys work from a mouse or gamepad button. Ctrl+G groups without
+  hiding the grid (3D_E-1562, 3D_E-1571).
+- **Fixed**: F11 and the menu's screenshot save the picture you see
+  (3D_E-1638).
+- **Fixed**: a wrong value in an old settings file loses only that setting, and
+  the welcome wizard stays closed once dismissed (3D_E-1563).
+- **Fixed**: when the window cannot open, the message says why. A rare crash on
+  exit while the log was being written is gone (3D_E-1528, 3D_E-1565).
+- **Fixed**: an unattended run exits with an error when its scene does not load
+  (3D_E-1524).
+
 ### 2026-12-28 Fixed — captions, notifications and menus
 
 - **Fixed**: captions and notifications that do not fit on the screen wait for
