@@ -106,20 +106,6 @@ TEST(PressurePlateTest, CloneCopiesConfiguration)
     EXPECT_TRUE(clonedPlate->inverted);
 }
 
-TEST(PressurePlateTest, CloneDoesNotCopyRuntimeState)
-{
-    PressurePlateComponent plate;
-    // Runtime state (activated, overlapping bodies) should not be copied.
-    // Since we cannot trigger activation without a physics world, verify
-    // that the clone starts in the default unactivated state.
-    auto cloned = plate.clone();
-    auto* clonedPlate = dynamic_cast<PressurePlateComponent*>(cloned.get());
-    ASSERT_NE(clonedPlate, nullptr);
-
-    EXPECT_FALSE(clonedPlate->isActivated());
-    EXPECT_EQ(clonedPlate->getOverlapCount(), 0u);
-}
-
 TEST(PressurePlateTest, CloneDoesNotCopyCallbacks)
 {
     PressurePlateComponent plate;
@@ -136,30 +122,8 @@ TEST(PressurePlateTest, CloneDoesNotCopyCallbacks)
 }
 
 // =============================================================================
-// Update without physics world does not crash
+// Update
 // =============================================================================
-
-TEST(PressurePlateTest, UpdateWithoutPhysicsWorldDoesNotCrash)
-{
-    PressurePlateComponent plate;
-    // No physics world set, no owner set -- should early-return safely
-    EXPECT_NO_THROW(plate.update(0.016f));
-    EXPECT_FALSE(plate.isActivated());
-}
-
-TEST(PressurePlateTest, UpdateDisabledDoesNotCrash)
-{
-    PressurePlateComponent plate;
-    plate.setEnabled(false);
-    EXPECT_NO_THROW(plate.update(0.016f));
-}
-
-TEST(PressurePlateTest, SetPhysicsWorldToNull)
-{
-    PressurePlateComponent plate;
-    plate.setPhysicsWorld(nullptr);
-    EXPECT_NO_THROW(plate.update(0.016f));
-}
 
 // 3D_E-0874: the floor a plate sits on is not something standing on it.
 // Only moving bodies press a plate; static scenery never does.
@@ -258,6 +222,53 @@ TEST(PressurePlateTest, CallbacksFireOnPressAndRelease)
     scene.plate->update(1.0f);
     EXPECT_EQ(activations, 1);
     EXPECT_EQ(deactivations, 1);
+}
+
+// A step of 1 s is past the query interval, so each update reaches the checks
+// after it.
+TEST(PressurePlateTest, UpdateWithoutPhysicsWorldDoesNotCrash)
+{
+    Entity entity("Plate");
+    auto* plate = entity.addComponent<PressurePlateComponent>();
+    plate->update(1.0f);
+    EXPECT_FALSE(plate->isActivated());
+}
+
+TEST(PressurePlateTest, SetPhysicsWorldToNull)
+{
+    PlateScene scene;
+    scene.addBox(glm::vec3(0.0f, 0.5f, 0.0f));
+    scene.plate->setPhysicsWorld(nullptr);
+    scene.plate->update(1.0f);
+    EXPECT_FALSE(scene.plate->isActivated());
+}
+
+TEST(PressurePlateTest, DisabledPlateIsNotPressed)
+{
+    PlateScene scene;
+    scene.addBox(glm::vec3(0.0f, 0.5f, 0.0f));
+    scene.plate->setEnabled(false);
+    scene.plate->update(1.0f);
+    EXPECT_FALSE(scene.plate->isActivated());
+
+    scene.plate->setEnabled(true);
+    scene.plate->update(1.0f);
+    EXPECT_TRUE(scene.plate->isActivated());
+}
+
+TEST(PressurePlateTest, CloneDoesNotCopyRuntimeState)
+{
+    PlateScene scene;
+    scene.addBox(glm::vec3(0.0f, 0.5f, 0.0f));
+    scene.plate->update(1.0f);
+    ASSERT_TRUE(scene.plate->isActivated());
+    ASSERT_EQ(scene.plate->getOverlapCount(), 1u);
+
+    const auto cloned = scene.plate->clone();
+    const auto* clonedPlate = dynamic_cast<PressurePlateComponent*>(cloned.get());
+    ASSERT_NE(clonedPlate, nullptr);
+    EXPECT_FALSE(clonedPlate->isActivated());
+    EXPECT_EQ(clonedPlate->getOverlapCount(), 0u);
 }
 
 TEST(PressurePlateTest, InvertedPlateIsActiveOnlyWhileEmpty)

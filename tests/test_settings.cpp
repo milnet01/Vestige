@@ -1890,14 +1890,26 @@ TEST(SettingsApply, NarratorStyleReachesTheCaptionQueue)
 
 TEST(SettingsApply, SubtitleForwardsEnabledFlag)
 {
-    AccessibilitySettings a;
-    a.subtitlesEnabled = false;
-    a.subtitleSize     = "medium";
+    for (const bool enabled : {true, false})
+    {
+        SCOPED_TRACE(enabled);
+        AccessibilitySettings a;
+        a.subtitlesEnabled = enabled;
+        a.subtitleSize     = "medium";
 
-    RecordingSubtitleSink sink;
-    applySubtitleSettings(a, sink);
-    EXPECT_FALSE(sink.enabled);
-    EXPECT_EQ(sink.size, SubtitleSizePreset::Medium);
+        // Each starts at the opposite, so only the apply can set it.
+        RecordingSubtitleSink sink;
+        sink.enabled = !enabled;
+        applySubtitleSettings(a, sink);
+        EXPECT_EQ(sink.enabled, enabled);
+        EXPECT_EQ(sink.size, SubtitleSizePreset::Medium);
+
+        SubtitleQueue queue;
+        queue.setEnabled(!enabled);
+        SubtitleQueueApplySink queueSink(queue);
+        applySubtitleSettings(a, queueSink);
+        EXPECT_EQ(queue.isEnabled(), enabled);
+    }
 }
 
 TEST(SettingsApply, HrtfBoolMapsToAutoOrDisabled)
