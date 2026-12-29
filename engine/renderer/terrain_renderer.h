@@ -91,14 +91,13 @@ public:
                 CascadedShadowMap* csm = nullptr,
                 const glm::vec4& clipPlane = glm::vec4(0.0f));
 
-    /// @brief Renders the terrain into a shadow map.
+    /// @brief Draws the terrain into one shadow cascade, at the detail render()
+    ///        draws it with.
     /// @param terrain The terrain data source.
-    /// @param camera Current camera (for node selection).
-    /// @param aspectRatio Viewport aspect ratio.
-    /// @param lightSpaceMatrix Light's view-projection matrix.
+    /// @param camera Current camera, for the level of detail.
+    /// @param lightSpaceMatrix This cascade's light-space view-projection.
     void renderShadow(const Terrain& terrain,
                       const Camera& camera,
-                      float aspectRatio,
                       const glm::mat4& lightSpaceMatrix);
 
     /// @brief Sets this frame's caustics for underwater terrain: the

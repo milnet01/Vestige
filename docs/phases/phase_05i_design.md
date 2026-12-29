@@ -202,6 +202,7 @@ public:
                 const SceneRenderData& sceneData);
 
     void renderShadow(const Terrain& terrain,
+                      const Camera& camera,
                       const glm::mat4& lightSpaceMatrix);
 
     // Texture layers

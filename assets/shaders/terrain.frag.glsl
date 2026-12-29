@@ -87,11 +87,20 @@ int getCascadeIndex()
 // ---------------------------------------------------------------------------
 // PCF shadow sampling (8-sample Poisson for terrain — better than grass, cheaper than scene)
 // ---------------------------------------------------------------------------
-float calcTerrainShadow(vec3 normal, vec3 lightDir)
+float calcTerrainShadow(vec3 normal, vec3 groundNormal, vec3 lightDir)
 {
     int cascade = getCascadeIndex();
+    mat4 lightSpace = u_cascadeLightSpaceMatrices[cascade];
 
-    vec4 lightSpacePos = u_cascadeLightSpaceMatrices[cascade] * vec4(v_worldPos, 1.0);
+    // The terrain casts too, so the test point is lifted clear of the ground's
+    // own shadow. The samples reach 3 texels sideways, where the ground may
+    // stand higher towards the sun, by more the lower the sun is over it.
+    float halfWidth = 1.0 / length(vec3(lightSpace[0][0], lightSpace[1][0], lightSpace[2][0]));
+    float texelWorldSize = 2.0 * halfWidth / float(textureSize(u_cascadeShadowMap, 0).x);
+    float sunSine = length(cross(groundNormal, lightDir));
+    vec3 testPos = v_worldPos + groundNormal * (3.0 * texelWorldSize * sunSine);
+
+    vec4 lightSpacePos = lightSpace * vec4(testPos, 1.0);
     vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
     proj = proj * 0.5 + 0.5;
 
@@ -558,7 +567,7 @@ void main()
     float shadow = 0.0;
     if (u_hasShadows)
     {
-        shadow = calcTerrainShadow(N, lightDir);
+        shadow = calcTerrainShadow(N, macroNormal, lightDir);
     }
 
     vec3 ambient = albedo * u_ambientColor * groundAO;

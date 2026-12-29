@@ -10,6 +10,7 @@
 #include "renderer/dynamic_mesh.h"
 #include "renderer/foliage_renderer.h"
 #include "renderer/grass_renderer.h"
+#include "renderer/terrain_renderer.h"
 #include "renderer/tree_renderer.h"
 #include "renderer/mirrored_winding.h"
 #include "renderer/motion_overlay_prev_world.h"
@@ -4236,10 +4237,17 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
             drawShadowBatch(m_shadowDepthShader, batch, at);
         }
 
+        // The casters below bind their own shaders.
+        bool boundOtherShader = false;
+        if (m_terrainShadowCaster != nullptr && m_shadowTerrain != nullptr)
+        {
+            m_terrainShadowCaster->renderShadow(*m_shadowTerrain, camera, lightSpaceMatrix);
+            boundOtherShader = true;
+        }
+
         // Vegetation shadows go into every cascade so grass + tree shadows are
         // visible at all camera angles; the casters prepared above skip what
         // lies outside this cascade.
-        bool vegetationCast = false;
         if (vegetationPrepared)
         {
             if (m_foliageShadowCaster)
@@ -4255,7 +4263,7 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
                     lightSpaceMatrix, m_foliageShadowTime,
                     m_directionalLight.diffuse, m_directionalLight.direction);
             }
-            vegetationCast = true;
+            boundOtherShader = true;
         }
 
         // GPU grass, cascade 0 ONLY (3D_E-0042). Grass shadows are contact-scale
@@ -4272,13 +4280,12 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
                 camera, lightSpaceMatrix, m_foliageShadowTime,
                 m_directionalLight.diffuse, m_directionalLight.direction,
                 m_cascadedShadowMap->getCascadeSplit(0));
-            vegetationCast = true;
+            boundOtherShader = true;
         }
 
-        if (vegetationCast)
+        if (boundOtherShader)
         {
-            // Restore shadow depth shader — the vegetation casters bind their
-            // own shaders. Re-set the flux light uniforms their program use()
+            // Restore the shadow depth shader. Re-set the flux light uniforms their program use()
             // replaced (albedo is re-bound per batch on the next cascade).
             m_shadowDepthShader.use();
             m_shadowDepthShader.setVec3("u_lightRadiance", m_directionalLight.diffuse);

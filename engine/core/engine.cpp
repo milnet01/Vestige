@@ -669,6 +669,9 @@ bool Engine::initialize(const EngineConfig& config)
     m_renderer->setTreeShadowCaster(m_treeRenderer);
     // GPU grass casts into cascade 0 (3D_E-0042) — its own chunk store, so no manager.
     m_renderer->setGrassShadowCaster(m_grassRenderer);
+    // The ground casts into every cascade. Again every frame: a scene can turn
+    // the terrain off.
+    syncTerrainShadowCaster();
 
     // Give the editor access to the resource manager and foliage manager
     if (m_editor)
@@ -1594,6 +1597,13 @@ bool Engine::initialize(const EngineConfig& config)
             // Keep the manager: the tree caster reads the same chunk store.
             m_renderer->setFoliageShadowCaster(nullptr, m_foliageManager);
         }
+        else if (f == "terrain-shadow")
+        {
+            // 3D_E-1630: the ground's share of the shadow pass. It still
+            // receives shadows.
+            m_terrainCastsShadow = false;
+            syncTerrainShadowCaster();
+        }
         else
         {
             // parseArgs only lets EngineConfig::ISOLATE_FEATURE_NAMES
@@ -2402,6 +2412,8 @@ bool Engine::run()
             m_systemRegistry.getSystem<VegetationSystem>()->collectScatter(
                 m_camera->getPosition(), m_renderData);
 
+            syncTerrainShadowCaster();
+
             // Sync foliage wind time for shadow pass (must match main foliage pass)
             m_renderer->setFoliageShadowTime(static_cast<float>(m_timer->getElapsedTime()
                 - m_worldClock.getSuspendedSeconds()));
@@ -3164,6 +3176,7 @@ void Engine::shutdown()
         m_renderer->setFoliageShadowCaster(nullptr, nullptr);
         m_renderer->setTreeShadowCaster(nullptr);
         m_renderer->setGrassShadowCaster(nullptr);
+        m_renderer->setTerrainShadowCaster(nullptr, nullptr);
     }
 
     // Tear down the music player BEFORE the system registry. It borrows
@@ -3279,6 +3292,12 @@ void Engine::createPhysicsStaticBodies()
 Terrain* Engine::shownTerrain() const
 {
     return m_terrainEnabled && m_terrain && m_terrain->isInitialized() ? m_terrain : nullptr;
+}
+
+void Engine::syncTerrainShadowCaster()
+{
+    m_renderer->setTerrainShadowCaster(m_terrainCastsShadow ? m_terrainRenderer : nullptr,
+                                       shownTerrain());
 }
 
 void Engine::createTerrainCollider()
@@ -4752,6 +4771,7 @@ void Engine::setupTabernacleScene()
 
     // --- Renderer configuration: outdoor desert scene ---
     m_terrainEnabled = false;
+    syncTerrainShadowCaster();  // the light bakes below draw shadows
     m_renderer->setSkyboxEnabled(true);
     m_renderer->setClearColor(glm::vec3(0.53f, 0.68f, 0.86f));
     m_renderer->setAutoExposure(false);

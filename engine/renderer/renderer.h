@@ -643,6 +643,15 @@ public:
     /// @param grassRenderer Pointer to the grass renderer (must outlive Renderer).
     void setGrassShadowCaster(class GrassRenderer* grassRenderer) { m_grassShadowCaster = grassRenderer; }
 
+    /// @brief Sets the terrain that casts sun shadows, into every cascade
+    ///        (3D_E-1630). Null for either turns it off.
+    /// @param terrainRenderer Draws it (must outlive Renderer, as the terrain).
+    void setTerrainShadowCaster(class TerrainRenderer* terrainRenderer, const class Terrain* terrain)
+    {
+        m_terrainShadowCaster = terrainRenderer;
+        m_shadowTerrain = terrain;
+    }
+
     /// @brief Gets the resolved depth texture ID for soft particles and effects.
     /// @return OpenGL texture ID, or 0 if not available.
     GLuint getResolvedDepthTexture() const;
@@ -861,6 +870,8 @@ private:
     class FoliageManager* m_foliageShadowManager = nullptr;
     class TreeRenderer* m_treeShadowCaster = nullptr;  ///< Trees cast via the shared FoliageManager chunks (T4).
     class GrassRenderer* m_grassShadowCaster = nullptr;  ///< GPU grass casts into cascade 0 only (3D_E-0042).
+    class TerrainRenderer* m_terrainShadowCaster = nullptr;  ///< Casts m_shadowTerrain into every cascade.
+    const class Terrain* m_shadowTerrain = nullptr;
     float m_foliageShadowTime = 0.0f;  ///< Elapsed time for wind sync in shadow pass (shared by foliage + trees).
     class GpuTimer* m_gpuTimer = nullptr;  ///< Non-owning; set by Engine. Null disables pass timing (3D_E-0044).
     // Scratch vector for the shadow pass's foliage-chunk list — its capacity is

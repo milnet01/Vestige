@@ -7,6 +7,7 @@
 #include "renderer/terrain_renderer.h"
 #include "renderer/directional_shadow_uniforms.h"
 #include "renderer/sampler_fallback.h"
+#include "renderer/scoped_cull_face.h"
 #include "renderer/cascaded_shadow_map.h"
 #include "core/logger.h"
 
@@ -250,7 +251,6 @@ void TerrainRenderer::render(const Terrain& terrain,
 
 void TerrainRenderer::renderShadow(const Terrain& terrain,
                                    const Camera& camera,
-                                   float aspectRatio,
                                    const glm::mat4& lightSpaceMatrix)
 {
     if (!m_initialized || !terrain.isInitialized()) return;
@@ -263,9 +263,8 @@ void TerrainRenderer::renderShadow(const Terrain& terrain,
         createGridMesh(config.gridResolution);
     }
 
-    // Select visible nodes (from camera perspective for consistent geometry)
     m_drawNodes.clear();
-    terrain.selectNodes(camera, aspectRatio, m_drawNodes);
+    terrain.selectShadowNodes(camera.getPosition(), lightSpaceMatrix, m_drawNodes);
 
     if (m_drawNodes.empty()) return;
 
@@ -287,6 +286,8 @@ void TerrainRenderer::renderShadow(const Terrain& terrain,
     glBindTextureUnit(0, terrain.getHeightmapTexture());
     m_shadowShader.setInt("u_heightmap", 0);
 
+    // A hill seen from below by a low sun must block it too.
+    ScopedCullFace cullGuard{false};
     glBindVertexArray(m_gridVao);
 
     for (const auto& node : m_drawNodes)

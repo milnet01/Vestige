@@ -227,6 +227,13 @@ public:
     /// @brief Gets the total world-space terrain size (Z extent).
     float getWorldDepth() const { return static_cast<float>(m_config.depth - 1) * m_config.spacingZ; }
 
+    /// @brief Selects the nodes that can cast into one shadow cascade, at the
+    ///        detail the camera draws them with. Hills behind the camera, or
+    ///        between the sun and the cascade, are among them.
+    /// @param lightSpaceMatrix The cascade's light-space view-projection.
+    void selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lightSpaceMatrix,
+                           std::vector<TerrainDrawNode>& outNodes) const;
+
     /// @brief Gets the LOD distance ranges for per-vertex morphing.
     const std::vector<float>& getLodRanges() const { return m_lodRanges; }
 

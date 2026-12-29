@@ -319,6 +319,21 @@ void Terrain::selectNodes(const Camera& camera, float aspectRatio,
     selectNode(m_rootNode, camera.getPosition(), frustum, outNodes, lodRangeScale);
 }
 
+void Terrain::selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lightSpaceMatrix,
+                                std::vector<TerrainDrawNode>& outNodes) const
+{
+    if (m_rootNode < 0 || m_nodes.empty())
+    {
+        return;
+    }
+    // Only the cascade's sides cull: the shadow pass clamps depth, so ground in
+    // front of the near plane still casts. The two planes below hold every point.
+    FrustumPlanes sides = extractFrustumPlanes(lightSpaceMatrix);
+    sides[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    sides[5] = sides[4];
+    selectNode(m_rootNode, cameraPos, sides, outNodes, 1.0f);
+}
+
 void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
                          const FrustumPlanes& frustum,
                          std::vector<TerrainDrawNode>& outNodes,
