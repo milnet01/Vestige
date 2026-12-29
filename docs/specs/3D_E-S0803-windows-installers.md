@@ -73,7 +73,7 @@ Installer's own error says so, and it rolls back.
 `vestige-setup-helper.exe` does all work on the user's files, for both
 installers. It is a new target, `app/setup_helper.cpp`, over functions in
 `engine/update/setup_folders.{h,cpp}` that call the existing `planCarry`,
-`carryUserFiles` and `carryLinks`. It is a windowed program (no console
+`carryUserFiles` and `moveLinks`. It is a windowed program (no console
 flash), links the C++ runtime statically and needs no DLL beside it, because
 the installers run it from a temporary folder.
 
@@ -83,7 +83,7 @@ the installers run it from a temporary folder.
 |---|---|
 | `set-aside` | Refuses with exit 3 when a folder is not Vestige's, then with exit 2 while Vestige runs or updates (both below). Else, with a whole `app`: moves an existing `app.old` to `app.old-kept-<n>`, writes the mark, and renames `app` to `app.old`. With a half-made `app`: moves that to `app.old-kept-<n>` and keeps `app.old`, the version to go back to. With no `app`: writes the mark, making the outer folder if needed. If it refuses or fails, `app` is where it was and the mark is deleted; with no `app`, a mark already there stays. |
 | `go-back` | Only if the mark matches the disk: moves the new `app` away, renames `app.old`, if there was an earlier version, back to `app`, deletes the mark, and the outer folder if empty. An `app` in which `planCarry` finds a file of the user's, or a link, becomes `app.old-kept-<n>`; any other is deleted. If the mark names an earlier version and there is no `app.old`, it only deletes the mark. Exit 2, changing nothing, while Vestige runs. |
-| `carry` | Copies the user's files and links from `app.old` and every `app.old-kept-<n>` into `app`, then deletes the mark, even if something could not be copied; that is exit 1. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. |
+| `carry` | Copies the user's files, and moves the links, from `app.old` and every `app.old-kept-<n>` into `app`, then deletes the mark, even if something could not be copied; that is exit 1. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. |
 | `remove` | After `set-aside`: carries the user's files into an empty `app`, moves their links there, and deletes each old folder whose files and links all arrived. Exit 0: nothing of Vestige is left. Exit 10: user files remain in `app`. Exit 11: something could not be copied, so an old folder stays, whatever is in `app`. In both, the newest `release-manifest.txt` is kept in `app`. Deletes the folders `app.update-*`, Vestige's `app.old-done-*` and the mark, then `app` and the outer folder if empty. Without the mark: exit 1, nothing changed. |
 
 Any other failure is exit 1, one that leaves an emptied old folder behind
@@ -91,12 +91,13 @@ included. Without `--quiet`, every exit but 0 shows a message box. A quotation
 mark in the folder argument is exit 1 without a box: the caller's quoting went
 wrong and may have swallowed `--quiet`.
 
-- **The mark is `set-aside.txt`** in the outer folder. Its first line says
+- **The mark is `vestige-setup.txt`** in the outer folder. Its first line says
   whether there was an earlier version. It guards `go-back`: after a refused
   `set-aside`, or one left by a power cut, `go-back` must not replace the current
   version by an older `app.old`. It is written before the rename of `app`, so
   that at every moment either the mark and `app.old` are both there or `app` was
-  not moved.
+  not moved. A file or folder of that name that setup did not write is the user's:
+  `set-aside` gives exit 3 and touches nothing.
 - **Whole or half-made.** `app` is whole when it holds every file its manifest
   lists, and is then the newest version whatever the mark says, because the user
   may have started it. Otherwise it is half-made when the mark says an install
@@ -104,12 +105,16 @@ wrong and may have swallowed `--quiet`.
   and a previous version of Vestige's is beside it. A refusal deletes the mark,
   so it first puts `vestige-folder.txt` in a half-made `app`; the next run then
   knows it.
-- **A folder is Vestige's** when it is a real folder that holds
-  `release-manifest.txt`, `vestige.exe` or `vestige-folder.txt`; so is an `app`
-  that is empty or half-made. `set-aside` gives exit 3 for any other `app`,
-  `app.old` or `app.old-kept-<n>`, a link or a file named `app` included. No verb
-  copies from, renames or deletes one. An `app.old-done-<n>` that is not
-  Vestige's is left where it is.
+- **Whose folder.** An `app` is Vestige's when it is a real folder that holds
+  `release-manifest.txt`, `vestige.exe` or `vestige-folder.txt`, or is empty or
+  half-made. An `app.old` or `app.old-kept-<n>` is Vestige's by its name, as for the
+  updater, whose way back can leave one user file as all it holds. The exception is
+  one that is no real folder, or that has an `.exe` at its top and none of those
+  three files: that is another program's. `set-aside` gives exit 3 for a folder that
+  is not Vestige's, and no verb copies from, renames or deletes one. An
+  `app.old-done-<n>` without any of the three files is left where it is. An
+  `app.old` without a manifest and without `vestige.exe` is carried from, but is no
+  version to go back to.
 - **The running check looks at processes.** A rename does not fail while the
   program runs: measured on the `wintest` box (Windows 10, 2026-12-29), a folder
   holding a running `.exe` was renamed without error. It looks for programs in
@@ -127,14 +132,12 @@ wrong and may have swallowed `--quiet`.
   shipped asset in it for the user's. A half-made `app` can lack one. After a
   first install that was cut off without one there is nothing to compare with, so
   `go-back` and `remove` keep what was copied rather than guess.
-- **Links are moved by `remove`** (`moveLinks`), not made again: a normal account
-  may not make a symbolic link, and the old folder is deleted next. `carry` makes
-  them again (`carryLinks`); a junction needs no right. A link that is not in the
-  new folder afterwards counts as not copied, so the old folder stays.
-- **A Vestige that is started while the mark is there** finishes the install as
-  `carry` would, if `app` is whole. Otherwise `UpdateCleanup` leaves everything
-  alone.
-- A file whose place the new version takes goes to `your-files-from-<n>`, as in
+- **Links are moved** (`moveLinks`), not made again: a normal account may not
+  make a symbolic link. A link that could not be moved counts as not copied.
+- **Vestige itself leaves everything alone while `app` is not whole**, with or
+  without the mark (`UpdateCleanup`): setup may still need the old folders. In a
+  whole `app` it finishes the install as `carry` would, and deletes the mark.
+- A file or link whose place the new version takes goes to `your-files-from-<n>`, as in
   3D_E-0729 §4.6.
 
 Install, upgrade, reinstall and repair are all: `set-aside`, copy the new
@@ -244,7 +247,7 @@ Rules:
 - The helper runs as deferred actions as the user, from the package itself:
   `go-back` as the rollback of `set-aside`; `set-aside` before `RemoveFiles`;
   `carry` and `remove` as commit actions, which run once nothing else can fail:
-  an earlier `carry` would delete `set-aside.txt`, and a later failure could not
+  an earlier `carry` would delete `vestige-setup.txt`, and a later failure could not
   go back. Both ignore exit codes, since a failed commit action makes Windows
   Installer roll back
   (https://learn.microsoft.com/en-us/windows/win32/msi/commit-custom-actions).
@@ -388,7 +391,7 @@ installers unless one is named.
   *Breaks when:* `go-back` is not wired to the installer's failure path.
 - **INV-6** — `go-back` changes no folder unless the last `set-aside` succeeded.
   *Test:* `tests/test_setup_folders.cpp`: `app`, an older `app.old` and a left-over
-  `set-aside.txt`, a refused `set-aside`, then `go-back`; both folders are
+  `vestige-setup.txt`, a refused `set-aside`, then `go-back`; both folders are
   unchanged. The same start with a half-made `app`, `set-aside` not refused, then
   `go-back`: `app` is the older `app.old`. `go-back` twice: the second changes
   nothing.
@@ -427,7 +430,7 @@ installers unless one is named.
   *Test:* the staging step fails when one is missing.
   *Breaks when:* a new Visual Studio moves the folder and the copy finds nothing.
 - **INV-14** — `set-aside` leaves an `app`, `app.old` or `app.old-kept-<n>` that
-  is not Vestige's as it was, and no other verb touches one.
+  holds another program as it was, and no other verb touches one.
   *Test:* `tests/test_setup_folders.cpp`: each with some other program's files
   gives exit 3 and is unchanged.
   *Breaks when:* any folder with such a name is taken for an earlier install.
@@ -441,7 +444,7 @@ installers unless one is named.
   elsewhere, or a mark outlives what it describes.
 
 The helper deletes files under a folder name given on its command line. It
-accepts only an absolute path, touches only `app`, `app.*` and `set-aside.txt`
+accepts only an absolute path, touches only `app`, `app.*` and `vestige-setup.txt`
 (with the temporary name it is written under) in it, and never follows a link or junction, as `planCarry` already does not
 (`tests/test_setup_folders.cpp`).
 
@@ -452,7 +455,7 @@ accepts only an absolute path, touches only `app`, `app.*` and `set-aside.txt`
 | Vestige is running or updating | The installer says to close it and try again; nothing changed. |
 | Disk full while copying | The install fails, `go-back` restores the old version. |
 | Power cut in the middle | `app.old` holds the old version and the user's files. Running the installer again carries from it and from the half-made `app`; if that run fails too, the old version comes back. Starting Vestige instead finishes the install if everything was copied (§4.2). |
-| `carry` cannot copy a file or make a link again | `app.old` stays; each start tries again (3D_E-0729 §4.6). |
+| `carry` cannot copy a file or move a link | `app.old` stays; each start tries again (3D_E-0729 §4.6). |
 | `remove` cannot copy a file | The old folder stays, and a message says so (exit 11). |
 | The user deletes the outer folder by hand | The setup `.exe`'s entry stays in the list of apps and cannot run; installing again repairs it. The `.msi` uninstalls normally. |
 | Something else already opens `.scene` | The user's own choice in Windows wins. |

@@ -8,26 +8,17 @@
 #include "core/logger.h"
 #include "update/stop_signal.h"
 #include "update/update_folders.h"
+#include "utils/atomic_write.h"
 #include "utils/sha256.h"
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <exception>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <optional>
 #include <system_error>
-
-#ifdef _WIN32
-  #define WIN32_LEAN_AND_MEAN
-  #ifndef NOMINMAX
-    #define NOMINMAX
-  #endif
-  #include <windows.h>
-  #include <winioctl.h>
-#endif
 
 namespace fs = std::filesystem;
 
@@ -289,7 +280,8 @@ bool moveWithoutReplacing(const fs::path& temp, const fs::path& target)
     return !ec;
 }
 
-/// Copies through a temporary name and reads the copy back before it counts.
+/// Copies through a temporary name. The copy counts once it is on the disk and
+/// reads back the same: the caller may then delete the original.
 bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& target,
               const StopSignal& stop)
 {
@@ -310,7 +302,7 @@ bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& targ
         out.write(data, static_cast<std::streamsize>(size));
     });
     out.close();  // a full disk can show only here
-    if (readAll && out)
+    if (readAll && out && AtomicWrite::flushFile(temp))
     {
         const auto readBack = hashFile(temp, stop);
         if (readBack && *readBack == written.finishHex())
@@ -331,17 +323,23 @@ bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& targ
     return false;
 }
 
-/// Puts one file in the new folder: at its own path, or at the same path in
-/// the first `your-files-from-<n>` folder where it is free. A place that
+constexpr int MAX_BESIDE_FOLDERS = 1000;
+
+/// Where a file or a link of the user's may go, in order: its own path, then the
+/// same path in `your-files-from-1`, `-2` and on.
+fs::path placeFor(const fs::path& relative, int n)
+{
+    return n == 0 ? relative : fs::path("your-files-from-" + std::to_string(n)) / relative;
+}
+
+/// Puts one file in the new folder, at the first of its places that is free. A place that
 /// already holds the same content is the copy an earlier run made.
 bool carryFile(const fs::path& relative, const fs::path& oldDir, const fs::path& newDir,
                const fs::path& temp, const StopSignal& stop, CarryResult& result)
 {
-    constexpr int MAX_FOLDERS = 1000;
-    for (int n = 0; n < MAX_FOLDERS; ++n)
+    for (int n = 0; n < MAX_BESIDE_FOLDERS; ++n)
     {
-        const fs::path place =
-            n == 0 ? relative : fs::path("your-files-from-" + std::to_string(n)) / relative;
+        const fs::path place = placeFor(relative, n);
         const Spot spot = spotAt(newDir, place);
         if (spot == Spot::File)
         {
@@ -384,57 +382,26 @@ bool isSameLink(const fs::path& a, const fs::path& b)
     return !ec && fs::read_symlink(b, ec) == target && !ec;
 }
 
-/// Makes a Windows junction again, which any account may do. False for another
-/// kind of link, and on other systems.
-bool copyJunction(const fs::path& from, const fs::path& to)
+/// Moves one link to the first of its places that is free. True as well where an
+/// earlier folder's copy of the link is there.
+bool moveLink(const fs::path& relative, const fs::path& oldDir, const fs::path& newDir)
 {
-#ifdef _WIN32
-    const auto open = [](const fs::path& path, DWORD access)
+    for (int n = 0; n < MAX_BESIDE_FOLDERS; ++n)
     {
-        return ::CreateFileW(path.c_str(), access,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                             OPEN_EXISTING,
-                             FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    };
-    const HANDLE source = open(from, 0);
-    if (source == INVALID_HANDLE_VALUE)
-    {
-        return false;
+        const fs::path to = newDir / placeFor(relative, n);
+        if (spotAt(newDir, placeFor(relative, n)) == Spot::Free)
+        {
+            std::error_code ec;
+            fs::create_directories(to.parent_path(), ec);
+            fs::rename(oldDir / relative, to, ec);
+            return !ec;
+        }
+        if (isSameLink(oldDir / relative, to))
+        {
+            return true;
+        }
     }
-    std::vector<char> data(MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
-    DWORD size = 0;
-    const BOOL isRead = ::DeviceIoControl(source, FSCTL_GET_REPARSE_POINT, nullptr, 0, data.data(),
-                                          static_cast<DWORD>(data.size()), &size, nullptr);
-    ::CloseHandle(source);
-    DWORD tag = 0;
-    if (!isRead || size < sizeof(tag))
-    {
-        return false;
-    }
-    std::memcpy(&tag, data.data(), sizeof(tag));  // the data begins with it
-    if (tag != IO_REPARSE_TAG_MOUNT_POINT || !::CreateDirectoryW(to.c_str(), nullptr))
-    {
-        return false;
-    }
-    const HANDLE target = open(to, GENERIC_WRITE);
-    DWORD ignored = 0;
-    const bool isSet = target != INVALID_HANDLE_VALUE
-                       && ::DeviceIoControl(target, FSCTL_SET_REPARSE_POINT, data.data(), size,
-                                            nullptr, 0, &ignored, nullptr);
-    if (target != INVALID_HANDLE_VALUE)
-    {
-        ::CloseHandle(target);
-    }
-    if (!isSet)
-    {
-        ::RemoveDirectoryW(to.c_str());
-    }
-    return isSet;
-#else
-    static_cast<void>(from);
-    static_cast<void>(to);
     return false;
-#endif
 }
 
 }  // namespace
@@ -536,51 +503,19 @@ CarryResult carryUserFiles(const CarryPlan& plan, const fs::path& oldDir, const 
     return result;
 }
 
-bool carryLinks(const CarryPlan& plan, const fs::path& oldDir, const fs::path& newDir)
-{
-    bool complete = true;
-    for (const fs::path& relative : plan.links)
-    {
-        const fs::path from = oldDir / relative;
-        const fs::path to = newDir / relative;
-        if (spotAt(newDir, relative) == Spot::Free)
-        {
-            std::error_code ec;
-            fs::create_directories(to.parent_path(), ec);
-            fs::copy_symlink(from, to, ec);
-            if (ec)
-            {
-                copyJunction(from, to);
-            }
-        }
-        if (!isSameLink(from, to))
-        {
-            complete = false;
-            Logger::warning("Update: " + nameForLog(relative)
-                            + " is a link to another place and could not be made again; what it"
-                              " points at is untouched");
-        }
-    }
-    return complete;
-}
-
 bool moveLinks(const CarryPlan& plan, const fs::path& oldDir, const fs::path& newDir)
 {
     bool complete = true;
     for (const fs::path& relative : plan.links)
     {
-        const fs::path from = oldDir / relative;
-        const fs::path to = newDir / relative;
-        if (spotAt(newDir, relative) == Spot::Free)
+        if (!moveLink(relative, oldDir, newDir))
         {
+            complete = false;
             std::error_code ec;
-            fs::create_directories(to.parent_path(), ec);
-            fs::rename(from, to, ec);
-            complete = complete && !ec;
-        }
-        else
-        {
-            complete = isSameLink(from, to) && complete;  // an earlier folder's copy of it
+            Logger::warning("Update: " + nameForLog(relative) + ", a link to "
+                            + nameForLog(fs::read_symlink(oldDir / relative, ec))
+                            + ", could not be moved to the new version; what it points at is"
+                              " untouched");
         }
     }
     return complete;

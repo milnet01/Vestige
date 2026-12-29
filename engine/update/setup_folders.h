@@ -10,7 +10,7 @@
 /// failed. An uninstall is: setAside(), then removeInstall(). Works on plain
 /// folders, so it runs and is tested on every platform.
 ///
-/// Only `app`, `app.*` and `set-aside.txt` in the outer folder are touched, no
+/// Only `app`, `app.*` and `vestige-setup.txt` in the outer folder are touched, no
 /// link or junction in it is followed, and a folder that is not Vestige's
 /// (update_folders.h) is left alone whatever its name.
 ///

@@ -4,6 +4,7 @@
 /// @file update_installer.cpp
 #include "update/update_installer.h"
 
+#include "update/update_folders.h"
 #include "utils/asset_locator.h"
 #include "utils/path_sandbox.h"
 
@@ -421,6 +422,8 @@ param([string]$Install, [string]$Staged, [string]$StagingRoot, [string]$StartIn,
 # -Path would read as a wildcard pattern.
 $exe = Join-Path $Install 'vestige.exe'
 $old = "$Install.old"
+# Tells Vestige's setup that .old is Vestige's while it is only partly moved back.
+$note = Join-Path $old 'vestige-folder.txt'
 # Not Split-Path: Windows PowerShell refuses -LiteralPath together with -Leaf.
 $leaf = [IO.Path]::GetFileName($Install)
 function Drop-Staging { Remove-Item -LiteralPath $StagingRoot -Recurse -Force -ErrorAction SilentlyContinue }
@@ -460,9 +463,9 @@ function Rename-Patiently([string]$path, [string]$name) {
 
 # Moves what is in $from into $to. A folder Windows will not move whole is
 # gone through, so only a file that is itself held open stays behind. A link
-# moves as a link.
+# moves as a link, and $note stays.
 function Move-Contents([string]$from, [string]$to) {
-    foreach ($item in @(Get-ChildItem -LiteralPath $from -Force)) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $from -Force | Where-Object { $_.FullName -ne $note })) {
         $target = Join-Path $to $item.Name
         try {
             if ($item.PSIsContainer) { [IO.Directory]::Move($item.FullName, $target) }
@@ -488,11 +491,18 @@ function Restore-Old {
     # A file is still held open: go back file by file. Nothing moves until the
     # old vestige.exe has, because without it the old folder is the one to run.
     Remove-Item -LiteralPath $Install -Recurse -Force -ErrorAction SilentlyContinue
+    try { [IO.File]::WriteAllText($note, "Vestige's update made this folder and may delete it.") } catch { }
     try {
         $null = [IO.Directory]::CreateDirectory($Install)
         [IO.File]::Move((Join-Path $old 'vestige.exe'), $exe)
-    } catch { return $old }
+    } catch {
+        try { [IO.File]::Delete($note) } catch { }
+        return $old
+    }
     Move-Contents $old $Install
+    if (-not (Get-ChildItem -LiteralPath $old -Force | Where-Object { $_.FullName -ne $note })) {
+        try { [IO.File]::Delete($note); [IO.Directory]::Delete($old) } catch { }
+    }
     Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
     return $Install
 }
@@ -519,13 +529,14 @@ try {
     Rename-Item -LiteralPath $Install -NewName "$leaf.old" -ErrorAction Stop
     $renamed = $true
     Move-Item -LiteralPath $Staged -Destination $Install -ErrorAction Stop
-    Drop-Staging
     $works = Test-NewBuild $arguments
     # The user's arguments may be what it cannot use: an option it no longer
     # knows, an assets folder of an older version. Going back for that would
     # refuse every update, so it gets one start without them.
     if (-not $works -and $arguments) { $works = Test-NewBuild '' }
     if (-not $works) { throw 'new build exited with an error' }
+    # Only now: while this folder is there, Vestige's setup knows an update is at work.
+    Drop-Staging
 } catch {
     # Touch the install only if this run moved it aside and can put it back.
     $from = $Install
@@ -799,7 +810,7 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
     // Names are compared as the system stores them: turning a name in another
     // language into a narrow string can throw on Windows.
     auto sweepBeside = [](const fs::path& folder, const fs::path::string_type& prefix,
-                          const fs::path::string_type& suffix, bool directories) {
+                          const fs::path::string_type& suffix) {
         std::error_code ec;
         std::vector<fs::path> doomed;
         for (const auto& entry : fs::directory_iterator(folder, ec))
@@ -807,7 +818,7 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
             const fs::path::string_type name = entry.path().filename().native();
             std::error_code typeEc;
             const bool isDir = entry.is_directory(typeEc) && !entry.is_symlink(typeEc);
-            if (isDir == directories && name.size() >= prefix.size() + suffix.size()
+            if (!isDir && name.size() >= prefix.size() + suffix.size()
                 && name.compare(0, prefix.size(), prefix) == 0
                 && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0
                 && isLeftover(entry.path()))
@@ -823,13 +834,18 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
     if (!appimagePath.empty() && appimagePath.has_parent_path())
     {
         sweepBeside(appimagePath.parent_path(), fs::path(".vestige-update-").native(),
-                    fs::path(".part").native(), false);
+                    fs::path(".part").native());
     }
     if (!installDir.empty() && installDir.has_parent_path() && installDir.has_filename())
     {
-        fs::path prefix = installDir.filename();
-        prefix += ".update-";
-        sweepBeside(installDir.parent_path(), prefix.native(), {}, true);
+        for (const fs::path& folder : updaterFolders(installDir))
+        {
+            if (isLeftover(folder))
+            {
+                std::error_code ec;
+                fs::remove_all(folder, ec);
+            }
+        }
     }
 }
 

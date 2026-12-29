@@ -8,10 +8,12 @@
 
 #include <gtest/gtest.h>
 
+#include "core/logger.h"
 #include "update/stop_signal.h"
 #include "update/update_carry.h"
 #include "update/update_cleanup.h"
 #include "update/update_folders.h"
+#include "utils/atomic_write.h"
 #include "utils/sha256.h"
 
 #include "test_helpers.h"
@@ -326,9 +328,7 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     write(m_old / "assets/prefabs/chair.json", "newer chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/chair.json", "older chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/lamp.json", "my lamp");
-    write(m_root / "vestige.old-kept-1/vestige.exe", "older program");
     write(m_root / "vestige.old-photos/me.jpg", "not Vestige's");
-    write(m_root / "vestige.old-kept-2/letters.txt", "not Vestige's either");
 
     finishUpdate();
 
@@ -337,8 +337,27 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     EXPECT_EQ(read(m_install / "assets/prefabs/lamp.json"), "my lamp");
     EXPECT_FALSE(fs::exists(m_root / "vestige.old-kept-1"));
     EXPECT_TRUE(fs::exists(m_root / "vestige.old-photos/me.jpg"));
-    EXPECT_TRUE(fs::exists(m_root / "vestige.old-kept-2/letters.txt"));
-    EXPECT_FALSE(fs::exists(m_install / "letters.txt"));
+}
+
+// The update helper goes back file by file, and a file held open stays behind.
+TEST_F(UpdateCarryTest, AFileThatIsAllAnOldFolderHoldsIsCarried)
+{
+    fs::remove_all(m_old);
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+// Its original is deleted next, and a power cut could still empty the copy.
+TEST_F(UpdateCarryTest, ACopyThatIsNotOnTheDiskDoesNotCount)
+{
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    AtomicWrite::TestHooks::forceNextFlushFailure();
+    finishUpdate();
+    AtomicWrite::TestHooks::clearForcedFailure();
+    EXPECT_FALSE(fs::exists(m_install / "assets/prefabs/chair.json"));
+    EXPECT_EQ(read(m_old / "assets/prefabs/chair.json"), "my chair");
 }
 
 TEST_F(UpdateCarryTest, ADeleteCutShortIsFinishedNotCarried)
@@ -387,8 +406,7 @@ TEST_F(UpdateCarryTest, ALinkIsNeverFollowed)
     EXPECT_TRUE(fs::is_symlink(m_install / "assets/linked"));
 }
 
-// Its place is taken, so the link cannot be made there.
-TEST_F(UpdateCarryTest, ALinkThatCannotBeMadeAgainKeepsTheOldFolder)
+TEST_F(UpdateCarryTest, ALinkWhosePlaceIsTakenIsKeptBeside)
 {
     write(m_root / "library/big.glb", "the user's own library");
     std::error_code ec;
@@ -399,7 +417,33 @@ TEST_F(UpdateCarryTest, ALinkThatCannotBeMadeAgainKeepsTheOldFolder)
     }
     write(m_install / "assets/linked", "a file of the new version");
     finishUpdate();
-    EXPECT_TRUE(fs::is_symlink(m_old / "assets/linked"));
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_TRUE(fs::is_symlink(m_install / "your-files-from-1/assets/linked"));
+    EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
+}
+
+// Kept for the link, the old folder would bring deleted files back at each start.
+TEST_F(UpdateCarryTest, ALinkThatCannotBeMovedIsLoggedAndTheOldFolderGoes)
+{
+    write(m_root / "library/big.glb", "the user's own library");
+    std::error_code ec;
+    fs::create_directory_symlink(m_root / "library", m_old / "linked", ec);
+    fs::permissions(m_install, fs::perms::owner_read | fs::perms::owner_exec);
+    if (ec || std::ofstream(m_install / "probe").is_open())
+    {
+        GTEST_SKIP() << "this system or user can write to a read-only folder, or make no link";
+    }
+    Logger::clearEntries();
+    finishUpdate();
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
+    bool isTargetLogged = false;
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        isTargetLogged = isTargetLogged
+                         || entry.message.find((m_root / "library").string()) != std::string::npos;
+    }
+    EXPECT_TRUE(isTargetLogged);
 }
 
 // The Windows installers' mark is beside `app` until they are finished.
@@ -427,6 +471,35 @@ TEST_F(CleanupBesideAMarkTest, AHalfMadeInstallIsLeftAlone)
     EXPECT_EQ(readSetAsideMark(m_root), SetAsideMark::EarlierVersion);
     EXPECT_TRUE(fs::exists(m_root / "app.old/vestige.exe"));
 }
+
+// A refused setup deletes the mark beside a half-made copy.
+TEST_F(CleanupBesideAMarkTest, AHalfMadeInstallIsLeftAloneWithoutTheMarkToo)
+{
+    ASSERT_TRUE(clearSetAsideMark(m_root, 0ms));
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_TRUE(fs::exists(m_root / "app.old/vestige.exe"));
+
+    fs::remove(m_app / RELEASE_MANIFEST_NAME);
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_TRUE(fs::exists(m_root / "app.old/vestige.exe"));
+}
+
+TEST_F(CleanupBesideAMarkTest, AFileOfTheUsersWithTheMarksNameIsLeftAlone)
+{
+    write(m_app / "assets/last.png", "the last file");
+    write(m_root / SET_ASIDE_MARKER_NAME, "my notes");
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_EQ(read(m_root / SET_ASIDE_MARKER_NAME), "my notes");
+    EXPECT_FALSE(fs::exists(m_root / "app.old")) << "the clean-up itself goes on";
+}
+
+#ifdef _WIN32
+TEST_F(CleanupBesideAMarkTest, TheFoldersNameMayBeInCapitals)
+{
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_root / "APP", m_stop, 1ms);
+    EXPECT_TRUE(fs::exists(m_root / "app.old/vestige.exe")) << "app is half-made";
+}
+#endif
 
 TEST_F(CleanupBesideAMarkTest, AWholeInstallIsFinished)
 {
@@ -470,6 +543,19 @@ TEST(UpdateSwapScript, NeverDeletesAPreviousVersion)
     source << in.rdbuf();
     ASSERT_NE(source.str().find("Rename-Item -LiteralPath $old"), std::string::npos);
     EXPECT_EQ(source.str().find("Remove-Item -LiteralPath $old"), std::string::npos);
+}
+
+// Vestige's setup refuses while it is there, and a new version is still on trial.
+TEST(UpdateSwapScript, KeepsItsFolderUntilTheWatchIsOver)
+{
+    std::ifstream in(fs::path(VESTIGE_SOURCE_ROOT) / "engine/update/update_installer.cpp");
+    std::stringstream source;
+    source << in.rdbuf();
+    const std::string text = source.str();
+    const std::size_t swapped = text.find("Move-Item -LiteralPath $Staged");
+    const std::size_t watched = text.find("throw 'new build exited with an error'", swapped);
+    ASSERT_NE(watched, std::string::npos);
+    EXPECT_GT(text.find("Drop-Staging", swapped), watched);
 }
 
 }  // namespace

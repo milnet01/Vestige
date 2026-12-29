@@ -66,18 +66,13 @@ CarryResult carryUserFiles(const CarryPlan& plan, const std::filesystem::path& o
                            const std::filesystem::path& newDir,
                            const std::filesystem::path& tempDir, const StopSignal& stop);
 
-/// @brief Makes the planned links again in @a newDir. Returns false, and logs
-///        it, when one is not there afterwards: @a oldDir then holds the only
-///        copy of that link. A junction needs no rights; a Windows symbolic
-///        link does. Call it only once the update
-///        helper's watch is over: going back deletes the new folder, and that
-///        delete must not find a link to the user's other folders.
-bool carryLinks(const CarryPlan& plan, const std::filesystem::path& oldDir,
-                const std::filesystem::path& newDir);
-
-/// @brief Moves the planned links to @a newDir, for an uninstall, which deletes
-///        @a oldDir next. A move needs none of the rights Windows asks for to
-///        make a link. Returns true when each link is in @a newDir.
+/// @brief Moves the planned links to @a newDir; one whose place is taken goes to
+///        `your-files-from-<n>/`, as a file does. A move, because Windows does not
+///        let every account make a link. Returns false, and logs where the link
+///        pointed, when one is still in @a oldDir.
+///
+/// Call it only once nothing goes back to @a oldDir: that would delete the new
+/// folder, and the delete must not find a link to the user's other folders.
 bool moveLinks(const CarryPlan& plan, const std::filesystem::path& oldDir,
                const std::filesystem::path& newDir);
 

@@ -352,6 +352,7 @@ bool fsyncDirOf(const fs::path& anyFile)
 static bool g_forceFailureArmed = false;
 static Status g_forceFailureStatus = Status::TempWriteFailed;
 static int g_writesBeforeForcedFailure = 0;
+static bool g_forceFlushFailure = false;
 #endif
 
 } // namespace
@@ -367,9 +368,15 @@ void forceNextWriteFailure(Status status, int writesBefore)
     g_writesBeforeForcedFailure = writesBefore;
 }
 
+void forceNextFlushFailure()
+{
+    g_forceFlushFailure = true;
+}
+
 void clearForcedFailure()
 {
     g_forceFailureArmed  = false;
+    g_forceFlushFailure = false;
 }
 
 std::filesystem::path nextTempPath(const std::filesystem::path& targetPath)
@@ -379,6 +386,37 @@ std::filesystem::path nextTempPath(const std::filesystem::path& targetPath)
 
 } // namespace TestHooks
 #endif
+
+bool flushFile(const fs::path& path)
+{
+#ifdef VESTIGE_TEST_HOOKS
+    if (g_forceFlushFailure)
+    {
+        g_forceFlushFailure = false;
+        return false;
+    }
+#endif
+#ifdef _WIN32
+    const HANDLE file = ::CreateFileW(openable(path).c_str(), GENERIC_WRITE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+    const bool isFlushed = ::FlushFileBuffers(file) != 0;
+    ::CloseHandle(file);
+#else
+    const int file = ::open(path.c_str(), O_WRONLY | O_NOFOLLOW);
+    if (file < 0)
+    {
+        return false;
+    }
+    const bool isFlushed = ::fsync(file) == 0;
+    ::close(file);
+#endif
+    return isFlushed;
+}
 
 Status writeFile(const fs::path& givenPath, std::string_view contents)
 {

@@ -32,6 +32,7 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_version.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/atomic_write.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp
         ${CMAKE_SOURCE_DIR}/cmake/utf8_code_page.manifest)

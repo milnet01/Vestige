@@ -20,6 +20,14 @@ namespace fs = std::filesystem;
 namespace Vestige::Update
 {
 
+namespace
+{
+
+/// How long to try again where another program holds a file for a moment.
+constexpr std::chrono::milliseconds PATIENCE{1'000};
+
+}  // namespace
+
 void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal& stop,
                         std::chrono::milliseconds watchTime)
 {
@@ -27,13 +35,12 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     {
         return;
     }
-    // The Windows installers' mark (setup_folders.h). They put Vestige in `app`.
-    const fs::path outer = installDir.parent_path();
-    const bool isMarked =
-        installDir.filename() == "app" && readSetAsideMark(outer) != SetAsideMark::None;
-    if (isMarked && !isCompleteInstall(installDir))
+    // The Windows installers copy into `app` file by file, so it can be half-made.
+    // Setup then needs the previous version to go back to.
+    const bool isFromSetup = isInstallersFolder(installDir);
+    if (isFromSetup && !isCompleteInstall(installDir))
     {
-        Logger::warning("Setup was cut off; run it again to finish installing Vestige");
+        Logger::warning("Some of Vestige's own files are missing; run its setup again");
         return;
     }
     deleteDoneFolders(installDir, stop);
@@ -66,9 +73,9 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     }
     std::error_code ec;
     fs::remove_all(tempDir, ec);
-    if (isMarked && !stop.requested())
+    if (isFromSetup && !stop.requested())
     {
-        clearSetAsideMark(outer, std::chrono::seconds(1));
+        clearSetAsideMark(installDir.parent_path(), PATIENCE);
     }
 
     if (carried.empty() || !stop.waitFor(watchTime))
@@ -77,11 +84,10 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     }
     for (const auto& [oldDir, plan] : carried)
     {
-        if (!carryLinks(plan, oldDir, installDir))
-        {
-            continue;  // carryLinks has logged it; the next start tries again
-        }
-        if (!renameToDone(oldDir, installDir))
+        // A link that stays behind is logged with its target and goes too. Kept for
+        // it, the folder would bring files back that the user has since deleted.
+        moveLinks(plan, oldDir, installDir);
+        if (!renameToDone(oldDir, installDir, PATIENCE))
         {
             Logger::warning("Update: the previous version's folder is in use; the next start"
                             " deletes it");

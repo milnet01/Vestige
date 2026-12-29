@@ -303,6 +303,9 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     fs::create_directories(install.string() + ".update-0.1.70" );
     write(install.string() + ".update-0.1.70/vestige.exe", "x");
     fs::create_directories(m_root / "other.update-1");
+    fs::create_directories(m_root / "vestige.update-notes");
+    fs::create_directories(m_root / "vestige.update-failed");
+    fs::create_directories(m_root / "vestige.update-carry-12");
     for (const auto& entry : fs::directory_iterator(m_root))
     {
         setAge(entry.path(), std::chrono::hours(48));
@@ -325,6 +328,9 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     EXPECT_TRUE(fs::exists(install));
     EXPECT_TRUE(fs::exists(m_root / "notes.txt"));
     EXPECT_TRUE(fs::exists(m_root / "other.update-1"));
+    EXPECT_FALSE(fs::exists(m_root / "vestige.update-failed"));
+    EXPECT_FALSE(fs::exists(m_root / "vestige.update-carry-12"));
+    EXPECT_TRUE(fs::exists(m_root / "vestige.update-notes")) << "no name the updater gives";
 }
 
 // 3D_E-1552: opening a second Vestige while the first updates deleted the

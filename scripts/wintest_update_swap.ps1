@@ -45,6 +45,19 @@ $holdOpen = {
     $handle.Close()
 }
 
+# True when the update's own folder is still there while the new version is watched:
+# Vestige's setup takes it for the sign that an update is at work.
+$watchFolder = {
+    param([string]$started, [string]$stagingRoot)
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $deadline) {
+        try { if ([IO.File]::ReadAllText($started).Contains('new')) { break } } catch { }
+        Start-Sleep -Milliseconds 100
+    }
+    Start-Sleep -Seconds 4
+    Test-Path -LiteralPath $stagingRoot
+}
+
 # $newBehaviour: the new version's stand-in.txt; a fourth word is an option it
 # does not know, and exits with 2 when given.
 # $holdSeconds: how long another program holds a file of the new version open.
@@ -86,8 +99,11 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         Start-Sleep -Seconds 1
         $more += '-RunningExe', $short
     }
+    $watcher = $null
+    if ($swap -eq 'swap-new.ps1') { $watcher = Start-Job -ScriptBlock $watchFolder -ArgumentList "$base\started.txt", $stagingRoot }
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root $swap) -Install $install -Staged $staged -StagingRoot $stagingRoot @more
     Remove-Item Env:VESTIGE_RELAUNCH_ARGUMENTS
+    if ($watcher) { Check 'the update''s folder stays during the watch' ((Receive-Job $watcher -Wait -AutoRemoveJob) -eq $true) }
     $words = $newBehaviour.Split(' ')
     $fails = $words[2] -ne '0'
     $refusesAnOption = $words.Count -gt 3
@@ -117,7 +133,9 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         }
         if ($holdFile -eq 'assets\shaders\scene.vert') {
             Check 'the one file that could not go back is kept in .old' ((Get-Text "$install.old\$holdFile") -eq 'old shader')
-            Check 'nothing else is' (@(Get-ChildItem -LiteralPath "$install.old" -Recurse -File).Count -eq 1)
+            Check 'the note that says whose folder it is' (Test-Path -LiteralPath "$install.old\vestige-folder.txt")
+            Check 'nothing else is' (@(Get-ChildItem -LiteralPath "$install.old" -Recurse -File).Count -eq 2)
+            Check 'the note did not move with the files' (-not (Test-Path -LiteralPath "$install\vestige-folder.txt"))
         } else {
             Check 'nothing is left as .old' (-not (Test-Path -LiteralPath "$install.old"))
             Check 'the shader is the old one' ((Get-Text "$install\assets\shaders\scene.vert") -eq 'old shader')

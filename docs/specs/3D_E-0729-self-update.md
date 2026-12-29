@@ -246,7 +246,10 @@ any rename fails, the process cannot be created, or its last start exits within
 20 s with a non-zero code; then the helper puts `.old` back, deletes the staging
 folder and starts the old `vestige.exe` the same way. Windows will not rename a folder
 while a file in it is open, so the helper tries for 15 s, then moves the old
-files back one by one around the open one. The
+files back one by one around the open one. First it puts `vestige-folder.txt` in
+`.old`, which says whose folder it is once only that one file is left in it. It
+deletes the staging folder last, after the wait: that folder is how the Windows
+installers know that an update is at work (3D_E-S0803 §4.2). The
 editor exits once the helper has started. The helper never deletes a `.old` it
 finds: it renames it to a free `<install>.old-kept-<n>`. The helper starts
 with a hidden console, never `DETACHED_PROCESS`: without a console, Windows
@@ -267,25 +270,31 @@ seconds after the first frame:
    `assets/prefabs`, `assets/materials` and `assets/scenes`, one whose content
    differs from the new folder's.
 3. Each is copied to the same path, through a temporary folder
-   `<install>.update-carry-<random>` and read back. A path taken by other content is
+   `<install>.update-carry-<random>`, written through to the disk and read back,
+   since the original is deleted later. A path taken by other content is
    never overwritten: the file goes to `your-files-from-<n>/<path>` in the
    install folder, and the log names it. Links and junctions are not followed.
 4. The old folder is never changed before the helper's watch is over. After a
    further 40 s, a folder whose user files are all in the new one is renamed to
    `<install>.old-done-<n>` and deleted; a second start is a new process, which
-   counts from its own beginning. The folder's links are made again first. If a
-   file could not be copied, or a link not made (the log names it), the folder
-   stays and the next start tries again.
-5. A folder with such a name that holds neither `release-manifest.txt`,
-   `vestige.exe` nor `vestige-folder.txt` is not Vestige's and is left alone.
-   While the Windows installers' `set-aside.txt` lies beside an install folder
-   named `app`, 3D_E-S0803 §4.2 governs.
+   counts from its own beginning. The folder's links are moved first, by the same
+   rule as files. A link that cannot be moved is logged with its target and goes
+   with the folder, which would otherwise bring back, at every start, files the user
+   has since deleted. If a file could not be copied, the folder stays and the next
+   start tries again.
+5. A folder named exactly so is carried whatever it holds: one file that was held
+   open may be all of it.
+6. In an install folder named `app`, which the Windows installers fill file by
+   file, all this waits until every file its manifest lists is there: setup may
+   still need `app.old`. Then `vestige-setup.txt` is deleted too, if setup wrote it
+   (3D_E-S0803 §4.2).
 
 Closing the editor stops this work at once; the next start finishes it.
 
 **Leftovers.** `UpdateCleanup` first deletes what a failed or interrupted
-update left: `.vestige-update-*.part` beside the AppImage, `<install>.update-*`
-beside a Windows install. Only what last changed over a day ago goes, because
+update left: `.vestige-update-*.part` beside the AppImage, and beside a
+Windows install the folders named as the updater names them:
+`<install>.update-<version>`, `.update-carry-<number>` and `.update-failed`. Only what last changed over a day ago goes, because
 another running copy may be updating with a newer one.
 
 **Tarball and None.** No install. The dialog shows the notes and an *Open

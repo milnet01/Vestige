@@ -14,6 +14,7 @@
 #include "update/update_cleanup.h"
 #include "update/update_folders.h"
 #include "utils/asset_locator.h"
+#include "utils/atomic_write.h"
 #include "utils/sha256.h"
 
 #include "test_helpers.h"
@@ -381,14 +382,14 @@ TEST_F(SetupFoldersTest, WithoutTheMarkGoingBackChangesNothing_INV6)
     EXPECT_EQ(contentsOf(m_outer), before);
 }
 
-// The mark cannot be written: a folder with something in it has its name.
 TEST_F(SetupFoldersTest, AFailedSetAsidePutsEverythingBack_INV6)
 {
     copyVersion(m_app, "2");
     copyVersion(m_old, "1");
-    write(m_outer / SET_ASIDE_MARKER_NAME / "file", "in the way");
     const auto before = contentsOf(m_outer);
+    AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::TempWriteFailed);
     EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Failed);
+    AtomicWrite::TestHooks::clearForcedFailure();
     EXPECT_EQ(contentsOf(m_outer), before);
 }
 
@@ -820,7 +821,7 @@ TEST_F(SetupFoldersTest, AnotherProgramsOldFolderIsLeftAlone_INV14)
     for (const char* name : {"app.old", "app.old-kept-1"})
     {
         copyVersion(m_app, "1");
-        write(m_outer / name / "letters.txt", "not Vestige's");
+        write(m_outer / name / "other.exe", "not Vestige's");
         const auto before = contentsOf(m_outer);
         EXPECT_EQ(setAside(m_outer, m_host), SetupExit::NotVestige) << name;
         EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done) << name;
@@ -829,19 +830,53 @@ TEST_F(SetupFoldersTest, AnotherProgramsOldFolderIsLeftAlone_INV14)
     }
 }
 
+// The update helper went back file by file; one file was held open.
+TEST_F(SetupFoldersTest, AnOldFolderWithOnlyALeftoverIsCarried)
+{
+    copyVersion(m_app, "1");
+    write(m_old / "assets/prefabs/lamp.json", "my lamp");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "assets/prefabs/lamp.json"), "my lamp");
+}
+
+TEST_F(SetupFoldersTest, ALeftoverIsNoVersionToGoBackTo)
+{
+    write(m_old / "assets/prefabs/lamp.json", "my lamp");
+    ASSERT_TRUE(noteAsVestiges(m_old));
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "1");
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(exists(m_app));
+    EXPECT_EQ(read(m_old / "assets/prefabs/lamp.json"), "my lamp");
+}
+
+TEST_F(SetupFoldersTest, AFileOfTheUsersWithTheMarksNameRefuses)
+{
+    copyVersion(m_app, "2");
+    copyVersion(m_old, "1");
+    write(m_outer / SET_ASIDE_MARKER_NAME, "my notes");
+    const auto before = contentsOf(m_outer);
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::NotVestige);
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
 TEST_F(SetupFoldersTest, NoVerbTouchesAnotherProgramsFolders_INV14)
 {
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     copyVersion(m_app, "1");
-    write(m_outer / "app.old-kept-1/letters.txt", "not Vestige's");
+    write(m_outer / "app.old-kept-1/other.exe", "not Vestige's");
     write(m_outer / "app.old-done-1/letters.txt", "not Vestige's");
     write(m_outer / "app.update-notes.txt", "a file, not a folder");
     EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
-    EXPECT_FALSE(exists(m_app / "letters.txt"));
+    EXPECT_FALSE(exists(m_app / "other.exe"));
     ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
     fs::rename(m_app, m_old);
     EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Done);
-    EXPECT_TRUE(exists(m_outer / "app.old-kept-1/letters.txt"));
+    EXPECT_TRUE(exists(m_outer / "app.old-kept-1/other.exe"));
     EXPECT_TRUE(exists(m_outer / "app.old-done-1/letters.txt"));
     EXPECT_TRUE(exists(m_outer / "app.update-notes.txt"));
     EXPECT_FALSE(exists(m_old));
@@ -921,8 +956,8 @@ TEST_F(SetupFoldersTest, ARelativePathOrAnUnknownVerbTouchesNothing)
 TEST_F(SetupFoldersTest, AnUninstallWithoutUserFilesLeavesNothing)
 {
     copyVersion(m_app, "1");
-    write(m_outer / "app.update-2/half.zip", "a cut-off update");
-    fs::last_write_time(m_outer / "app.update-2", fs::file_time_type::clock::now() - 1h);
+    write(m_outer / "app.update-0.1.2/half.zip", "a cut-off update");
+    fs::last_write_time(m_outer / "app.update-0.1.2", fs::file_time_type::clock::now() - 1h);
     write(m_outer / "app.old-done-4/vestige.exe", "a delete cut short");
 
     ASSERT_EQ(runSetupVerb("set-aside", m_outer, m_host), SetupExit::Done);
@@ -1016,8 +1051,7 @@ TEST_F(SetupFoldersTest, ALinkInAppIsMovedNeverFollowed)
     EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
 }
 
-// Its place in the new version is taken by something else.
-TEST_F(SetupFoldersTest, ALinkThatCannotBeMadeAgainIsNotForgotten)
+TEST_F(SetupFoldersTest, ALinkWhosePlaceIsTakenIsKeptBeside)
 {
     write(m_root / "library/big.glb", "the user's own library");
     copyVersion(m_app, "1");
@@ -1025,11 +1059,12 @@ TEST_F(SetupFoldersTest, ALinkThatCannotBeMadeAgainIsNotForgotten)
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     copyVersion(m_app, "2");
     write(m_app / "linked", "a file of the new version");
-    EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Failed);
-    EXPECT_TRUE(exists(m_old / "linked"));
+    EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(isRealFolder(m_app / "your-files-from-1/linked"));
+    EXPECT_EQ(read(m_app / "your-files-from-1/linked/big.glb"), "the user's own library");
 }
 
-TEST_F(SetupFoldersTest, ALinkIsMadeAgainInTheNewVersion)
+TEST_F(SetupFoldersTest, ALinkIsMovedToTheNewVersion)
 {
     write(m_root / "library/big.glb", "the user's own library");
     copyVersion(m_app, "1");
@@ -1051,7 +1086,7 @@ TEST_F(SetupFoldersTest, AMarkThatIsALinkIsNotWrittenThrough)
     {
         GTEST_SKIP() << "this account may not make links: " << ec.message();
     }
-    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::NotVestige);
     EXPECT_EQ(read(m_root / "mine.txt"), "my notes");
 }
 
