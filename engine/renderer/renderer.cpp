@@ -3144,71 +3144,23 @@ static const std::array<PointShadowNames, MAX_POINT_SHADOW_LIGHTS>& getPointShad
     return names;
 }
 
-std::vector<Renderer::InstanceBatch> Renderer::buildInstanceBatchesStatic(
-    const std::vector<SceneRenderData::RenderItem>& items)
+size_t Renderer::groupIntoBatches(
+    const std::vector<SceneRenderData::RenderItem>& items,
+    const PrevWorldCache& prevWorldMatrices, BatchIndexMap& indexMap,
+    std::vector<InstanceBatch>& batches)
 {
-    std::unordered_map<BatchKey, size_t, BatchKeyHash> indexMap;
-    std::vector<InstanceBatch> batches;
-
-    for (const auto& item : items)
-    {
-        // Slice R2 routing fix (mirror of the live buildInstanceBatches): skinned/morphed
-        // items skip the index map so each forms its own single-instance batch and never
-        // takes the bind-pose instanced path. Pinned by test SkinnedMeshNeverInstanceBatched.
-        const bool isSkinnedOrMorphed =
-            (item.boneMatrices != nullptr || item.morphWeights != nullptr);
-
-        const bool mirrored = isMirrored(item.worldMatrix);
-        const BatchKey key{item.mesh, item.material, mirrored};
-        auto it = isSkinnedOrMorphed ? indexMap.end() : indexMap.find(key);
-        if (it != indexMap.end())
-        {
-            batches[it->second].modelMatrices.push_back(item.worldMatrix);
-            // Static (test) mirror has no prev-world cache → prev = current (zero motion).
-            batches[it->second].prevModelMatrices.push_back(item.worldMatrix);
-            batches[it->second].boneMatrixPtrs.push_back(item.boneMatrices);
-            batches[it->second].morphWeightPtrs.push_back(item.morphWeights);
-            batches[it->second].prevBoneMatrixPtrs.push_back(item.prevBoneMatrices);
-            batches[it->second].prevMorphWeightPtrs.push_back(item.prevMorphWeights);
-        }
-        else
-        {
-            if (!isSkinnedOrMorphed)
-            {
-                indexMap[key] = batches.size();
-            }
-            InstanceBatch batch;
-            batch.mesh = item.mesh;
-            batch.material = item.material;
-            batch.mirrored = mirrored;
-            batch.modelMatrices.push_back(item.worldMatrix);
-            batch.prevModelMatrices.push_back(item.worldMatrix);
-            batch.boneMatrixPtrs.push_back(item.boneMatrices);
-            batch.morphWeightPtrs.push_back(item.morphWeights);
-            batch.prevBoneMatrixPtrs.push_back(item.prevBoneMatrices);
-            batch.prevMorphWeightPtrs.push_back(item.prevMorphWeights);
-            batches.push_back(std::move(batch));
-        }
-    }
-
-    return batches;
-}
-
-void Renderer::buildInstanceBatches(
-    const std::vector<SceneRenderData::RenderItem>& items)
-{
-    m_batchIndexMap.clear();
-    m_batchIndexMap.reserve(items.size());
-    m_instanceBatchCount = 0;
+    indexMap.clear();
+    indexMap.reserve(items.size());
+    size_t batchCount = 0;
 
     for (const auto& item : items)
     {
         // Previous-frame world matrix for motion vectors (Slice R1): from the cache
         // keyed by entityId, or the current matrix if absent (first frame / new
         // spawn) → zero object motion, matching the deleted overlay's fallback.
-        auto prevIt = m_prevWorldMatrices.find(item.entityId);
+        auto prevIt = prevWorldMatrices.find(item.entityId);
         const glm::mat4 prevModel =
-            (prevIt != m_prevWorldMatrices.end()) ? prevIt->second.world : item.worldMatrix;
+            (prevIt != prevWorldMatrices.end()) ? prevIt->second.world : item.worldMatrix;
 
         // Slice R2 routing fix: skinned/morphed items must NEVER coalesce into an
         // instanced batch — the instanced path forces u_hasBones=false, so a shared
@@ -3223,55 +3175,55 @@ void Renderer::buildInstanceBatches(
         // set per draw, so it never shares a batch with an unmirrored one.
         const bool mirrored = isMirrored(item.worldMatrix);
         const BatchKey key{item.mesh, item.material, mirrored};
-        auto it = isSkinnedOrMorphed ? m_batchIndexMap.end() : m_batchIndexMap.find(key);
+        auto it = isSkinnedOrMorphed ? indexMap.end() : indexMap.find(key);
         // 3D_E-1210: the point-shadow faces cull whole batches by these bounds.
         // An item with no bounds is drawn everywhere, as the cascade cull does.
         const bool itemUnbounded = (item.worldBounds.getSize() == glm::vec3(0.0f));
-        if (it != m_batchIndexMap.end())
+        if (it != indexMap.end())
         {
-            InstanceBatch& existing = m_instanceBatches[it->second];
+            InstanceBatch& existing = batches[it->second];
             existing.unbounded = existing.unbounded || itemUnbounded;
             if (!itemUnbounded)
             {
                 existing.bounds.min = glm::min(existing.bounds.min, item.worldBounds.min);
                 existing.bounds.max = glm::max(existing.bounds.max, item.worldBounds.max);
             }
-            m_instanceBatches[it->second].modelMatrices.push_back(item.worldMatrix);
-            m_instanceBatches[it->second].prevModelMatrices.push_back(prevModel);
-            m_instanceBatches[it->second].boneMatrixPtrs.push_back(item.boneMatrices);
-            m_instanceBatches[it->second].morphWeightPtrs.push_back(item.morphWeights);
-            m_instanceBatches[it->second].prevBoneMatrixPtrs.push_back(item.prevBoneMatrices);
-            m_instanceBatches[it->second].prevMorphWeightPtrs.push_back(item.prevMorphWeights);
+            existing.modelMatrices.push_back(item.worldMatrix);
+            existing.prevModelMatrices.push_back(prevModel);
+            existing.boneMatrixPtrs.push_back(item.boneMatrices);
+            existing.morphWeightPtrs.push_back(item.morphWeights);
+            existing.prevBoneMatrixPtrs.push_back(item.prevBoneMatrices);
+            existing.prevMorphWeightPtrs.push_back(item.prevMorphWeights);
         }
         else
         {
-            size_t idx = m_instanceBatchCount;
+            size_t idx = batchCount;
             // Register in the index map only for non-skinned/morphed items (see above).
             if (!isSkinnedOrMorphed)
             {
-                m_batchIndexMap[key] = idx;
+                indexMap[key] = idx;
             }
 
-            if (idx < m_instanceBatches.size())
+            if (idx < batches.size())
             {
                 // Reuse existing batch (retains modelMatrices capacity)
-                m_instanceBatches[idx].mesh = item.mesh;
-                m_instanceBatches[idx].material = item.material;
-                m_instanceBatches[idx].mirrored = mirrored;
-                m_instanceBatches[idx].bounds = item.worldBounds;
-                m_instanceBatches[idx].unbounded = itemUnbounded;
-                m_instanceBatches[idx].modelMatrices.clear();
-                m_instanceBatches[idx].modelMatrices.push_back(item.worldMatrix);
-                m_instanceBatches[idx].prevModelMatrices.clear();
-                m_instanceBatches[idx].prevModelMatrices.push_back(prevModel);
-                m_instanceBatches[idx].boneMatrixPtrs.clear();
-                m_instanceBatches[idx].boneMatrixPtrs.push_back(item.boneMatrices);
-                m_instanceBatches[idx].morphWeightPtrs.clear();
-                m_instanceBatches[idx].morphWeightPtrs.push_back(item.morphWeights);
-                m_instanceBatches[idx].prevBoneMatrixPtrs.clear();
-                m_instanceBatches[idx].prevBoneMatrixPtrs.push_back(item.prevBoneMatrices);
-                m_instanceBatches[idx].prevMorphWeightPtrs.clear();
-                m_instanceBatches[idx].prevMorphWeightPtrs.push_back(item.prevMorphWeights);
+                batches[idx].mesh = item.mesh;
+                batches[idx].material = item.material;
+                batches[idx].mirrored = mirrored;
+                batches[idx].bounds = item.worldBounds;
+                batches[idx].unbounded = itemUnbounded;
+                batches[idx].modelMatrices.clear();
+                batches[idx].modelMatrices.push_back(item.worldMatrix);
+                batches[idx].prevModelMatrices.clear();
+                batches[idx].prevModelMatrices.push_back(prevModel);
+                batches[idx].boneMatrixPtrs.clear();
+                batches[idx].boneMatrixPtrs.push_back(item.boneMatrices);
+                batches[idx].morphWeightPtrs.clear();
+                batches[idx].morphWeightPtrs.push_back(item.morphWeights);
+                batches[idx].prevBoneMatrixPtrs.clear();
+                batches[idx].prevBoneMatrixPtrs.push_back(item.prevBoneMatrices);
+                batches[idx].prevMorphWeightPtrs.clear();
+                batches[idx].prevMorphWeightPtrs.push_back(item.prevMorphWeights);
             }
             else
             {
@@ -3287,11 +3239,27 @@ void Renderer::buildInstanceBatches(
                 batch.morphWeightPtrs.push_back(item.morphWeights);
                 batch.prevBoneMatrixPtrs.push_back(item.prevBoneMatrices);
                 batch.prevMorphWeightPtrs.push_back(item.prevMorphWeights);
-                m_instanceBatches.push_back(std::move(batch));
+                batches.push_back(std::move(batch));
             }
-            m_instanceBatchCount++;
+            batchCount++;
         }
     }
+    return batchCount;
+}
+
+void Renderer::buildInstanceBatches(const std::vector<SceneRenderData::RenderItem>& items)
+{
+    m_instanceBatchCount =
+        groupIntoBatches(items, m_prevWorldMatrices, m_batchIndexMap, m_instanceBatches);
+}
+
+std::vector<Renderer::InstanceBatch> Renderer::buildInstanceBatchesStatic(
+    const std::vector<SceneRenderData::RenderItem>& items)
+{
+    std::vector<InstanceBatch> batches;
+    BatchIndexMap indexMap;
+    groupIntoBatches(items, PrevWorldCache{}, indexMap, batches);
+    return batches;
 }
 
 void Renderer::rebindSceneFbo()

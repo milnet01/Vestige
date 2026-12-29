@@ -54,6 +54,7 @@ add_executable(vestige_tests
     test_contact_shadow_steps.cpp
     test_hdr_nan_guards.cpp
     test_motion_vectors_mrt.cpp
+    test_motion_combine_shader.cpp
     test_scene_attachments.cpp
     test_tangent_calc.cpp
     test_light_probe_uninitialized.cpp

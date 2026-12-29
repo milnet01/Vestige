@@ -13,6 +13,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
+
 using namespace Vestige;
 
 namespace
@@ -48,6 +50,17 @@ TEST(UIWorldProjection, PointDirectlyAheadIsCentred)
     ASSERT_TRUE(r.visible);
     EXPECT_NEAR(r.screenPos.x, 960.0f, 1.0f);
     EXPECT_NEAR(r.screenPos.y, 540.0f, 1.0f);
+}
+
+// The centre is the same mirrored or upside down; this point is not.
+TEST(UIWorldProjection, APointUpAndToTheRightIsDrawnUpAndToTheRight)
+{
+    const auto r = projectWorldToScreen(glm::vec3(1, 1, -5), makeViewProj(), 1920, 1080);
+    ASSERT_TRUE(r.visible);
+    // 540 pixels are the tangent of 30 degrees; the point is 1/5 off the axis each way.
+    const float offset = 540.0f * 0.2f / std::tan(glm::radians(30.0f));
+    EXPECT_NEAR(r.screenPos.x, 960.0f + offset, 0.1f);
+    EXPECT_NEAR(r.screenPos.y, 540.0f - offset, 0.1f);
 }
 
 TEST(UIWorldProjection, OffscreenLeftIsCulled)
