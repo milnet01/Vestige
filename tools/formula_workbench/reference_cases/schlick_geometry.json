@@ -1,5 +1,5 @@
 {
-  "$comment": "Reference case for schlick_geometry (G1 = NdotV / (NdotV*(1-k) + k)), the Schlick-GGX geometry term. Single coefficient k. k appears in the denominator on both a constant and an NdotV-scaled term, which makes a cold-start LM search ill-conditioned (it diverges with 'lambda exceeded maximum'). So — like aerodynamic_drag — the canonical value equals the library default: the fit starts on the answer and the test asserts it holds the knee across the sweep.",
+  "$comment": "Reference case for schlick_geometry (G1 = NdotV / (NdotV*(1-k) + k)), the Schlick-GGX geometry term. Single coefficient k. k appears in the denominator, so a k below zero puts a pole inside the sweep and a fit started there cannot cross it (from k = -3 it fails with 'lambda exceeded maximum'). So — like aerodynamic_drag — the canonical value equals the library default: the fit starts on the answer and the test asserts it holds the knee across the sweep.",
 
   "formula_name": "schlick_geometry",
 

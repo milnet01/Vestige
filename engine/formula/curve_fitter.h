@@ -161,12 +161,32 @@ private:
                                 const std::vector<std::string>& coeffNames,
                                 const std::vector<float>& coeffValues,
                                 float step,
-                                std::vector<float>& jacobian);
+                                std::vector<float>& jacobian,
+                                float relativeStep = 0.0f);
+
+    /// @brief How far computeJacobian moves a coefficient of this value: `step`,
+    /// or `relativeStep` of the value where that is more.
+    static float finiteDifferenceStep(float value, float step, float relativeStep);
 
     /// @brief Solves Ax = b for a small symmetric system via Gaussian elimination.
     /// @return True if the system was solved successfully.
-    static bool solveLinearSystem(std::vector<float> A, std::vector<float> b,
-                                 int n, std::vector<float>& x);
+    static bool solveLinearSystem(std::vector<double> A, std::vector<double> b,
+                                  int n, std::vector<double>& x);
+
+    /// @brief Whether no step can lower the error by an amount worth having.
+    /// False when that cannot be told: the predictions do not show a change of
+    /// some coefficient, or cannot separate two of them.
+    /// @param weights Empty for equal weights.
+    /// @param currentError Weighted sum of squared residuals.
+    /// @param smallestGain A gain of this size is float rounding.
+    static bool isAtBottom(const ExprNode& expr,
+                           const std::vector<DataPoint>& data,
+                           const std::vector<float>& weights,
+                           const std::vector<std::string>& coeffNames,
+                           const std::vector<float>& coeffValues,
+                           const std::vector<float>& residuals,
+                           const FitConfig& config,
+                           double currentError, double smallestGain);
 };
 
 } // namespace Vestige
