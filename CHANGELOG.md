@@ -31,6 +31,12 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-29 Added — a street with walking people
+
+- **`--street-demo[=COUNT]` opens a market street with up to 200 walking people, 20 if you give no number.** (3D_E-1843)
+
+- **`--profile-log` also shows the processor time of the shadow pass.** (3D_E-1843)
+
 ### 2026-12-29 Changed — check your figures, lights and cameras
 
 - **Changed**: check scenes you made with 0.1.79 or earlier:
