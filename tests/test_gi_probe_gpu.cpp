@@ -526,9 +526,18 @@ TEST_F(GiProbeGpuTest, CascadedShadowFboCompleteWithFlux)
 
     EXPECT_NE(csm.fluxTextureArray(), 0u) << "flux texture array not created";
 
-    csm.beginCascade(0);   // binds the FBO + attaches depth & flux layer 0
+    // Layer 1: layer 0 is what the constructor attached.
+    csm.beginCascade(1);
     EXPECT_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE)
         << "CSM FBO incomplete with flux attachment";
+    GLint texture = 0;
+    GLint layer = -1;
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                          GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &texture);
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                          GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER, &layer);
+    EXPECT_EQ(static_cast<GLuint>(texture), csm.fluxTextureArray());
+    EXPECT_EQ(layer, 1) << "the second cascade's flux goes to another cascade's layer";
     csm.endCascade();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }

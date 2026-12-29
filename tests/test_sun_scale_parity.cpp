@@ -21,6 +21,7 @@
 namespace
 {
 
+using Vestige::Test::extractGlslFunction;
 using Vestige::Test::readShaderFile;
 
 /// The code on @p line with any trailing // comment removed.
@@ -32,9 +33,11 @@ std::string codeOf(const std::string& line)
 }  // namespace
 
 // Every line that lights a surface colour with a light's colour divides by PI.
+// The PBR functions of scene.frag.glsl hold the light's colour in `radiance`.
 TEST(SunScaleParity, EverySurfaceShaderDividesDiffuseLightByPi)
 {
-    const std::regex lightColour("u_lightColor|u_(dirLight|pointLights|spotLights)_diffuse");
+    const std::regex lightColour("u_lightColor|u_(dirLight|pointLights|spotLights)_diffuse"
+                                 "|\\bradiance\\b");
     const std::regex surfaceColour("\\b(albedo|base|baseColor)\\b");
 
     for (const char* name : {"scene.frag.glsl", "terrain.frag.glsl", "grass.frag.glsl",
@@ -53,6 +56,14 @@ TEST(SunScaleParity, EverySurfaceShaderDividesDiffuseLightByPi)
             }
         }
         EXPECT_GT(litLines, 0) << name << " has no line this test recognises";
+    }
+
+    // One such line in each PBR light: renaming `radiance` must not hide them.
+    for (const char* function : {"calcDirectionalLightPBR", "calcPointLightPBR", "calcSpotLightPBR"})
+    {
+        const std::string code = extractGlslFunction(readShaderFile("scene.frag.glsl"), function);
+        EXPECT_TRUE(std::regex_search(code, std::regex("\\balbedo\\b[^\\n]*\\bradiance\\b")))
+            << function << " lights its surface in a way this test does not recognise";
     }
 }
 

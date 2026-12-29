@@ -94,6 +94,7 @@ void setUniform(GLuint prog, const std::string& name, const UniformValue& v)
         else if constexpr (std::is_same_v<T, glm::vec2>)    glUniform2f (loc, x.x, x.y);
         else if constexpr (std::is_same_v<T, glm::vec3>)    glUniform3f (loc, x.x, x.y, x.z);
         else if constexpr (std::is_same_v<T, glm::vec4>)    glUniform4f (loc, x.x, x.y, x.z, x.w);
+        else if constexpr (std::is_same_v<T, glm::mat4>)    glUniformMatrix4fv(loc, 1, GL_FALSE, &x[0][0]);
     }, v);
 }
 
@@ -286,6 +287,31 @@ std::string extractGlslFunction(const std::string& src,
 
     ADD_FAILURE() << "function not found in shader source: " << fnName;
     return {};
+}
+
+std::string extractGlslConstFloat(const std::string& src, const std::string& name)
+{
+    const std::string decl = "const float " + name;
+    const size_t start = src.find(decl);
+    const size_t end = (start == std::string::npos) ? std::string::npos : src.find(';', start);
+    if (end == std::string::npos)
+    {
+        ADD_FAILURE() << "no file-scope '" << decl << " ...;' in shader source";
+        return {};
+    }
+    return src.substr(start, end - start + 1) + "\n";
+}
+
+std::string withInputAsUniform(std::string src, const std::string& type, const std::string& name)
+{
+    const std::string declaration = type + " " + name + ";";
+    const size_t at = src.find("\nin " + declaration);
+    if (at == std::string::npos)
+    {
+        ADD_FAILURE() << "no 'in " << declaration << "' in shader source";
+        return src;
+    }
+    return src.replace(at + 1, 2, "uniform");
 }
 
 }  // namespace Vestige::Test

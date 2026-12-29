@@ -12,14 +12,17 @@
 /// (its own fragment shader is edited alongside) while the shadow program
 /// fails to link at runtime — `GrassRenderer::init` logs a warning, the field
 /// keeps drawing, and the shadows simply stop existing. No build error, no
-/// test failure, no crash. The GLSL text is therefore the spec, exactly as the
-/// Sh2/Sh3 cloth parity tests treat it (tests/CMakeLists.txt VESTIGE_SHADER_DIR
-/// — no GL context in this binary).
+/// test failure, no crash. For the names, the GLSL text is therefore the spec,
+/// as in the Sh2/Sh3 cloth parity tests. What the caster writes is read back
+/// from the shader itself.
 
+#include "gl_test_fixture.h"
 #include "shader_parity_helpers.h"
 
+#include <glm/glm.hpp>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <regex>
 #include <string>
 
@@ -68,16 +71,30 @@ TEST(GrassShadowParity, CasterInputsAreProducedByTheSharedVertexShader)
 // The caster writes the RSM flux attachment the directional shadow map's MRT
 // expects (the shadow_depth.frag contract, Phase 13 G1) — a caster that writes
 // depth but no flux leaves a hole in the world-space GI inject pass.
-TEST(GrassShadowParity, CasterWritesTheRsmFluxAttachment)
-{
-    const std::string frag = readShaderFile("grass_shadow.frag.glsl");
-    ASSERT_FALSE(frag.empty());
+class GrassShadowCasterTest : public Vestige::Test::GLTestFixture {};
 
-    EXPECT_NE(frag.find("layout(location = 0) out vec4 fluxOut;"), std::string::npos)
-        << "grass_shadow.frag.glsl must declare the RSM flux output at location 0, "
-           "like foliage_shadow.frag.glsl and tree_shadow.frag.glsl do";
-    EXPECT_NE(frag.find("u_lightRadiance"), std::string::npos);
-    EXPECT_NE(frag.find("u_lightDir"), std::string::npos);
+TEST_F(GrassShadowCasterTest, CasterWritesTheRsmFluxAttachment)
+{
+    using namespace Vestige::Test;
+    ShaderProgram caster(withInputAsUniform(
+        withInputAsUniform(readShaderFile("grass_shadow.frag.glsl"), "vec3", "v_normal"),
+        "vec3", "v_tint"));
+    ASSERT_TRUE(caster.valid());
+
+    const glm::vec3 tint(0.2f, 0.5f, 0.1f);
+    const glm::vec3 radiance(3.0f, 2.0f, 1.0f);
+    // The light falls straight down on a blade whose normal leans 60 degrees: half of it.
+    const glm::vec4 flux = caster.run({
+        {"v_normal", glm::vec3(std::sqrt(3.0f), 1.0f, 0.0f)},
+        {"v_tint", tint},
+        {"u_lightRadiance", radiance},
+        {"u_lightDir", glm::vec3(0.0f, -2.0f, 0.0f)},
+    });
+    const glm::vec3 expected = tint * radiance * 0.5f;
+    EXPECT_NEAR(flux.r, expected.r, 1e-5f);
+    EXPECT_NEAR(flux.g, expected.g, 1e-5f);
+    EXPECT_NEAR(flux.b, expected.b, 1e-5f);
+    EXPECT_EQ(flux.a, 1.0f) << "the flux is not marked as covered";
 }
 
 // Grass blades are real opaque geometry, not alpha-cut cards. The absence of
