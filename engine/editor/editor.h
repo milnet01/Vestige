@@ -222,6 +222,11 @@ public:
     /// @param isHovered The viewport window is the one under the mouse.
     void setViewportArea(const glm::vec2& min, const glm::vec2& max, bool isHovered);
 
+    /// @brief Draws the selected entity's move, turn or scale handles over the
+    ///        scene's picture, and lets the mouse drag them. Draws none while a
+    ///        tool acts on clicks. Call inside the viewport's window.
+    void drawGizmo(Camera* camera, Scene* scene);
+
     /// @brief Returns true if a pick request is pending this frame.
     bool isPickRequested() const;
 
@@ -432,7 +437,6 @@ private:
     glm::ivec2 screenToFbo(const glm::vec2& screen) const;
     void processPlacementTool(const Ray& ray, Scene& scene, ResourceManager& resources,
                               const Terrain* shownTerrain);
-    void drawGizmo(Camera* camera, Scene* scene);
     void drawGizmoOverlay();
 
     /// @brief Draws ImGui at the UI scale setting or, with none chosen, at the
@@ -556,6 +560,7 @@ private:
 
     bool m_quitRequested = false;  ///< See takeQuitRequest().
     ViewportMouse m_viewportMouse;
+    bool m_isToolWaiting = false;  ///< A tool acted on viewport clicks this frame.
     EditorTool m_activeTool = EditorTool::NONE;
     ToolPick m_toolPick;
     glm::ivec2 m_fboSize{1};  ///< Render target size, from processViewportClick().

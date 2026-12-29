@@ -2172,7 +2172,8 @@ void Editor::processViewportClick(int fboWidth, int fboHeight, const Terrain* sh
     input.isAltHeld = io.KeyAlt;
     input.isOverGizmo = m_gizmoActive;
     input.isGizmoDragged = m_gizmoActive && m_gizmoDrag.isDragging();
-    input.isToolWaiting = isToolWaitingForClick(shownTerrain);
+    m_isToolWaiting = isToolWaitingForClick(shownTerrain);
+    input.isToolWaiting = m_isToolWaiting;
     m_viewportMouse.update(input);
 
     // --- Start a drag on LMB press in viewport ---
@@ -2294,7 +2295,9 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
         return;
     }
 
-    Entity* entity = m_selection.getPrimaryEntity(*scene);
+    // A tool that acts on clicks needs the ones on the handles too: without
+    // this, a stroke that starts there moves the selected entity instead.
+    Entity* entity = m_isToolWaiting ? nullptr : m_selection.getPrimaryEntity(*scene);
     if (!entity)
     {
         m_gizmoDrag.selectionLost();

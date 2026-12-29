@@ -29,6 +29,7 @@
 
 #include <gtest/gtest.h>
 #include <imgui.h>
+#include <ImGuizmo.h>
 
 #include <algorithm>
 #include <functional>
@@ -94,6 +95,7 @@ protected:
     void frame()
     {
         ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
         m_editor.processViewportClick(kWidth, kHeight, m_shownTerrain);
         m_editor.processTools(m_camera, &m_scene, m_shownTerrain, 1.0f / 60.0f);
         if (m_afterRender)
@@ -108,6 +110,7 @@ protected:
         ImGui::Begin("Viewport", nullptr, flags);
         m_editor.setViewportArea(glm::vec2(0.0f), glm::vec2(size.x, size.y),
                                  ImGui::IsWindowHovered());
+        m_editor.drawGizmo(&m_camera, &m_scene);
         ImGui::End();
         ImGui::SetNextWindowPos(ImVec2(size.x, 0.0f));
         ImGui::SetNextWindowSize(ImVec2(300.0f, size.y));
@@ -491,6 +494,87 @@ TEST_F(EditorViewportToolsTest, ADragPaintsTilesAsOneUndoStep_1361)
     EXPECT_EQ(painted(), 6u);
     EXPECT_TRUE(m_editor.cancelPlacementTool());
     EXPECT_FALSE(panel.isPainting());
+}
+
+// The selected map's handles stand on its corner, over cell (0, 0).
+TEST_F(EditorViewportToolsTest, AStrokeFromTheFirstCellPaintsInsteadOfMovingTheMap_1361)
+{
+    const glm::vec3 corner(-4.0f, 1.0f, -1.0f);
+    Entity* map = m_scene.createEntity("Map");
+    map->transform.position = corner;
+    m_scene.update(0.0f);
+    auto* tilemap = map->addComponent<TilemapComponent>();
+    tilemap->addLayer("Ground", 8, 4);
+    tilemap->tileDefs.resize(3);
+    m_editor.getSelection().select(map->getId());
+
+    TilemapPanel& panel = m_editor.getTilemapPanel();
+    panel.setVisible(true);
+    m_afterRender = [&]()
+    { panel.draw(&m_scene, &m_editor.getSelection(), &m_editor.getCommandHistory()); };
+    panel.setActiveTileId(2);
+    panel.setPainting(true);
+    frame();
+    ImGui::SetWindowPos("Tilemap", ImVec2(410.0f, 0.0f));  // off the viewport
+    ImGui::SetWindowSize("Tilemap", ImVec2(280.0f, 390.0f));
+    frame();
+    frame();
+
+    const glm::vec2 first = onScreen(corner + glm::vec3(0.3f, 0.3f, 0.0f));
+    const glm::vec2 last = onScreen(corner + glm::vec3(5.3f, 0.3f, 0.0f));
+    press(first);
+    drag(first, last);
+    release();
+    EXPECT_EQ(map->transform.position, corner) << "the map moved";
+    for (int col = 0; col <= 5; ++col)
+    {
+        EXPECT_EQ(tilemap->layers[0].get(col, 0), 2) << "column " << col;
+    }
+
+    // With the brush away, the same drag does move the map.
+    panel.setPainting(false);
+    frame();
+    press(first);
+    drag(first, last);
+    release();
+    EXPECT_NE(map->transform.position, corner);
+}
+
+TEST_F(EditorViewportToolsTest, AToolGetsTheClicksOnTheSelectedThingsHandles_1361)
+{
+    showFlatTerrain();
+    const std::vector<float> flat = m_terrain.getHeights();
+    const glm::vec3 middle(0.0f, 0.0f, 0.0f);
+    Entity* thing = m_scene.createEntity("Thing");
+    m_scene.update(0.0f);
+    m_editor.getSelection().select(thing->getId());
+    const glm::vec2 onHandle = onScreen(middle) + glm::vec2(2.0f, -2.0f);
+    const auto dragHandle = [&]()
+    {
+        frame();
+        press(onHandle);
+        drag(onHandle, onHandle + glm::vec2(40.0f, 0.0f));
+        release();
+    };
+
+    turnOnPlantBrush();
+    dragHandle();
+    EXPECT_GT(m_foliage.getTotalFoliageCount(), 0) << "the plant brush";
+    EXPECT_EQ(thing->transform.position, middle) << "the plant brush";
+
+    m_editor.getTerrainBrush().setEnabled(true);
+    dragHandle();
+    EXPECT_NE(m_terrain.getHeights(), flat) << "the terrain brush";
+    EXPECT_EQ(thing->transform.position, middle) << "the terrain brush";
+
+    m_editor.getWallTool().activate();
+    dragHandle();
+    EXPECT_NE(m_editor.getWallTool().getState(), WallTool::State::WAITING_START);
+    EXPECT_EQ(thing->transform.position, middle) << "the wall tool";
+
+    ASSERT_TRUE(m_editor.cancelPlacementTool());
+    dragHandle();
+    EXPECT_NE(thing->transform.position, middle) << "the handles are back";
 }
 
 TEST_F(EditorToolPickTest, TheRulerReadsAWallsHeight_1666)
