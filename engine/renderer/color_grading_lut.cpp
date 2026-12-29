@@ -9,6 +9,7 @@
 #include "core/logger.h"
 
 #include <algorithm>
+#include <system_error>
 
 namespace Vestige
 {
@@ -85,28 +86,62 @@ void ColorGradingLut::initialize()
     Logger::info("Color grading: " + std::to_string(m_presets.size()) + " LUT presets loaded");
 }
 
-bool ColorGradingLut::loadCubeFile(const std::string& filePath, const std::string& name)
+std::string colorGradeLoadMessage(ColorGradeLoad result, const std::string& name)
 {
-    CubeData data = CubeLoader::load(filePath);
+    switch (result)
+    {
+        case ColorGradeLoad::LOADED:
+            return "Loaded and in use: " + name;
+        case ColorGradeLoad::LOADED_OTHER_RANGE:
+            return "Loaded and in use: " + name
+                + "\nIts colours will be off: the file's input range is not 0 to 1.";
+        case ColorGradeLoad::FAILED:
+            break;
+    }
+    return "Not loaded. The console says why.";
+}
+
+ColorGradeLoad ColorGradingLut::loadCubeFile(const std::string& filePath, const std::string& name,
+                                             CubeFileSource source)
+{
+    CubeData data = CubeLoader::load(filePath, source);
     if (data.size == 0)
     {
-        return false;
+        return ColorGradeLoad::FAILED;
     }
 
     GLuint texId = createTexture3D(data.rgbaData, data.size);
     if (texId == 0)
     {
-        return false;
+        return ColorGradeLoad::FAILED;
     }
 
     LutPreset preset;
+    // One form for one file, however the path to it was written.
+    std::error_code error;
+    preset.file = std::filesystem::weakly_canonical(filePath, error);
+    if (error)
+    {
+        preset.file = filePath;
+    }
     preset.name = name.empty() ? (data.title.empty() ? filePath : data.title) : name;
     preset.textureId = texId;
     preset.size = data.size;
-    m_presets.push_back(preset);
+    const auto place = std::find_if(m_presets.begin(), m_presets.end(),
+        [&preset](const LutPreset& other) { return other.file == preset.file; });
+    m_currentPreset = static_cast<int>(place - m_presets.begin());
+    if (place == m_presets.end())
+    {
+        m_presets.push_back(preset);
+    }
+    else
+    {
+        glDeleteTextures(1, &place->textureId);
+        *place = preset;
+    }
 
     Logger::info("Color grading: loaded external LUT '" + preset.name + "'");
-    return true;
+    return data.hasOtherInputRange ? ColorGradeLoad::LOADED_OTHER_RANGE : ColorGradeLoad::LOADED;
 }
 
 void ColorGradingLut::bind(unsigned int unit) const
@@ -126,11 +161,6 @@ void ColorGradingLut::nextPreset()
         return;
     }
     m_currentPreset = (m_currentPreset + 1) % static_cast<int>(m_presets.size());
-}
-
-void ColorGradingLut::selectNewestPreset()
-{
-    m_currentPreset = std::max(0, static_cast<int>(m_presets.size()) - 1);
 }
 
 std::string ColorGradingLut::getCurrentPresetName() const

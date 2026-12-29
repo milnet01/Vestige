@@ -461,7 +461,7 @@ private:
     bool m_bakeGiRequested = false;            ///< Tools > Bake Global Illumination.
     bool m_fullscreenViewport = false; ///< Hide all panels for clean viewport.
 
-    // Render > Load Color Grade: the .cube file's path and why it did not load.
+    // Render > Load Color Grade: the .cube file's path and how loading it ended.
     char m_colorGradePath[512] = "";
     std::string m_colorGradeMessage;
 

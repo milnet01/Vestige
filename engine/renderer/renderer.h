@@ -52,6 +52,8 @@ namespace Vestige
 {
 
 class ParticleRenderer;
+enum class ColorGradeLoad;
+enum class CubeFileSource;
 
 /// @brief Manages OpenGL rendering state and draw operations.
 class Renderer
@@ -366,9 +368,12 @@ public:
     float getColorGradingIntensity() const;
 
     /// @brief Loads an external .cube LUT file as a preset, selects it and
-    ///        turns color grading on. False, with nothing changed, if the file
-    ///        cannot be read.
-    bool loadColorGradingLut(const std::string& filePath, const std::string& name);
+    ///        turns color grading on. Loading the same file again replaces its
+    ///        preset. Nothing changes if the file cannot be read.
+    /// @param source Who named the file: only a path the user chose may lie
+    ///        outside the asset folders.
+    ColorGradeLoad loadColorGradingLut(const std::string& filePath, const std::string& name,
+                                       CubeFileSource source);
 
     /// @brief Enables or disables the directional light.
     void setDirectionalLightEnabled(bool isEnabled);

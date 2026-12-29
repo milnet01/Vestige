@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <sstream>
 
 namespace Vestige
@@ -31,6 +32,38 @@ std::vector<std::filesystem::path>& cubeSandboxRoots()
 /// only ~63 MB of text. The cap leaves room for verbose comments while
 /// rejecting multi-GB OOM-style inputs.
 constexpr std::uintmax_t kCubeMaxBytes = 128ULL * 1024ULL * 1024ULL;
+
+/// Whether a line that gives the file's input range gives 0 to 1. Empty for
+/// any other line.
+std::optional<bool> isZeroToOneRangeLine(const std::string& line)
+{
+    struct RangeLine
+    {
+        const char* keyword;
+        std::vector<float> zeroToOne;
+    };
+    // The last one is DaVinci Resolve's: one range for all three channels.
+    static const std::vector<RangeLine> rangeLines = {
+        {"DOMAIN_MIN", {0.0f, 0.0f, 0.0f}},
+        {"DOMAIN_MAX", {1.0f, 1.0f, 1.0f}},
+        {"LUT_3D_INPUT_RANGE", {0.0f, 1.0f}},
+    };
+    for (const RangeLine& rangeLine : rangeLines)
+    {
+        if (line.rfind(rangeLine.keyword, 0) != 0)
+        {
+            continue;
+        }
+        std::istringstream values(line.substr(std::string(rangeLine.keyword).size()));
+        return std::all_of(rangeLine.zeroToOne.begin(), rangeLine.zeroToOne.end(),
+            [&values](float expected)
+            {
+                float value = expected;
+                return !(values >> value) || value == expected;
+            });
+    }
+    return std::nullopt;
+}
 }  // namespace
 
 void CubeLoader::setSandboxRoots(std::vector<std::filesystem::path> roots)
@@ -43,13 +76,13 @@ const std::vector<std::filesystem::path>& CubeLoader::getSandboxRoots()
     return cubeSandboxRoots();
 }
 
-CubeData CubeLoader::load(const std::string& filePath)
+CubeData CubeLoader::load(const std::string& filePath, CubeFileSource source)
 {
     CubeData result;
 
     // D3: path sandbox. Empty roots = sandbox disabled.
     const auto& roots = cubeSandboxRoots();
-    if (!roots.empty())
+    if (!roots.empty() && source == CubeFileSource::PROJECT)
     {
         auto canon = PathSandbox::validateInsideRoots(
             std::filesystem::path(filePath), roots);
@@ -128,16 +161,11 @@ CubeData CubeLoader::load(const std::string& filePath)
             continue;
         }
 
-        const bool isDomainMax = line.rfind("DOMAIN_MAX", 0) == 0;
-        if (isDomainMax || line.rfind("DOMAIN_MIN", 0) == 0)
+        if (const std::optional<bool> isZeroToOne = isZeroToOneRangeLine(line))
         {
-            // The shader looks colours up in 0 to 1, whatever the file asks for.
-            std::istringstream iss(line.substr(10));
-            const float expected = isDomainMax ? 1.0f : 0.0f;
-            glm::vec3 limit(expected);
-            iss >> limit.r >> limit.g >> limit.b;
-            if (limit != glm::vec3(expected))
+            if (!*isZeroToOne)
             {
+                result.hasOtherInputRange = true;
                 Logger::warning("CubeLoader: " + filePath + " has an input range other than 0 to 1 ("
                     + line + "), which is not supported; its colours will be off");
             }

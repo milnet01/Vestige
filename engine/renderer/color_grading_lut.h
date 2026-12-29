@@ -8,6 +8,7 @@
 #include <glad/gl.h>
 #include <glm/glm.hpp>
 
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -21,7 +22,21 @@ struct LutPreset
     std::string name;
     GLuint textureId = 0;
     int size = 0;
+    std::filesystem::path file;  ///< The .cube file it came from; empty for a built-in one.
 };
+
+enum class CubeFileSource;
+
+/// @brief How loading a .cube file ended.
+enum class ColorGradeLoad
+{
+    FAILED,             ///< Nothing changed; the log says why.
+    LOADED,
+    LOADED_OTHER_RANGE  ///< In use, but made for colours outside 0 to 1, so its colours are off.
+};
+
+/// @brief What to tell the user who loaded the look @p name.
+std::string colorGradeLoadMessage(ColorGradeLoad result, const std::string& name);
 
 /// @brief Manages 3D LUT textures for color grading post-processing.
 class ColorGradingLut
@@ -39,17 +54,16 @@ public:
     /// @brief Generates the neutral LUT and built-in presets.
     void initialize();
 
-    /// @brief Loads a .cube LUT file and adds it as a preset.
-    bool loadCubeFile(const std::string& filePath, const std::string& name);
+    /// @brief Loads a .cube LUT file and selects it. Its preset replaces the
+    ///        one the same file gave before, or joins the end of the list.
+    ColorGradeLoad loadCubeFile(const std::string& filePath, const std::string& name,
+                                CubeFileSource source);
 
     /// @brief Binds the current LUT texture to the specified texture unit.
     void bind(unsigned int unit) const;
 
     /// @brief Cycles to the next LUT preset.
     void nextPreset();
-
-    /// @brief Selects the preset added last.
-    void selectNewestPreset();
 
     /// @brief Gets the name of the current preset.
     std::string getCurrentPresetName() const;

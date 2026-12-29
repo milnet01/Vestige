@@ -15,6 +15,7 @@
 #include "core/system_events.h"
 #include "core/timer.h"
 #include "renderer/camera.h"
+#include "renderer/color_grading_lut.h"
 #include "renderer/renderer.h"
 #include "resource/resource_manager.h"
 #include "scripting/scripting_system.h"
@@ -26,6 +27,7 @@
 #include "systems/audio_system.h"     // AX12 — mix-monitor activation poll
 #include "audio/audio_engine.h"       // AX12 — setMixMonitorActive
 #include "utils/config_path.h"
+#include "utils/cube_loader.h"
 
 #include <functional>
 #include <utility>
@@ -818,9 +820,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                         {
                             const std::string path(m_colorGradePath);
                             const std::string name = std::filesystem::path(path).stem().string();
-                            m_colorGradeMessage = renderer->loadColorGradingLut(path, name)
-                                ? "Loaded and in use: " + name
-                                : "Not loaded. The console says why.";
+                            m_colorGradeMessage = colorGradeLoadMessage(
+                                renderer->loadColorGradingLut(path, name, CubeFileSource::USER_CHOICE),
+                                name);
                         }
                         ImGui::EndDisabled();
                         if (!m_colorGradeMessage.empty())

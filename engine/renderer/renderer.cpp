@@ -3048,15 +3048,19 @@ float Renderer::getColorGradingIntensity() const
     return 1.0f;
 }
 
-bool Renderer::loadColorGradingLut(const std::string& filePath, const std::string& name)
+ColorGradeLoad Renderer::loadColorGradingLut(const std::string& filePath, const std::string& name,
+                                             CubeFileSource source)
 {
-    if (!m_colorGradingLut || !m_colorGradingLut->loadCubeFile(filePath, name))
+    if (!m_colorGradingLut)
     {
-        return false;
+        return ColorGradeLoad::FAILED;
     }
-    m_colorGradingLut->selectNewestPreset();
-    m_colorGradingLut->setEnabled(true);
-    return true;
+    const ColorGradeLoad result = m_colorGradingLut->loadCubeFile(filePath, name, source);
+    if (result != ColorGradeLoad::FAILED)
+    {
+        m_colorGradingLut->setEnabled(true);
+    }
+    return result;
 }
 
 void Renderer::setDirectionalLightEnabled(bool isEnabled)

@@ -12,6 +12,7 @@
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
 #include "renderer/camera.h"
+#include "renderer/color_grading_lut.h"
 #include "renderer/dynamic_mesh.h"
 #include "renderer/light_probe_manager.h"
 #include "renderer/material.h"
@@ -21,6 +22,8 @@
 #include "renderer/sh_probe_grid.h"
 #include "scene/particle_emitter.h"
 #include "scene/scene.h"
+#include "test_helpers.h"
+#include "utils/cube_loader.h"
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
@@ -130,6 +133,23 @@ private:
     static inline PFNGLDRAWARRAYSPROC s_real = nullptr;
     static inline int s_draws = 0;
     static inline int s_clipped = 0;
+};
+
+/// While alive, .cube files the project names must lie under this folder.
+class ScopedCubeSandbox
+{
+public:
+    explicit ScopedCubeSandbox(const std::filesystem::path& folder)
+        : m_before(CubeLoader::getSandboxRoots())
+    {
+        CubeLoader::setSandboxRoots({folder});
+    }
+    ~ScopedCubeSandbox() { CubeLoader::setSandboxRoots(m_before); }
+    ScopedCubeSandbox(const ScopedCubeSandbox&) = delete;
+    ScopedCubeSandbox& operator=(const ScopedCubeSandbox&) = delete;
+
+private:
+    std::vector<std::filesystem::path> m_before;
 };
 
 /// The texture bound to a unit, or 0.
@@ -564,16 +584,25 @@ TEST_F(RendererFrameInputsTest, EveryDrawnItemGetsTheProbeThatCoversIt_1610)
 
 TEST_F(RendererFrameInputsTest, ALoadedCubeFileGradesThePicture_1609)
 {
-    const std::filesystem::path path =
-        std::filesystem::path(testing::TempDir()) / "vestige_all_red.cube";
+    // As in the running editor: the engine's own files must lie in the asset
+    // folder, and the file the user picks lies somewhere else.
+    const ScopedCubeSandbox sandbox(assetDir());
+    const std::filesystem::path path = std::filesystem::path(testing::TempDir())
+        / ("vestige_one_colour_" + Vestige::Testing::vestigeTestStamp() + ".cube");
+    const auto writeCube = [&path](const std::string& header, const std::string& colour)
     {
         std::ofstream out(path);
-        out << "LUT_3D_SIZE 2\n";
+        out << header << "LUT_3D_SIZE 2\n";
         for (int i = 0; i < 8; ++i)
         {
-            out << "1.0 0.0 0.0\n";
+            out << colour << "\n";
         }
-    }
+    };
+    const auto load = [&](const std::string& file, const std::string& name, CubeFileSource source)
+    {
+        return m_renderer->loadColorGradingLut(file, name, source);
+    };
+    writeCube("", "1.0 0.0 0.0");
     const auto middlePixel = [&]()
     {
         drawFrame(m_camera);
@@ -585,16 +614,42 @@ TEST_F(RendererFrameInputsTest, ALoadedCubeFileGradesThePicture_1609)
     };
     ASSERT_GT(middlePixel().g, 20) << "a grey cube, or the grade could not show";
 
-    EXPECT_FALSE(m_renderer->loadColorGradingLut((path.string() + ".missing"), "Missing"));
-    EXPECT_FALSE(m_renderer->isColorGradingEnabled()) << "a file that is not there changes nothing";
+    EXPECT_EQ(load(path.string() + ".missing", "Missing", CubeFileSource::USER_CHOICE),
+              ColorGradeLoad::FAILED);
+    EXPECT_EQ(load(path.string(), "All red", CubeFileSource::PROJECT), ColorGradeLoad::FAILED)
+        << "a scene or a script may not name a file outside the asset folder";
+    EXPECT_FALSE(m_renderer->isColorGradingEnabled()) << "a file that is refused changes nothing";
 
-    ASSERT_TRUE(m_renderer->loadColorGradingLut(path.string(), "All red"));
-    std::error_code ignored;
-    std::filesystem::remove(path, ignored);
+    ASSERT_EQ(load(path.string(), "All red", CubeFileSource::USER_CHOICE), ColorGradeLoad::LOADED);
     EXPECT_EQ(m_renderer->getColorGradingPresetName(), "All red");
     EXPECT_TRUE(m_renderer->isColorGradingEnabled());
     const glm::ivec3 graded = middlePixel();
     EXPECT_GT(graded.r, 200);
     EXPECT_LT(graded.g, 10);
     EXPECT_LT(graded.b, 10);
+
+    // The same file, changed and named by another road, replaces its look.
+    writeCube("LUT_3D_INPUT_RANGE 0.0 4.0\n", "0.0 1.0 0.0");
+    const std::filesystem::path samePlace = path.parent_path() / "." / path.filename();
+    EXPECT_EQ(load(samePlace.string(), "All green", CubeFileSource::USER_CHOICE),
+              ColorGradeLoad::LOADED_OTHER_RANGE);
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    EXPECT_EQ(m_renderer->getColorGradingPresetName(), "All green");
+    EXPECT_GT(middlePixel().g, 200);
+    std::set<std::string> names;
+    while (names.insert(m_renderer->getColorGradingPresetName()).second)
+    {
+        m_renderer->nextColorGradingPreset();
+    }
+    EXPECT_EQ(names.count("All red"), 0u) << "the file is listed twice";
+}
+
+TEST(ColorGradeLoadMessage, SaysWhenTheFilesInputRangeIsNotZeroToOne_1609)
+{
+    EXPECT_EQ(colorGradeLoadMessage(ColorGradeLoad::LOADED, "Film").find("input range"),
+              std::string::npos);
+    const std::string offRange = colorGradeLoadMessage(ColorGradeLoad::LOADED_OTHER_RANGE, "Film");
+    EXPECT_NE(offRange.find("Film"), std::string::npos);
+    EXPECT_NE(offRange.find("input range is not 0 to 1"), std::string::npos);
 }

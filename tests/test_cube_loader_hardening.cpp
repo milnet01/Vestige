@@ -146,6 +146,22 @@ TEST_F(CubeLoaderHardeningTest, InputRangeOtherThanZeroToOneWarns)
     EXPECT_EQ(warningsFor("DOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n"), 0u);
     EXPECT_EQ(warningsFor("DOMAIN_MIN 0 0 0\nDOMAIN_MAX 4 4 4\n"), 1u);
     EXPECT_EQ(warningsFor("DOMAIN_MIN 0 -0.5 0\nDOMAIN_MAX 1 1 1\n"), 1u);
+    EXPECT_EQ(warningsFor("LUT_3D_INPUT_RANGE 0.0 1.0\n"), 0u);
+    EXPECT_EQ(warningsFor("LUT_3D_INPUT_RANGE 0.0 4.0\n"), 1u);
+    EXPECT_EQ(warningsFor("LUT_3D_INPUT_RANGE -0.5 1.0\n"), 1u);
+}
+
+TEST_F(CubeLoaderHardeningTest, OnlyAPathTheUserChoseMayLieOutsideTheRoots_1609)
+{
+    CubeLoader::setSandboxRoots({m_root / "assets"});
+    EXPECT_EQ(CubeLoader::load(m_outsidePath.string()).size, 0);
+    EXPECT_EQ(CubeLoader::load(m_outsidePath.string(), CubeFileSource::USER_CHOICE).size, 2);
+
+    // The other checks still hold for it.
+    std::ofstream{m_outsidePath} << "LUT_3D_SIZE 2\n0 0 0\n";
+    EXPECT_EQ(CubeLoader::load(m_outsidePath.string(), CubeFileSource::USER_CHOICE).size, 0);
+    std::ofstream{m_outsidePath} << "LUT_3D_SIZE 129\n0 0 0\n";
+    EXPECT_EQ(CubeLoader::load(m_outsidePath.string(), CubeFileSource::USER_CHOICE).size, 0);
 }
 
 TEST_F(CubeLoaderHardeningTest, UnquotedTitleKeepsNoLineEnding)

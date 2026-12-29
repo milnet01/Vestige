@@ -295,7 +295,7 @@ struct HeightFogParams   { float groundDensity, falloff, fogHeight; };
 struct SunInscatterParams{ glm::vec3 colour; float exponent, startDistance; };
 void  applyFogAccessibilitySettings(FogParams&, HeightFogParams&, SunInscatterParams&,
                                     const PostProcessAccessibilitySettings&);
-class ColorGradingLut    { void initialize(); bool loadCubeFile(const std::string&, const std::string&);
+class ColorGradingLut    { void initialize(); ColorGradeLoad loadCubeFile(const std::string&, const std::string&, CubeFileSource);
                            void bind(unsigned unit) const; void nextPreset(); ... };
 enum class ColorVisionMode { Normal, Protanopia, Deuteranopia, Tritanopia };
 glm::mat3   colorVisionMatrix(ColorVisionMode);
