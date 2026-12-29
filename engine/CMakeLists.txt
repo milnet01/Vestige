@@ -37,6 +37,7 @@ set(ENGINE_SOURCES
     core/demo_talking_head.cpp
     core/demo_characters.cpp
     core/demo_walker.cpp
+    core/demo_street.cpp
     core/engine_paths.cpp
     core/first_person_controller.cpp
     scene/component.cpp

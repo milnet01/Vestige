@@ -8,10 +8,13 @@
 
 #include "core/logger.h"
 
+#include <charconv>
 #include <cstring>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace Vestige
 {
@@ -54,8 +57,24 @@ constexpr std::string_view kIsolateFeaturePrefix = "--isolate-feature=";
 constexpr std::string_view kProfileLogPrefix     = "--profile-log=";
 constexpr std::string_view kFrameLogPrefix       = "--frame-log=";
 constexpr std::string_view kWindowSizePrefix     = "--window-size=";
+constexpr std::string_view kStreetDemoPrefix     = "--street-demo=";
 /// Larger than any display the engine targets; refuses a slip of the hand.
 constexpr int kMaxWindowDimension = 16384;
+
+/// Reads how many people the street gets; nothing when it is no whole number
+/// from 0 to MAX_STREET_PEOPLE.
+std::optional<int> parseStreetPeople(std::string_view text)
+{
+    int count = 0;
+    const char* end = text.data() + text.size();
+    const auto [stop, error] = std::from_chars(text.data(), end, count);
+    if (error != std::errc{} || stop != end || count < 0
+        || count > EngineConfig::MAX_STREET_PEOPLE)
+    {
+        return std::nullopt;
+    }
+    return count;
+}
 
 /// Reads "1920x1080": two whole numbers from 1 to kMaxWindowDimension with
 /// one 'x' between and nothing else.
@@ -182,6 +201,10 @@ void printUsage(const char* argv0)
         << "                          (PBR / glass / emissive / skeletal-\n"
         << "                          animation bench) instead of the default\n"
         << "                          natural meadow scene.\n"
+        << "  --street-demo[=COUNT]   Open a market street with COUNT walking\n"
+        << "                          people, 0 to 200 (default 20). Add --play\n"
+        << "                          to walk among them, or\n"
+        << "                          --demo-flythrough for a timed run.\n"
         << "  --biblical-demo         Maintainer-only: open the built-in\n"
         << "                          Tabernacle scene instead of the\n"
         << "                          neutral demo. Requires the private\n"
@@ -377,6 +400,21 @@ bool parseArgs(int argc, char* argv[], EngineConfig& config, int& exitCode)
         {
             config.biblicalDemo = true;
             Logger::info("Biblical demo (Tabernacle) scene requested via CLI");
+        }
+        else if (std::strcmp(arg, "--street-demo") == 0)
+        {
+            config.streetDemoPeople = EngineConfig::DEFAULT_STREET_PEOPLE;
+        }
+        else if (hasPrefix(arg, kStreetDemoPrefix))
+        {
+            config.streetDemoPeople = parseStreetPeople(arg + kStreetDemoPrefix.size());
+            if (!config.streetDemoPeople)
+            {
+                std::cerr << "--street-demo= needs a whole number from 0 to "
+                          << EngineConfig::MAX_STREET_PEOPLE << "\n";
+                exitCode = 2;
+                return false;
+            }
         }
         else if (std::strcmp(arg, "--material-demo") == 0)
         {
