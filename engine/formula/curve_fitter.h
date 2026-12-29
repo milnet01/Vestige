@@ -34,7 +34,9 @@ struct FitConfig
 {
     int maxIterations = 200;             ///< Maximum LM iterations
     float convergenceThreshold = 1e-8f;  ///< Stop when relative error change < this
-    float gradientThreshold = 1e-10f;    ///< Stop when gradient norm < this
+    /// Stop when the gradient is below this fraction of the data's size times
+    /// the size of each coefficient's effect.
+    float gradientThreshold = 1e-10f;
     float initialLambda = 0.001f;        ///< Initial damping factor
     float lambdaUpFactor = 10.0f;        ///< Lambda multiplier on rejected step
     float lambdaDownFactor = 10.0f;      ///< Lambda divisor on accepted step
@@ -115,6 +117,17 @@ public:
                         const std::vector<DataPoint>& data,
                         FitResult& result,
                         QualityTier tier = QualityTier::FULL);
+
+    /// @brief Whether observed values differ by more than rounding, so that
+    /// R-squared means something. Judged relative to the size of the values.
+    /// @param ssTot Sum of squared differences from their mean.
+    /// @param sumSqObserved Sum of their squares.
+    static bool hasSpread(double ssTot, double sumSqObserved)
+    {
+        // Neighbouring floats among 100,000 values give a ratio near 1e-20;
+        // summing equal values in double precision leaves far below 1e-24.
+        return ssTot > 1e-24 * sumSqObserved;
+    }
 
 private:
     /// @brief The fit itself. Lets the evaluator's std::runtime_error through.

@@ -1602,6 +1602,7 @@ void Workbench::runValidation()
     double meanObs = sumObs / static_cast<double>(testData.size());
 
     double ssTot = 0.0;
+    double sumSqObs = 0.0;
     for (const auto& dp : testData)
     {
         float predicted = eval.evaluate(*expr, dp.variables, coeffMap);
@@ -1611,11 +1612,13 @@ void Workbench::runValidation()
 
         double diff = static_cast<double>(dp.observed) - meanObs;
         ssTot += diff * diff;
+        sumSqObs += static_cast<double>(dp.observed) * static_cast<double>(dp.observed);
     }
 
     m_testResult.rmse = static_cast<float>(std::sqrt(sumSqResid / static_cast<double>(testData.size())));
     m_testResult.maxError = maxErr;
-    m_testResult.rSquared = (ssTot > 1e-15) ? static_cast<float>(1.0 - sumSqResid / ssTot) : 1.0f;
+    m_testResult.rSquared = CurveFitter::hasSpread(ssTot, sumSqObs)
+        ? static_cast<float>(1.0 - sumSqResid / ssTot) : 1.0f;
     m_testResult.coefficients = m_trainResult.coefficients;
 
     m_hasValidation = true;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace Vestige
@@ -15,6 +16,20 @@ namespace Vestige
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// The sum of squared residuals that float rounding alone can leave. The data
+/// and the prediction are floats, so a fit this close cannot be told from an
+/// exact one. Four roundings are allowed for: the data and a few operations.
+double roundingError(double sumSqObserved)
+{
+    constexpr double RELATIVE = 4.0 * static_cast<double>(std::numeric_limits<float>::epsilon());
+    return RELATIVE * RELATIVE * sumSqObserved;
+}
+
+} // namespace
 
 void CurveFitter::computeResiduals(const ExprNode& expr,
                                    const std::vector<DataPoint>& data,
@@ -210,16 +225,18 @@ double CurveFitter::computeStatistics(const ExprNode& expr,
     mean /= static_cast<double>(M);
 
     double ssTot = 0.0;
+    double sumSqObserved = 0.0;
     for (const auto& dp : data)
     {
-        double diff = static_cast<double>(dp.observed) - mean;
-        ssTot += diff * diff;
+        const double observed = static_cast<double>(dp.observed);
+        ssTot += (observed - mean) * (observed - mean);
+        sumSqObserved += observed * observed;
     }
 
-    if (ssTot > 1e-15)
+    if (hasSpread(ssTot, sumSqObserved))
         result.rSquared = static_cast<float>(1.0 - sumSqResid / ssTot);
     else
-        result.rSquared = (sumSqResid < 1e-15) ? 1.0f : 0.0f;
+        result.rSquared = (sumSqResid <= roundingError(sumSqObserved)) ? 1.0f : 0.0f;
 
     return sumSqResid;
 }
@@ -365,12 +382,15 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
     // in the low end. In weighted mode the sum of squares
     // is weighted: sum_i (w_i · r_i²).
     double currentError = 0.0;
+    double sumSqObserved = 0.0;  // weighted too: the size every stop test below compares with
     for (size_t i = 0; i < residuals.size(); ++i)
     {
         const double r = static_cast<double>(residuals[i]);
+        const double observed = static_cast<double>(data[i].observed);
         const double w = weighted ? static_cast<double>(std::max(0.0f, weights[i]))
                                   : 1.0;
         currentError += w * r * r;
+        sumSqObserved += w * observed * observed;
     }
 
     float lambda = config.initialLambda;
@@ -379,6 +399,13 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
     int iter = 0;
     for (; iter < config.maxIterations; ++iter)
     {
+        if (currentError <= roundingError(sumSqObserved))
+        {
+            result.converged = true;
+            result.statusMessage = "Converged (error within float rounding)";
+            break;
+        }
+
         // Compute Jacobian (M × N)
         std::vector<float> J;
         computeJacobian(*expr, data, coeffNames, coeffValues,
@@ -410,32 +437,48 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
             }
         }
 
-        // Check gradient convergence
-        float gradNorm = 0.0f;
+        // The length of each Jacobian column: how strongly that coefficient
+        // moves the prediction. 1 for a coefficient that does not move it.
+        std::vector<float> columnLength(N, 1.0f);
         for (size_t j = 0; j < N; ++j)
-            gradNorm += JtR[j] * JtR[j];
-        gradNorm = std::sqrt(gradNorm);
+        {
+            if (JtJ[j * N + j] > 0.0f)
+                columnLength[j] = std::sqrt(JtJ[j * N + j]);
+        }
 
-        if (gradNorm < config.gradientThreshold)
+        // Check gradient convergence. The gradient carries the units of the
+        // data, so it is compared with the size of the data and the column.
+        const double dataLength = std::sqrt(sumSqObserved);
+        bool isFlat = true;
+        for (size_t j = 0; j < N && isFlat; ++j)
+        {
+            isFlat = std::fabs(static_cast<double>(JtR[j]))
+                <= static_cast<double>(config.gradientThreshold)
+                   * static_cast<double>(columnLength[j]) * dataLength;
+        }
+        if (isFlat)
         {
             result.converged = true;
             result.statusMessage = "Converged (gradient below threshold)";
             break;
         }
 
-        // Add lambda * diag(J^T * J) to the diagonal (Marquardt damping)
+        // Divide by the column lengths, so the solver's limits do not depend on
+        // the units of the data, and add lambda * diagonal (Marquardt damping).
         std::vector<float> A = JtJ;
+        std::vector<float> scaledJtR = JtR;
         for (size_t j = 0; j < N; ++j)
         {
-            float diagVal = JtJ[j * N + j];
-            if (diagVal < 1e-10f)
-                diagVal = 1e-10f;  // Prevent zero diagonal
+            for (size_t k = 0; k < N; ++k)
+                A[j * N + k] = A[j * N + k] / columnLength[j] / columnLength[k];
+            scaledJtR[j] /= columnLength[j];
+            const float diagVal = std::max(A[j * N + j], 1e-10f);  // Prevent zero diagonal
             A[j * N + j] += lambda * diagVal;
         }
 
         // Solve (J^T*J + lambda*D) * delta = J^T * r
         std::vector<float> delta;
-        if (!solveLinearSystem(A, JtR, static_cast<int>(N), delta))
+        if (!solveLinearSystem(A, scaledJtR, static_cast<int>(N), delta))
         {
             // System singular — increase lambda and retry
             lambda *= config.lambdaUpFactor;
@@ -450,7 +493,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
         // Trial step: new coefficients
         std::vector<float> trialCoeffs(N);
         for (size_t j = 0; j < N; ++j)
-            trialCoeffs[j] = coeffValues[j] - delta[j];
+            trialCoeffs[j] = coeffValues[j] - delta[j] / columnLength[j];
 
         // Evaluate trial error
         std::vector<float> trialResiduals;
@@ -490,7 +533,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
             coeffValues = trialCoeffs;
             residuals = trialResiduals;
 
-            double relChange = (currentError - trialError) / (currentError + 1e-30);
+            double relChange = (currentError - trialError) / currentError;
             currentError = trialError;
             lambda /= config.lambdaDownFactor;
 
@@ -500,6 +543,14 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
                 result.statusMessage = "Converged (error change below threshold)";
                 break;
             }
+        }
+        else if (trialError - currentError
+                 <= static_cast<double>(config.convergenceThreshold) * currentError)
+        {
+            // A step that neither helps nor harms: the bottom of the curve.
+            result.converged = true;
+            result.statusMessage = "Converged (error change below threshold)";
+            break;
         }
         else
         {

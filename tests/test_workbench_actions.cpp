@@ -82,6 +82,7 @@ struct WorkbenchTestAccess
         return points;
     }
     const FitResult& fitResult() const { return workbench.m_fitResult; }
+    const FitResult& testResult() const { return workbench.m_testResult; }
     size_t undoSteps() const { return workbench.m_undoStack.size(); }
 };
 
@@ -750,4 +751,19 @@ TEST_F(WorkbenchActions, CopyAsCodeCopiesWhatTheGeneratorWritesOrSaysWhyNot_1332
         EXPECT_NE(m_bench.status().find("ghost"), std::string::npos) << m_bench.status();
         EXPECT_EQ(ImGui::GetClipboardText(), copied) << "text that does not compile was copied";
     }
+}
+
+TEST_F(WorkbenchActions, ValidationOfVerySmallValuesScoresAMiss_1701)
+{
+    m_bench.select("stokes_drag");
+    for (int i = 1; i <= 20; ++i)
+    {
+        // Forces near 1e-10 N that jump about, so no viscosity fits them.
+        const float velocity = 0.005f * static_cast<float>(i);
+        const float force = i % 3 == 0 ? 3e-10f : 1e-11f;
+        m_bench.data().push_back({{{"velocity", velocity}, {"radius", 1e-6f}}, force});
+    }
+    m_bench.validate();
+    ASSERT_TRUE(m_bench.hasValidation()) << m_bench.status();
+    EXPECT_LT(m_bench.testResult().rSquared, 0.9f);
 }

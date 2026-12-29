@@ -674,3 +674,84 @@ TEST(CurveFitter, AFormulaTheDataCannotEvaluateIsReportedNotThrown_1119)
         }
     }
 }
+
+namespace
+{
+
+/// The Stokes drag of dust in slow air: forces near 1e-10 N. @a noise is the
+/// relative error of every other row, up and down in turn.
+std::vector<DataPoint> dustDrag(float mu, float noise)
+{
+    const float radius = 1e-6f;
+    std::vector<DataPoint> data;
+    for (int i = 1; i <= 20; ++i)
+    {
+        const float velocity = 0.005f * static_cast<float>(i);
+        const float force = 6.0f * 3.14159265f * mu * radius * velocity;
+        const float error = i % 2 == 0 ? noise : -noise;
+        data.push_back({{{"velocity", velocity}, {"radius", radius}}, force * (1.0f + error)});
+    }
+    return data;
+}
+
+} // namespace
+
+// Fixed limits stopped this fit on its starting value and called it perfect.
+TEST(CurveFitter, VerySmallValuesAreFitted_1701)
+{
+    const FormulaDefinition drag = PhysicsTemplates::createStokesDrag();
+    const float mu = 2.0f * drag.coefficients.at("mu");
+
+    const FitResult exact = CurveFitter::fit(drag, dustDrag(mu, 0.0f), drag.coefficients);
+    EXPECT_TRUE(exact.converged) << exact.statusMessage;
+    EXPECT_NEAR(exact.coefficients.at("mu"), mu, 1e-5f * mu);
+    EXPECT_GT(exact.rSquared, 0.99999f);
+
+    const FitResult noisy = CurveFitter::fit(drag, dustDrag(mu, 0.02f), drag.coefficients);
+    EXPECT_TRUE(noisy.converged) << noisy.statusMessage;
+    EXPECT_NEAR(noisy.coefficients.at("mu"), mu, 0.01f * mu);
+    EXPECT_GT(noisy.rSquared, 0.99f);
+    EXPECT_LT(noisy.rSquared, 0.9999f);
+}
+
+TEST(CurveFitter, RSquaredOfVerySmallValuesIsHonest_1701)
+{
+    const FormulaDefinition drag = PhysicsTemplates::createStokesDrag();
+    const float mu = 2.0f * drag.coefficients.at("mu");
+    FitResult half;
+    half.coefficients = drag.coefficients;  // half the viscosity the data has
+    ASSERT_TRUE(CurveFitter::rescore(drag, dustDrag(mu, 0.0f), half));
+    EXPECT_LT(half.rSquared, 0.5f);
+
+    // Rows that are all equal have no spread to explain, at any size.
+    std::vector<DataPoint> equal = dustDrag(mu, 0.0f);
+    for (DataPoint& point : equal)
+        point = equal.back();
+    ASSERT_TRUE(CurveFitter::rescore(drag, equal, half));
+    EXPECT_EQ(half.rSquared, 0.0f);
+    half.coefficients["mu"] = mu;
+    ASSERT_TRUE(CurveFitter::rescore(drag, equal, half));
+    EXPECT_EQ(half.rSquared, 1.0f);
+}
+
+// At the bottom of a noisy curve every step is worse by a rounding error.
+TEST(CurveFitter, ANoisyFitAtItsBestValuesHasConverged_1701)
+{
+    const auto line = makeFormula("affine", {{"x", FormulaValueType::FLOAT, "", 0.0f}},
+                                  {{"a", 1.0f}, {"b", 0.0f}},
+                                  binOp("+", binOp("*", var("a"), var("x")), var("b")));
+    for (const float size : {1e-6f, 1.0f, 1e5f})
+    {
+        SCOPED_TRACE(size);
+        std::vector<DataPoint> data;
+        for (int i = 0; i < 15; ++i)
+        {
+            const float x = 0.5f * static_cast<float>(i);
+            const float error = i % 2 == 0 ? 0.3f : -0.3f;
+            data.push_back({{{"x", x}}, size * (2.5f * x + 1.0f + error)});
+        }
+        const FitResult result = CurveFitter::fit(line, data, {{"a", size}, {"b", 0.0f}});
+        EXPECT_TRUE(result.converged) << result.statusMessage;
+        EXPECT_NEAR(result.coefficients.at("a"), 2.5f * size, 0.02f * size);
+    }
+}
