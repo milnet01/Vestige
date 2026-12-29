@@ -1703,15 +1703,39 @@ void Engine::runHotkeysFromButtons()
     {
         return;
     }
-    // A click on a menu or an editor panel belongs to that menu or panel.
-    const bool isMouseTaken = isMenuScreenActive()
+    // A click on a menu or an editor panel belongs to that menu or panel, and
+    // so does a button that works the menu.
+    const bool isMenuOpen = isMenuScreenActive();
+    const bool isMouseTaken = isMenuOpen
         || (m_editor && m_editor->wantCaptureMouse() && !m_editor->isViewportHovered());
     for (const ButtonPressWatcher::Press& press : presses)
     {
-        if (press.device != InputDevice::Mouse || !isMouseTaken)
+        const bool isTaken = press.device == InputDevice::Mouse
+            ? isMouseTaken : isMenuOpen && MenuGamepad::isMenuButton(press.code);
+        if (!isTaken)
         {
             runEngineHotkey(press.actionId);
         }
+    }
+}
+
+void Engine::runMenuGamepad()
+{
+    const std::vector<int> keys = m_menuGamepad.poll(
+        [this](const InputBinding& b) { return m_inputManager->isBindingDown(b); });
+    for (const int key : keys)
+    {
+        // Asked for each key: the one before may have closed the menu.
+        if (!isMenuScreenActive() || (m_editor && imguiHasTextFieldOrPopup()))
+        {
+            return;
+        }
+        // Escape on the main menu ends the game; B, pressed to go back, must not.
+        if (key == GLFW_KEY_ESCAPE && m_uiSystem->getCurrentScreen() == GameScreen::MainMenu)
+        {
+            continue;
+        }
+        m_eventBus.publish(KeyPressedEvent(key, false));
     }
 }
 
@@ -2056,6 +2080,7 @@ bool Engine::run()
         // 2. Window — poll OS events
         m_window->pollEvents();
         runHotkeysFromButtons();
+        runMenuGamepad();
 
         // A screen asked the game to end, or to move on (Loading → Playing).
         tickGameScreens();

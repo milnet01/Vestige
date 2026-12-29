@@ -559,7 +559,7 @@ std::vector<ButtonPressWatcher::Press> ButtonPressWatcher::poll(
             const bool wasUp = last != m_slots.end() && !last->isDown;
             if (isDown && wasUp)
             {
-                presses.push_back({id, binding.device});
+                presses.push_back({id, binding.device, binding.code});
             }
             slots.push_back({id, binding, isDown});
         }

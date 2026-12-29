@@ -415,6 +415,7 @@ set(ENGINE_SOURCES
     ui/graphics_settings_page.cpp
     ui/audio_settings_page.cpp
     ui/controls_settings_page.cpp
+    ui/menu_gamepad.cpp
     ui/accessibility_settings_page.cpp
     ui/settings_page_layout.cpp
     ui/ui_notification_toast.cpp

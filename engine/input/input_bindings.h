@@ -210,6 +210,7 @@ public:
     {
         std::string actionId;
         InputDevice device = InputDevice::None;
+        int code = -1;  ///< The button, as in InputBinding::code.
     };
 
     /// @brief Call once per frame, also while presses are to be ignored, or

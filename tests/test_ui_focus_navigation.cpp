@@ -25,6 +25,7 @@
 /// canvas elements beneath it.
 
 #include "systems/ui_system.h"
+#include "ui/menu_gamepad.h"
 #include "ui/ui_button.h"
 #include "ui/ui_panel.h"
 #include "ui/sprite_batch_renderer.h"
@@ -33,6 +34,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <vector>
 
 using namespace Vestige;
 
@@ -366,4 +368,49 @@ TEST_F(UISystemFocusTest, ShutdownClearsTheModalCanvasAndDropsFocus_0874)
         << "the modal canvas outlived shutdown";
     EXPECT_EQ(sys.getFocusedElement(), nullptr)
         << "focus still points at an element after shutdown";
+}
+
+// ---------------------------------------------------------------------------
+// The gamepad
+// ---------------------------------------------------------------------------
+
+TEST_F(UISystemFocusTest, TheGamepadMovesTheFocusAndPressesTheButton_1628)
+{
+    auto first = makeButton("First", sys.getTheme());
+    auto second = makeButton("Second", sys.getTheme());
+    UIButton* const secondButton = second.get();
+    int pressed = 0;
+    secondButton->onClick.connect([&pressed]() { ++pressed; });
+    sys.getCanvas().addElement(std::move(first));
+    sys.getCanvas().addElement(std::move(second));
+
+    MenuGamepad gamepad;
+    int down = GLFW_GAMEPAD_BUTTON_A;  // held since before the menu opened
+    const auto step = [&]()
+    {
+        const std::vector<int> keys = gamepad.poll([&down](const InputBinding& binding)
+        {
+            return binding == InputBinding::gamepad(down);
+        });
+        for (const int key : keys) sys.handleKey(key, 0);
+        return keys;
+    };
+    EXPECT_TRUE(step().empty());
+    for (int press = 0; press < 2; ++press)
+    {
+        down = GLFW_GAMEPAD_BUTTON_DPAD_DOWN;
+        step();
+        step();  // held: still one press
+        down = -1;
+        step();
+    }
+    EXPECT_EQ(sys.getFocusedElement(), secondButton);
+    down = GLFW_GAMEPAD_BUTTON_A;
+    step();
+    EXPECT_EQ(pressed, 1);
+    down = GLFW_GAMEPAD_BUTTON_B;
+    EXPECT_EQ(step(), std::vector<int>{GLFW_KEY_ESCAPE});
+
+    EXPECT_TRUE(MenuGamepad::isMenuButton(GLFW_GAMEPAD_BUTTON_A));
+    EXPECT_FALSE(MenuGamepad::isMenuButton(GLFW_GAMEPAD_BUTTON_X));
 }

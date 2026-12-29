@@ -42,6 +42,7 @@
 #include "core/system_registry.h"
 #include "core/job_system.h"
 #include "ui/caption_map.h"
+#include "ui/menu_gamepad.h"
 #include "ui/subtitle.h"
 
 #include <array>
@@ -267,6 +268,9 @@ private:
     ///        this frame. Those bound to a key come through key events.
     void runHotkeysFromButtons();
 
+    /// @brief Works the open menu with the gamepad's D-pad, A and B.
+    void runMenuGamepad();
+
     /// @brief Saves the screenshot asked for by hotkey or menu, if one was.
     ///        Call once the frame is drawn and not yet shown.
     void saveAskedScreenshot();
@@ -487,6 +491,7 @@ private:
     ///        without a game project.
     InputActionMap m_inputActionMap;
     ButtonPressWatcher m_hotkeyButtons;  ///< Engine hotkeys on a mouse or gamepad button.
+    MenuGamepad m_menuGamepad;
 
     // Cached pointers to domain system-owned subsystems (set during registration)
     EnvironmentForces* m_environmentForces = nullptr;
