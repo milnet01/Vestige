@@ -810,6 +810,25 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                             renderer->nextColorGradingPreset();
                         }
                     }
+                    if (ImGui::BeginMenu("Load Color Grade"))
+                    {
+                        ImGui::InputText(".cube file", m_colorGradePath, sizeof(m_colorGradePath));
+                        ImGui::BeginDisabled(m_colorGradePath[0] == '\0');
+                        if (ImGui::Button("Load"))
+                        {
+                            const std::string path(m_colorGradePath);
+                            const std::string name = std::filesystem::path(path).stem().string();
+                            m_colorGradeMessage = renderer->loadColorGradingLut(path, name)
+                                ? "Loaded and in use: " + name
+                                : "Not loaded. The console says why.";
+                        }
+                        ImGui::EndDisabled();
+                        if (!m_colorGradeMessage.empty())
+                        {
+                            ImGui::TextUnformatted(m_colorGradeMessage.c_str());
+                        }
+                        ImGui::EndMenu();
+                    }
 
                     ImGui::Separator();
                     bool csmDebug = renderer->isCascadeDebug();

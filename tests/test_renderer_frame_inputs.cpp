@@ -27,9 +27,12 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <set>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using namespace Vestige;
@@ -557,4 +560,41 @@ TEST_F(RendererFrameInputsTest, EveryDrawnItemGetsTheProbeThatCoversIt_1610)
     EXPECT_NE(bound[4], bound[0]) << "no probe covers the last item";
     EXPECT_NE(bound[4], bound[1]) << "no probe covers the last item";
     EXPECT_EQ(intUniform("u_hasProbe"), 0);
+}
+
+TEST_F(RendererFrameInputsTest, ALoadedCubeFileGradesThePicture_1609)
+{
+    const std::filesystem::path path =
+        std::filesystem::path(testing::TempDir()) / "vestige_all_red.cube";
+    {
+        std::ofstream out(path);
+        out << "LUT_3D_SIZE 2\n";
+        for (int i = 0; i < 8; ++i)
+        {
+            out << "1.0 0.0 0.0\n";
+        }
+    }
+    const auto middlePixel = [&]()
+    {
+        drawFrame(m_camera);
+        std::vector<unsigned char> pixels(static_cast<size_t>(kRes) * kRes * 4);
+        glGetTextureImage(m_renderer->getOutputTextureId(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                          static_cast<GLsizei>(pixels.size()), pixels.data());
+        const size_t at = (static_cast<size_t>(kRes / 2) * kRes + kRes / 2) * 4;
+        return glm::ivec3(pixels[at], pixels[at + 1], pixels[at + 2]);
+    };
+    ASSERT_GT(middlePixel().g, 20) << "a grey cube, or the grade could not show";
+
+    EXPECT_FALSE(m_renderer->loadColorGradingLut((path.string() + ".missing"), "Missing"));
+    EXPECT_FALSE(m_renderer->isColorGradingEnabled()) << "a file that is not there changes nothing";
+
+    ASSERT_TRUE(m_renderer->loadColorGradingLut(path.string(), "All red"));
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    EXPECT_EQ(m_renderer->getColorGradingPresetName(), "All red");
+    EXPECT_TRUE(m_renderer->isColorGradingEnabled());
+    const glm::ivec3 graded = middlePixel();
+    EXPECT_GT(graded.r, 200);
+    EXPECT_LT(graded.g, 10);
+    EXPECT_LT(graded.b, 10);
 }

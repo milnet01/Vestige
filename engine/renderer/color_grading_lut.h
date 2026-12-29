@@ -48,6 +48,9 @@ public:
     /// @brief Cycles to the next LUT preset.
     void nextPreset();
 
+    /// @brief Selects the preset added last.
+    void selectNewestPreset();
+
     /// @brief Gets the name of the current preset.
     std::string getCurrentPresetName() const;
 

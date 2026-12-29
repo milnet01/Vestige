@@ -365,7 +365,9 @@ public:
     /// @brief Gets the color grading LUT intensity.
     float getColorGradingIntensity() const;
 
-    /// @brief Loads an external .cube LUT file as a preset.
+    /// @brief Loads an external .cube LUT file as a preset, selects it and
+    ///        turns color grading on. False, with nothing changed, if the file
+    ///        cannot be read.
     bool loadColorGradingLut(const std::string& filePath, const std::string& name);
 
     /// @brief Enables or disables the directional light.

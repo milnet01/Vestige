@@ -128,6 +128,11 @@ void ColorGradingLut::nextPreset()
     m_currentPreset = (m_currentPreset + 1) % static_cast<int>(m_presets.size());
 }
 
+void ColorGradingLut::selectNewestPreset()
+{
+    m_currentPreset = std::max(0, static_cast<int>(m_presets.size()) - 1);
+}
+
 std::string ColorGradingLut::getCurrentPresetName() const
 {
     if (m_presets.empty())

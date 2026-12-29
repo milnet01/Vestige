@@ -350,7 +350,7 @@ To add something to a scene, use the *Create* menu.
 | **F3**           | Show brightness as false colours                   |
 | **F4**, **-** / **=** | Parallax occlusion mapping on or off, less / more depth |
 | **F5** / **F6**  | Bloom / ambient occlusion on or off                |
-| **F7** / **F8**  | Next anti-aliasing method / next colour look       |
+| **F7** / **F8**  | Next anti-aliasing method / next colour look (**Render > Load Color Grade** adds one from a `.cube` file) |
 | **F9**           | Show the shadow map zones                          |
 | **F10**, **[** / **]** | Automatic exposure on or off, darker / brighter by hand |
 | **F11**          | Save a screenshot and a diagnostics file           |
