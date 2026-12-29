@@ -15,7 +15,7 @@
 
 ## 1. Purpose
 
-`engine/systems` is the layer that *implements* the engine's domain `ISystem` (Interface for an engine subsystem) contracts — the concrete `TerrainSystem`, `AtmosphereSystem`, `AudioSystem`, `UISystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `SpriteSystem`, `VegetationSystem`, `WaterSystem`, `ClothSystem`, `CharacterSystem`, `DestructionSystem`, `MotionMatchingSystem`, `RagdollSystem`, `DismembermentSystem`, `AnimationEventSystem`, `AmbientSystem`, `AudioOcclusionSystem`, `ReverbSystem`, `MusicSystem`, `FootstepSystem`, `ImpactAudioSystem`, `FacialAnimationSystem`, `InteractionSystem` classes that `engine/core`'s `SystemRegistry` instantiates, sorts, ticks, and tears down each frame. Each class in this directory is a thin façade that:
+`engine/systems` is the layer that *implements* the engine's domain `ISystem` (Interface for an engine subsystem) contracts — the concrete `TerrainSystem`, `AtmosphereSystem`, `AudioSystem`, `UISystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `SpriteSystem`, `VegetationSystem`, `WaterSystem`, `ClothSystem`, `CharacterSystem`, `DestructionSystem`, `CrowdSystem`, `MotionMatchingSystem`, `RagdollSystem`, `DismembermentSystem`, `AnimationEventSystem`, `AmbientSystem`, `AudioOcclusionSystem`, `ReverbSystem`, `MusicSystem`, `FootstepSystem`, `ImpactAudioSystem`, `FacialAnimationSystem`, `InteractionSystem` classes that `engine/core`'s `SystemRegistry` instantiates, sorts, ticks, and tears down each frame. Each class in this directory is a thin façade that:
 
 - holds the *primitive* subsystems that actually do the work (e.g. `TerrainSystem` owns the `Terrain` heightfield + `TerrainRenderer`; `AudioSystem` owns the `AudioEngine` OpenAL wrapper; `NavigationSystem` owns the `NavMeshBuilder` + `NavMeshQuery` Recast/Detour wrappers),
 - declares its `UpdatePhase` placement (`PreUpdate` / `Update` / `PostCamera` / `PostPhysics` / `Render`) so `SystemRegistry` can stable-sort it,
@@ -29,7 +29,7 @@ The directory exists as its own subsystem because the alternative — letting ev
 
 | In scope | Out of scope |
 |----------|--------------|
-| Concrete `ISystem` implementations: `AmbientSystem`, `AnimationEventSystem`, `AtmosphereSystem`, `AudioOcclusionSystem`, `AudioSystem`, `CharacterSystem`, `ClothSystem`, `DestructionSystem`, `DismembermentSystem`, `FacialAnimationSystem`, `FootstepSystem`, `ImpactAudioSystem`, `InteractionSystem`, `LightingSystem`, `MotionMatchingSystem`, `MusicSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `RagdollSystem`, `ReverbSystem`, `SpriteSystem`, `TerrainSystem`, `UISystem`, `VegetationSystem`, `WaterSystem` | The `ISystem` interface, `UpdatePhase` enum, `SystemRegistry` lifecycle / dispatch — `engine/core/i_system.h`, `engine/core/system_registry.h` |
+| Concrete `ISystem` implementations: `AmbientSystem`, `AnimationEventSystem`, `AtmosphereSystem`, `AudioOcclusionSystem`, `AudioSystem`, `CharacterSystem`, `ClothSystem`, `CrowdSystem`, `DestructionSystem`, `DismembermentSystem`, `FacialAnimationSystem`, `FootstepSystem`, `ImpactAudioSystem`, `InteractionSystem`, `LightingSystem`, `MotionMatchingSystem`, `MusicSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `RagdollSystem`, `ReverbSystem`, `SpriteSystem`, `TerrainSystem`, `UISystem`, `VegetationSystem`, `WaterSystem` | The `ISystem` interface, `UpdatePhase` enum, `SystemRegistry` lifecycle / dispatch — `engine/core/i_system.h`, `engine/core/system_registry.h` |
 | Per-system declaration of update phase, opt-in lifecycle hooks (`onSceneLoad`, `onSceneUnload`, `drawDebug`) | Cross-system orchestration, init-prefix rollback, per-frame phase walk — `engine/core/system_registry.cpp` |
 | Per-system thin forwarders that call into the primitive subsystem(s) they own (e.g. `AtmosphereSystem::update` → `EnvironmentForces::update`) | The primitive subsystems themselves (`Terrain`, `TerrainRenderer`, `EnvironmentForces`, `AudioEngine`, `NavMeshBuilder`, `FoliageManager`, `ParticleRenderer`, `WaterRenderer`, `WaterFbo`, `SpriteRenderer`, `SpriteBatchRenderer`, `PhysicsCharacterController`, `JPH::PhysicsSystem`, `UICanvas`, `UITheme`, `NotificationQueue`, …) — those live in `engine/{environment,audio,navigation,physics,renderer,ui}/` |
 | `UISystem`'s screen-stack state machine, modal capture, focus / tab navigation, accessibility-toggle plumbing, notification queue tick | The pure `GameScreen` state machine + ImGui editor panels — `engine/ui/`, `engine/editor/` |
@@ -84,6 +84,7 @@ Status by system (shipping behaviour as of Phase 10.9):
 | `AudioSystem` | `audio_system.{h,cpp}` | active | `AudioEngine` | `PostCamera` |
 | `CharacterSystem` | `character_system.{h,cpp}` | active (init-only) | `PhysicsCharacterController` | `Update` |
 | `ClothSystem` | `cloth_system.{h,cpp}` | empty-pump (active per-component) | none directly | `Update` |
+| `CrowdSystem` | `crowd_system.{h,cpp}` | active | `NavCrowd` (drives `NavAgentComponent`) | `Update`, before `MotionMatchingSystem` |
 | `DestructionSystem` | `destruction_system.{h,cpp}` | active | none (drives `BreakableComponent`) | `Update` |
 | `DismembermentSystem` | `dismemberment_system.{h,cpp}` | active | none (drives `DismemberableComponent`) | `Update`, after `RagdollSystem` |
 | `FacialAnimationSystem` | `facial_animation_system.{h,cpp}` | active | none (drives `FacialAnimationComponent`, `LipSyncComponent`) | `PostCamera`, after `AudioSystem` |
@@ -120,6 +121,7 @@ Key abstractions (small per-class surface; one-line each):
 | `AudioSystem` | `ISystem` impl | Wraps `AudioEngine`; per-frame listener sync + ducking + per-source state push. `engine/systems/audio_system.h:23` |
 | `CharacterSystem` | `ISystem` impl | Wraps `PhysicsCharacterController`; lifecycle only — controller is stepped from `Engine::run`. `engine/systems/character_system.h:22` |
 | `ClothSystem` | `ISystem` impl | Domain grouping for `ClothComponent`; per-component update via scene traversal. `engine/systems/cloth_system.h:21` |
+| `CrowdSystem` | `ISystem` impl | Walks characters with a `NavAgentComponent` to their goals over the navmesh, round each other and the player; only in Play. `engine/systems/crowd_system.h` |
 | `DestructionSystem` | `ISystem` impl | Keeps the pieces of breakable objects cut, shatters them on a hard hit or `breakEntity`, and removes old pieces. `engine/systems/destruction_system.h` |
 | `DismembermentSystem` | `ISystem` impl | Cuts limbs off characters worn down by hits or on `severLimb`, drops them as entities, and removes old ones. `engine/systems/dismemberment_system.h` |
 | `FacialAnimationSystem` | `ISystem` impl | Writes the blend-shape weights of every face: expression, blinks, gaze and lip sync in Play, the expression alone in Edit. `engine/systems/facial_animation_system.h` |
@@ -630,7 +632,7 @@ Internal cross-references:
 | # | Question | Owner | Target |
 |---|----------|-------|--------|
 | 2 | `LightingSystem` is an empty pump (lighting lives in `Renderer`). Does Phase 11 lift the global-illumination probe grid (per `docs/GI_ROADMAP.md`) into this wrapper, or keep lighting renderer-embedded? | milnet01 | Phase 11 entry |
-| 3 | `NavigationSystem` moves no agents yet. Phase 11A is expected to land agent advance + `drawDebug` wireframe. | milnet01 | Phase 11A |
+| 3 | `CrowdSystem` moves the agents; a `drawDebug` wireframe of their paths is still open. | milnet01 | Phase 11A |
 | 4 | Performance budgets in §8 are placeholders. Need a one-shot Tracy / RenderDoc capture across a populated Tabernacle scene to fill measured numbers. | milnet01 | Phase 11 audit (concrete: end of Phase 10.9) |
 | 5 | `TerrainSystem` seeds its own demo heightfield in `initialize()` — should that be moved to a demo-scene loader so `TerrainSystem` is content-agnostic? Tied to terrain chunking (project memory `project_terrain_chunking.md`). | milnet01 | Phase 11 entry |
 | 7 | `CharacterSystem::update` is empty because the controller step is in `Engine::run`. Eventually move the step into `update(dt)` so the system is self-contained — blocked on decoupling the controller from `FirstPersonController`. | milnet01 | Phase 11 entry |

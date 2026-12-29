@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Vestige
 {
@@ -34,6 +35,7 @@ constexpr float CORNER_RADIUS = 0.15f;       ///< A point this near counts as pa
 constexpr float CORNER_SECONDS = 0.3f;       ///< And one it would reach within this time.
 constexpr float LAST_RADIUS = 0.05f;         ///< It has arrived when it would go no further than this (m).
 constexpr float STANDING_SPEED = 0.05f;      ///< Slower than this is standing (m/s).
+constexpr float CARRIED_STANDING_SPEED = 0.15f;  ///< Carried slower than this it was nudged, and does not step (m/s).
 constexpr float TRAVELLING_CLIP = 0.3f;      ///< A clip slower than this stays in place (m/s).
 constexpr float SLOWEST_PLAYBACK = 0.6f;
 constexpr float FASTEST_PLAYBACK = 1.6f;
@@ -253,6 +255,7 @@ bool MotionMatchingComponent::isRepeatedEvent(const PassedClipEvent& passed)
 void MotionMatchingComponent::reset()
 {
     letGo();
+    m_carried.reset();
     m_called = false;
     m_routeStarted = false;
     m_routeDone = false;
@@ -320,6 +323,14 @@ MotionMatchingComponent::Wish MotionMatchingComponent::landAt(const glm::vec2& t
     return {left / distance, speed};
 }
 
+MotionMatchingComponent::Wish MotionMatchingComponent::wishForStep(const glm::vec2& worldTravel,
+                                                                   float deltaTime)
+{
+    const float length = glm::length(worldTravel);
+    const float speed = length / deltaTime;
+    return speed < CARRIED_STANDING_SPEED ? Wish{} : Wish{worldTravel / length, speed};
+}
+
 float MotionMatchingComponent::travelSpeedOf(int clipIndex) const
 {
     const ClipSpan& span = m_shared->database->getClipSpan(clipIndex);
@@ -367,8 +378,15 @@ MotionMatchingComponent::Move MotionMatchingComponent::advance(
     }
     m_interrupted = false;
 
+    const std::optional<glm::vec2> carried =
+        mayWalk ? std::exchange(m_carried, std::nullopt) : std::nullopt;
     Wish wish;
-    if (mayWalk && !m_called)
+    if (carried)
+    {
+        wish = wishForStep(*carried, deltaTime);
+        m_braking = false;
+    }
+    else if (mayWalk && !m_called)
     {
         wish = followRouteFrom(position, scale, deltaTime);
     }
@@ -389,6 +407,14 @@ MotionMatchingComponent::Move MotionMatchingComponent::advance(
     move.travel = (predictor.getCurrentPosition() - before) * scale;
     move.yaw = predictor.getFacingYaw();
     m_yaw = move.yaw;
+    if (carried)
+    {
+        // Its feet keep to the step it takes, which the predictor is a little behind.
+        move.travel = *carried;
+        m_groundSpeed = glm::length(*carried) / deltaTime;
+        matchPlaybackSpeed(animator, m_groundSpeed / scale);
+        return move;
+    }
     const float modelSpeed = glm::length(predictor.getCurrentVelocity());
     m_groundSpeed = modelSpeed * scale;
     if (wish.speed <= 0.0f && m_groundSpeed < STANDING_SPEED)

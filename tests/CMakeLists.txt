@@ -289,6 +289,8 @@ add_executable(vestige_tests
     test_settings_editor_rebind.cpp
     test_navigation_panel.cpp
     test_nav_mesh_query.cpp
+    test_nav_crowd.cpp
+    test_crowd_system.cpp
     test_nav_mesh_builder.cpp
     test_nav_mesh_bake_job.cpp
     test_mesh_renderer.cpp

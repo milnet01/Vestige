@@ -32,6 +32,7 @@
 #include "systems/cloth_system.h"
 #include "systems/destruction_system.h"
 #include "systems/dismemberment_system.h"
+#include "systems/crowd_system.h"
 #include "systems/motion_matching_system.h"
 #include "systems/ragdoll_system.h"
 #include "systems/character_system.h"
@@ -465,6 +466,8 @@ bool Engine::initialize(const EngineConfig& config)
     auto* terrainSys = m_systemRegistry.registerSystem<TerrainSystem>();
     m_systemRegistry.registerSystem<ClothSystem>();
     m_systemRegistry.registerSystem<DestructionSystem>();
+    // Before motion matching, which takes the steps it works out.
+    m_systemRegistry.registerSystem<CrowdSystem>();
     // Motion matching first: a ragdoll's limbs follow the pose it corrects.
     m_systemRegistry.registerSystem<MotionMatchingSystem>();
     // Ragdolls before limbs: a hit that knocks a character over and takes a limb off
@@ -1380,6 +1383,8 @@ bool Engine::initialize(const EngineConfig& config)
                     m_usePhysicsController = !m_usePhysicsController;
                     m_systemRegistry.getSystem<FootstepSystem>()->setWalker(
                         m_usePhysicsController ? nullptr : m_controller.get());
+                    m_systemRegistry.getSystem<CrowdSystem>()->setPlayerController(
+                        m_usePhysicsController ? nullptr : m_controller.get());
                     if (m_usePhysicsController)
                     {
                         movePhysicsWalkerToCamera();
@@ -1529,6 +1534,7 @@ bool Engine::initialize(const EngineConfig& config)
     // collision. A startup scene without terrain may be followed by one with it.
     m_controller->setTerrain(m_terrain);
     m_systemRegistry.getSystem<FootstepSystem>()->setWalker(m_controller.get());
+    m_systemRegistry.getSystem<CrowdSystem>()->setPlayerController(m_controller.get());
     if (m_terrain && m_terrain->isInitialized())
     {
         // The default meadow scene reshapes the freshly-initialized terrain and
@@ -4762,6 +4768,12 @@ void Engine::setupStreetDemoScene(int peopleCount)
     buildStreetDemo(*scene, *m_resourceManager, peopleCount);
     addStreetFlythrough(m_demoFlythrough);
     scene->update(0.0f);  // world matrices
+
+    if (!m_systemRegistry.getSystem<NavigationSystem>()->bakeNavMesh(*scene,
+                                                                     streetNavMeshConfig()))
+    {
+        Logger::warning("The street has no navmesh: its people will stand still");
+    }
 }
 
 void Engine::bakeGlobalIllumination(Scene& scene)

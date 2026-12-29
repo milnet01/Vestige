@@ -338,6 +338,29 @@ TEST_F(NavMeshBuilderTest, ASharedMeshIsReadOnce)
     EXPECT_GT(farthest, 28.0f) << "the second floor is missing";
 }
 
+// A character stands on the ground, not in it: a bake that takes it for a
+// building leaves a hole under its feet.
+TEST_F(NavMeshBuilderTest, CharactersAreLeftOut_1843)
+{
+    std::vector<Vertex> corners(3);
+    corners[1].position = glm::vec3(1.0f, 0.0f, 0.0f);
+    corners[2].position = glm::vec3(0.0f, 0.0f, 1.0f);
+    for (Vertex& corner : corners)
+    {
+        corner.boneWeights = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+    }
+    const auto character = std::make_shared<Mesh>();
+    character->upload(corners, {0, 1, 2});
+    ASSERT_TRUE(character->isSkinned());
+
+    Scene scene;
+    addFloor(scene, std::make_shared<Mesh>(Mesh::createPlane(10.0f)), glm::vec3(0.0f));
+    addFloor(scene, character, glm::vec3(0.0f));
+    scene.update(0.0f);
+
+    EXPECT_EQ(collectNavMeshGeometry(scene).instances.size(), 1u);
+}
+
 // The bake runs between frames of a renderer that keeps its own bindings
 // (C-654).
 TEST_F(NavMeshBuilderTest, ReadingMeshesKeepsTheGlBindings)

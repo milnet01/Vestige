@@ -166,7 +166,7 @@ Vestige/                              # repo root (the Vestige source tree)
 │   ├── ui/         SpriteBatchRenderer, UIElement (UICanvas/UIImage/UILabel/
 │   │              UIPanel), UiSignal
 │   ├── navigation/ NavMeshBuilder (Recast), NavMeshQuery (Detour),
-│   │              NavMeshConfig, NavAgentComponent
+│   │              NavMeshConfig, NavAgentComponent, NavCrowd (DetourCrowd)
 │   ├── scripting/  ScriptValue, PinId, Blackboard, NodeTypeRegistry,
 │   │              ScriptGraph, ScriptInstance, ScriptContext,
 │   │              ScriptComponent, ScriptingSystem (the ISystem impl lives

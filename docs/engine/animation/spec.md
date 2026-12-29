@@ -240,6 +240,7 @@ public:
     bool loopRoute = true;
     std::vector<std::string> excludedClips;
     void walk(const glm::vec2& direction, float speed);       // world x/z; replaces the route
+    void carry(const glm::vec2& worldTravel);                 // this frame's exact step, from CrowdSystem
     void followRoute();
     bool isRouteDone() const;
     bool isMatching() const;

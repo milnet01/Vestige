@@ -6,7 +6,7 @@
 |-------|-------|
 | Subsystem | `engine/navigation` |
 | Status | `shipped` |
-| Spec version | `1.0` |
+| Spec version | `1.1` |
 | Last reviewed | `2026-04-28` (initial draft — pending cold-eyes review) |
 | Owners | `milnet01` |
 | Engine version range | `v0.1.x` (Recast/Detour pipeline added pre-Phase 10) |
@@ -22,9 +22,10 @@
 | In scope | Out of scope |
 |----------|--------------|
 | `NavMeshBuilder` — Recast voxelisation pipeline (heightfield → compact heightfield → contours → poly mesh → detail mesh → Detour data) | Triangle source: vertex/index buffers come from `engine/scene/` `MeshRenderer` components |
-| `NavMeshQuery` — A* polygon search, string-pulled waypoint extraction, nearest-poly snap, on-mesh test | Crowd / steering / boids — Recast's `DetourCrowd` is **not** wrapped (Open Q1) |
+| `NavMeshQuery` — A* polygon search, string-pulled waypoint extraction, nearest-poly snap, on-mesh test | Animating the walkers — `engine/animation` (motion matching); joining the two — `CrowdSystem` (`engine/systems/`) |
 | `NavMeshBuildConfig` — agent radius / height / max-climb / slope, voxel cell size, region thresholds | Tile cache, dynamic obstacles (`dtTileCache`) — not wrapped (Open Q2) |
-| `NavAgentComponent` — per-entity pathfinding parameters + current waypoint list (data only) | Path-following: nothing moves an entity that has one yet (Open Q3) |
+| `NavCrowd` — path-following and avoidance over Recast's `DetourCrowd`: walkers go to goals round each other and round obstacles that move | Flocking, formations, right of way in a doorway |
+| `NavAgentComponent` — where a character is sent, its rounds, size and speed (data only) | Saving any of it in scenes: not done yet |
 | `PathResult` + `findPathWithStatus` — surfaces Detour's `DT_PARTIAL_RESULT` flag for AI re-plan logic | Off-mesh connections (`dtOffMeshConnection`) — schema absent; pipeline-ready but unused (Open Q4) |
 | Polygon-edge extraction for debug overlay (`extractPolygonEdges`) | Editor UI (the navmesh panel) — `engine/editor/panels/navigation_panel.h` |
 | `NavMeshBakeJob` — one bake on a `JobSystem` worker | Persisting the baked navmesh to disk — baked again on every editor request (Open Q5) |
@@ -59,8 +60,9 @@
                 │  MeshRenderer  │  │  consumer       │
                 └────────────────┘  └─────────────────┘
 
-Per-entity:  NavAgentComponent (radius, height, currentPath, currentPathIndex)
-             attached to entities; nothing advances them yet.
+Per-entity:  NavAgentComponent (radius, height, speed, goal, rounds)
+             → CrowdSystem (engine/systems/) → NavCrowd (Detour's dtCrowd, over the
+             same dtNavMesh) → MotionMatchingComponent::carry, which moves the entity.
 ```
 
 Key abstractions:
@@ -75,7 +77,8 @@ Key abstractions:
 | `NavMeshQuery` | class (RAII; non-copyable) | A\* path search + snap + on-mesh test against a built navmesh. `engine/navigation/nav_mesh_query.h:60` |
 | `PathResult` | struct | `waypoints` + `partial` flag — distinguishes "arrived" from "best-guess stop short of unreachable target." `engine/navigation/nav_mesh_query.h:26` |
 | `detail::isPartialPathStatus` | free function | Whether a `dtStatus` says the path stops short (`DT_PARTIAL_RESULT` or `DT_BUFFER_TOO_SMALL`) — exposed for testability without a live navmesh. `engine/navigation/nav_mesh_query.h:52` |
-| `NavAgentComponent` | `Component` (data) | Per-entity radius / height / max-speed / current path; nothing reads it yet. `engine/navigation/nav_agent_component.h:21` |
+| `NavAgentComponent` | `Component` (data) | Where a character is sent, its rounds, size and speed; `CrowdSystem` walks it there. `engine/navigation/nav_agent_component.h` |
+| `NavCrowd` | class (non-copyable) | Points with a radius that walk to goals over a navmesh and step round each other. Knows no scenes or entities. `engine/navigation/nav_crowd.h` |
 | `NavigationSystem` | `ISystem` | Engine-side host: lifetime, bake API, `NavMeshBakedEvent` publish, runtime query forward. `engine/systems/navigation_system.h:23` |
 | `NavMeshBakedEvent` | event struct | Published on successful bake (poly count + ms). Defined in `engine/core/system_events.h`. |
 
@@ -143,10 +146,30 @@ class NavAgentComponent : public Component
     float     height           = 1.8f;
     float     maxSpeed         = 3.5f;       // m/s
     float     maxAcceleration  = 8.0f;       // m/s^2
-    std::vector<glm::vec3> currentPath;
-    int       currentPathIndex = 0;
-    bool      hasReachedDestination() const;
-    std::unique_ptr<Component> clone() const override;
+    std::vector<glm::vec3> rounds;           // goes to these in turn, for ever
+    float     restSeconds      = 0.0f;       // at each of them
+    NavWalkState state;                      // written by CrowdSystem: STANDING, WALKING, ARRIVED, NO_WAY
+    void      walkTo(const glm::vec3& goal);
+    void      stop();
+    std::unique_ptr<Component> clone() const override;   // without the goal
+};
+```
+
+```cpp
+// engine/navigation/nav_crowd.h
+class NavCrowd
+{
+    bool initialize(dtNavMesh*, int capacity);           // borrows the navmesh
+    int  addWalker(const glm::vec3&, const NavWalkerBody&);
+    int  addObstacle(const glm::vec3&, float radius, float height);   // such as the player
+    void remove(int id);
+    bool walkTo(int walker, const glm::vec3& goal);      // false when no way leads there
+    void stop(int walker);
+    void place(int walker, const glm::vec3&);            // where it really is, before each update
+    void moveObstacle(int obstacle, const glm::vec3& position, const glm::vec3& velocity);
+    void update(float deltaTime);
+    glm::vec3 getPosition(int id) const;  glm::vec3 getVelocity(int id) const;
+    NavWalkState getState(int walker) const;
 };
 ```
 
@@ -177,7 +200,10 @@ class NavigationSystem : public ISystem
 - `findNearestPoint` returns the **input point unchanged** when the point is not within the search extents (`{2.0, 4.0, 2.0}` m half-extents). Callers that need to distinguish "snapped" from "off-mesh" must call `isPointOnNavMesh` first.
 - `extractPolygonEdges` skips off-mesh connections (`DT_POLYTYPE_OFFMESH_CONNECTION`) — those are 2-vertex links between disjoint patches and would draw misleading line segments in a polygon-outline overlay.
 - Vertex ingestion assumes the engine's standard vertex layout: position vec3, normal vec3, texCoords vec2, tangent vec3, bitangent vec3 = 14 floats / 56 bytes / position at offset 0. The bake takes the stride and position offset from `sizeof(Vertex)` and `offsetof` (`nav_mesh_builder.cpp`).
-- `NavAgentComponent::currentPath` is **mutable shared state**: external callers set it and nothing reads it — nothing. Until a path-follower lands, no thread-safety claim is made beyond "main thread only."
+- `collectNavMeshGeometry` leaves out skinned meshes: a character walks about, and baked in it would stand in a hole of its own.
+- `NavCrowd::walkTo` refuses a goal no complete path leads to; Detour's crowd alone would walk to the nearest place it can reach. A walker held up near its goal counts as arrived, so people sent to one spot gather round it.
+- An obstacle is a crowd agent marked as off the navmesh: Detour neither steers nor moves it, but the walkers still avoid it.
+- A path keeps clear of walls by the radius the navmesh was baked for (`NavMeshBuildConfig::agentRadius`), not by `NavAgentComponent::radius`, which only keeps people apart.
 
 **Stability:** the four public headers above are semver-frozen for `v0.x`. The legacy `findPath` overload (no status) will be retained — callers that need to migrate add the new overload alongside.
 
@@ -206,6 +232,15 @@ class NavigationSystem : public ISystem
 6. `findStraightPath` string-pulls the polygon corridor into world-space waypoints.
 7. Caller branches on `partial` — re-plan, notify, or proceed.
 
+**Walking (per frame, while the scene plays — `CrowdSystem::update`):**
+
+1. Tell the `NavCrowd` where each character with a `NavAgentComponent` and a `MotionMatchingComponent` stands, and where the player stands.
+2. Pass on new goals; send those whose rest is over to the next of their rounds.
+3. `NavCrowd::update` follows the paths and avoids collisions.
+4. `MotionMatchingComponent::carry` gets each character's step. `MotionMatchingSystem` runs next: it moves the entity by exactly that and picks clips for it, so the feet match the ground covered.
+
+A new bake, a cleared navmesh or the end of Play starts the crowd afresh.
+
 **Exception path:** every Recast / Detour step that fails logs `Logger::error(...)` and gives no navmesh; intermediates are freed in reverse order. Query failures (no path, off-mesh endpoints, uninitialised query) return empty `PathResult`. No exceptions cross the subsystem boundary.
 
 ## 6. CPU / GPU placement
@@ -217,6 +252,7 @@ Per CLAUDE.md Rule 7. **Pure CPU subsystem** — Recast/Detour is a CPU-only lib
 | Recast voxel build, region build, contour + poly + detail mesh | CPU (`JobSystem` worker; the calling thread for `buildFromScene`) | Recast is a CPU-only library; the algorithm is sparse + branch-heavy, not data-parallel-friendly. Per CODING_STANDARDS §17 heuristic: branching / sparse / decision → CPU. |
 | Geometry collection from scene (`glGetBufferSubData` readback) | CPU (main thread, GL-context-bound) | GL readback APIs require the GL context, which is main-thread-affine. |
 | A\* polygon search + string-pulling | CPU | Detour is CPU-only; queries are sparse / branchy. |
+| `NavCrowd` (path-following, avoidance) | CPU (main thread) | A few hundred walkers at most, each branching on its neighbours; it reads the navmesh and writes entity transforms, both on the CPU, and a GPU result would have to be read back in the same frame. |
 | Polygon-edge extraction for debug overlay (`extractPolygonEdges`) | CPU produces line segments; renderer uploads + draws via `GL_LINES` | The CPU walks navmesh tiles → the renderer draws — no per-frame GPU compute originates here. |
 
 No dual implementation. No GPU spec / parity test applies.
@@ -227,7 +263,7 @@ Per CODING_STANDARDS §13.
 
 | Caller thread | Allowed APIs | Locks held |
 |---------------|--------------|------------|
-| **Main thread** | `collectNavMeshGeometry`, `NavMeshBuilder`, `NavMeshBakeJob`, `NavMeshQuery`, `NavAgentComponent`, `NavigationSystem`. | None. |
+| **Main thread** | `collectNavMeshGeometry`, `NavMeshBuilder`, `NavMeshBakeJob`, `NavMeshQuery`, `NavCrowd`, `NavAgentComponent`, `NavigationSystem`. | None. |
 | **Worker thread** | `buildNavMesh`, on its own copy of the geometry. `NavMeshQuery::findPathWithStatus` is *re-entrant-safe within Detour's own constraints* but is not synchronised here — concurrent queries on the same `dtNavMeshQuery` are undefined. | — |
 
 **The hand-over.** Worker and main thread share only a reference-counted state block: atomic progress and cancel flags, and a result the main thread reads once the job is done. The build is one tile, so it is one job; tiles (`dtTileCache`, Open Q2) would let it use several workers.
@@ -245,7 +281,8 @@ Per CODING_STANDARDS §13.
 | `NavMeshQuery::isPointOnNavMesh` | < 0.1 ms | TBD — measure by Phase 11 audit |
 | `NavMeshBuilder::buildFromScene` (Tabernacle demo, ~30k tris) | < 500 ms (on a worker) | TBD — instrument via `getLastBuildTimeMs` and capture at next bake |
 | `NavMeshBuilder::extractPolygonEdges` (full mesh) | < 5 ms (debug overlay refresh) | TBD — measure by Phase 11 audit |
-| `NavigationSystem::update` | < 0.01 ms | TBD — measure once path-follower lands |
+| `NavigationSystem::update` | < 0.01 ms | TBD |
+| `NavCrowd::update`, 20 walkers | < 0.1 ms | `NavCrowdTest.TwentyWalkersCost_1843` prints it; the budget holds on the reference machine in a Release build |
 
 **Honesty note:** the budgets above are placeholders. `NavMeshBuilder` already records `m_lastBuildTimeMs` per bake (`nav_mesh_builder.h:58`); the editor's navigation panel shows it. Query budgets need Tracy markers — none exist today.
 
@@ -280,6 +317,8 @@ Per CODING_STANDARDS §11.
 | `findPath` / `findPathWithStatus` on uninitialised query | Returns empty `PathResult` (no log) | Caller treats as "no path." |
 | `findPath` start / end off-mesh | Returns empty `PathResult` (no log) | Caller treats as "no path." Use `findNearestPoint` first to snap. |
 | `findPath` partial (stops short: target unreachable, or path too long for one query) | `PathResult{waypoints non-empty, partial = true}` | AI consumer branches on `partial` — re-plan, notify, give up. **Never** treat partial as arrival. |
+| `NavCrowd::walkTo` with no way to the goal, or a walker off the navmesh | `false`; state `NO_WAY`, and it stands still | Send it elsewhere. With rounds, `CrowdSystem` tries the next one by itself. |
+| No navmesh | `NavCrowd::initialize` returns `false`; characters stand still | Bake one. |
 | `findNearestPoint` off-mesh | Returns the input point unchanged | Use `isPointOnNavMesh` to disambiguate. |
 | Programmer error (null `Scene`, etc.) | UB | Fix the caller. |
 | Out of memory | `std::bad_alloc` propagates | App aborts (matches CODING_STANDARDS §11). |
@@ -296,6 +335,8 @@ Per CODING_STANDARDS §11.
 | Settings and scene sizes the bake refuses | `tests/test_nav_mesh_builder.cpp` | Unit |
 | Bake on a worker: progress, second click, cancel, scene change, shutdown, failure, panel | `tests/test_nav_mesh_bake_job.cpp` | Unit + GL context |
 | `NavMeshQuery::findPathWithStatus` empty / uninitialised query → empty `PathResult` with `partial = false` | `tests/test_nav_mesh_query.cpp` | Unit |
+| Walking to a goal, passing, doorways, obstacles, no way, no navmesh, cost | `tests/test_nav_crowd.cpp` | Unit, over a navmesh built from hand-made ground |
+| Characters walking with motion matching, round the player; rounds; Play ending | `tests/test_crowd_system.cpp` | GL context |
 | Navigation editor panel state | `tests/test_navigation_panel.cpp` | Unit |
 
 **Adding a test for `engine/navigation`:** drop a new `tests/test_<thing>.cpp` next to its peers; link against `vestige_engine` + `gtest_main` in `tests/CMakeLists.txt` (auto-discovered via `gtest_discover_tests`). Use `NavMeshQuery` / `NavMeshBuildConfig` directly without an `Engine` instance — only `collectNavMeshGeometry` and `NavMeshBuilder::buildFromScene` need a GL context (`GLTestFixture`); `buildNavMesh` takes a hand-written `NavMeshGeometry`.
@@ -313,13 +354,14 @@ Per CODING_STANDARDS §11.
 | `engine/core/i_system.h`, `engine.h`, `event_bus.h`, `system_events.h`, `logger.h` | engine subsystem | `NavigationSystem` is an `ISystem`; publishes `NavMeshBakedEvent`; logs build / query failures. |
 | `RecastNavigation::Recast` | external (third-party, ZLib) | Voxel pipeline, walkable surface extraction, polymesh build. |
 | `RecastNavigation::Detour` | external (third-party, ZLib) | Navmesh data format, A\* path search, query API. |
+| `RecastNavigation::DetourCrowd` | external (third-party, ZLib) | Path-following and avoidance behind `NavCrowd`. |
 | `<glm/glm.hpp>` | external | `vec3` for waypoint / endpoint types. |
 | `<glad/gl.h>` | external | `glGetBufferSubData` etc. for vertex / index readback during bake. (Pulled in via `nav_mesh_builder.cpp` only.) |
 | `<chrono>`, `<cstring>`, `<vector>` | std | Build-time measurement; aliasing-safe `memcpy` of vertex bytes; flat geometry buffers. |
 
 **Recast/Detour version posture (CLAUDE.md Rule 5):** pinned at `v1.6.0` via the Recast `FetchContent_Declare` in `external/CMakeLists.txt`. Verified 2026-04-28 against <https://github.com/recastnavigation/recastnavigation/releases> — **v1.6.0 remains the latest stable release** ("includes a number of bug fixes and improvements from the past few years and maintains backwards compatibility with 1.x versions"). No upstream successor as of this spec date; the pin is current.
 
-**Direction:** consumed by `engine/editor/panels/navigation_panel.h`, `engine/systems/navigation_system.h` (host), and downstream AI / scripted callers (none in tree yet — Open Q3). `engine/navigation` itself depends only on `engine/scene/` (read-only) and `engine/core/` (logger / events). It must **not** depend on the editor or any concrete AI consumer.
+**Direction:** consumed by `engine/editor/panels/navigation_panel.h`, `engine/systems/navigation_system.h` (host) and `engine/systems/crowd_system.h`. `engine/navigation` itself depends only on `engine/scene/` (read-only) and `engine/core/` (logger / events). It must **not** depend on the editor or any concrete AI consumer.
 
 ## 14. References
 
@@ -342,9 +384,9 @@ Internal cross-references:
 
 | # | Question | Owner | Target |
 |---|----------|-------|--------|
-| 1 | Adopt Recast's `DetourCrowd` for steering / avoidance, or roll a thinner per-agent follower against `NavMeshQuery`? Crowd buys avoidance + corridor smoothing; cost is another upstream surface to track. | milnet01 | Phase 11 entry |
+| 1 | **Resolved.** `NavCrowd` wraps `DetourCrowd`: it comes with the pinned Recast, and does path-following, avoidance and pushing apart in one. | milnet01 | done |
 | 2 | Adopt `dtTileCache` (tile-based navmesh + temporary box / cylinder obstacles) for dynamic-obstacle scenarios — needed once destruction / movable doors / placed props affect routes. | milnet01 | Phase 11 entry |
-| 3 | A path-follower that advances `NavAgentComponent::currentPath`: pop reached waypoints, feed velocity into the entity's transform or character controller. | milnet01 | Phase 11 entry |
+| 3 | **Resolved.** `CrowdSystem` walks characters through `MotionMatchingComponent::carry`. | milnet01 | done |
 | 4 | Off-mesh connections (`dtOffMeshConnection`) — author-tagged jumps / ladders / portal links. Pipeline supports them (the edge extractor already skips `DT_POLYTYPE_OFFMESH_CONNECTION`); needs a scene-side authoring representation. | milnet01 | Phase 11 entry |
 | 5 | Persist baked navmesh to disk so editor sessions don't re-bake on every load (Detour's `dtNavMesh` serialises to a binary blob; needs versioning + a `.navmesh` sidecar). | milnet01 | Phase 11 entry |
 | 7 | **Resolved.** The vertex stride comes from `sizeof(Vertex)`. Kept at this number because other sections cite §15 by number. | milnet01 | done |
@@ -355,3 +397,4 @@ Internal cross-references:
 | Date | Spec version | Author | Change |
 |------|--------------|--------|--------|
 | 2026-04-28 | 1.0 | milnet01 | Initial spec — `engine/navigation` Recast/Detour-backed pipeline, formalised post-Phase 10.9 audit. Recast pin verified at v1.6.0 (current upstream stable). |
+| 2026-12-29 | 1.1 | milnet01 | 3D_E-1843: `NavCrowd` and what `NavAgentComponent` holds; characters left out of a bake; Open Q1 and Q3 resolved. |

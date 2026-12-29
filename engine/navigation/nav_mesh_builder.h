@@ -51,7 +51,8 @@ struct NavMeshGeometry
     std::vector<Instance> instances;
 };
 
-/// @brief Reads the geometry of every entity with a mesh back from the GPU.
+/// @brief Reads the geometry of every entity with a mesh back from the GPU,
+///        characters left out: they are walkers, not ground.
 ///        Main thread only; leaves the GL bindings as they were.
 NavMeshGeometry collectNavMeshGeometry(Scene& scene);
 

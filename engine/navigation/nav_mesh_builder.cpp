@@ -423,6 +423,12 @@ NavMeshGeometry collectNavMeshGeometry(Scene& scene)
         {
             return;
         }
+        // A character walks about: baked in, it would leave a hole where it
+        // stood, and could not set out from there.
+        if (mesh->isSkinned())
+        {
+            return;
+        }
         // Reading back waits for the GPU, so a mesh many entities share is
         // read once.
         const auto [slot, isNew] = meshIndices.try_emplace(mesh, geometry.meshes.size());

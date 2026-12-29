@@ -8,6 +8,7 @@
 #include "animation/motion_matching_component.h"
 #include "animation/skeleton_animator.h"
 #include "core/demo_material.h"
+#include "navigation/nav_agent_component.h"
 #include "renderer/material.h"
 #include "renderer/mesh.h"
 #include "resource/model.h"
@@ -25,6 +26,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
@@ -34,6 +36,12 @@ namespace
 
 constexpr float GROUND_Y = 0.02f;      ///< Above the ground plane physics adds, as in the material demo.
 constexpr float STREET_HALF_WIDTH = 4.5f;  ///< From the middle to the house fronts.
+
+constexpr float PERSON_RADIUS = 0.25f;
+constexpr float STALL_X = -8.0f;        ///< The first pair of stalls, and
+constexpr float STALL_SPACING = 6.0f;   ///< from one pair to the next (m).
+constexpr int STALL_COUNT = 6;
+constexpr float GATE_X = 9.0f;
 
 /// Between 0 and 1, spread evenly over the people and the same in every run.
 /// @param salt Another one for each thing that varies.
@@ -103,12 +111,51 @@ void addStalls(Scene& scene, ResourceManager& resources)
         makePlainMaterial(resources, "street_cloth_red", glm::vec3(0.60f, 0.12f, 0.10f), 0.0f, 0.95f),
         makePlainMaterial(resources, "street_cloth_blue", glm::vec3(0.12f, 0.22f, 0.50f), 0.0f, 0.95f),
         makePlainMaterial(resources, "street_cloth_ochre", glm::vec3(0.72f, 0.50f, 0.14f), 0.0f, 0.95f)};
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < STALL_COUNT; ++i)
     {
         addStall(scene, resources, "Stall " + std::to_string(i + 1),
-                 -8.0f + 6.0f * static_cast<float>(i / 2), i % 2 == 0 ? 1.0f : -1.0f, wood,
+                 STALL_X + STALL_SPACING * static_cast<float>(i / 2), i % 2 == 0 ? 1.0f : -1.0f, wood,
                  cloths[static_cast<std::size_t>(i) % cloths.size()]);
     }
+}
+
+/// A wall across the street with a gap as wide as a door in it.
+void addGate(Scene& scene, ResourceManager& resources)
+{
+    constexpr float DOORWAY = 1.2f;
+    constexpr float DOOR_HEIGHT = 2.3f;
+    constexpr float WALL_HEIGHT = 3.2f;
+    constexpr float THICKNESS = 0.3f;
+    constexpr float SIDE = STREET_HALF_WIDTH - 0.5f * DOORWAY;
+    const auto stone = makePlainMaterial(resources, "street_stone",
+                                         glm::vec3(0.55f, 0.50f, 0.42f), 0.0f, 0.9f);
+    for (const float side : {-1.0f, 1.0f})
+    {
+        addBox(scene, resources, "Gate wall", stone,
+               glm::vec3(GATE_X, GROUND_Y, side * 0.5f * (DOORWAY + SIDE)),
+               glm::vec3(THICKNESS, WALL_HEIGHT, SIDE));
+    }
+    addBox(scene, resources, "Gate lintel", stone,
+           glm::vec3(GATE_X, GROUND_Y + DOOR_HEIGHT, 0.0f),
+           glm::vec3(THICKNESS, WALL_HEIGHT - DOOR_HEIGHT, DOORWAY));
+}
+
+/// In front of a stall; people who come to the same one stand side by side.
+glm::vec3 placeAtStall(int stall, int person)
+{
+    const float along = 2.4f * (variation(person, 7) - 0.5f);
+    return glm::vec3(STALL_X + STALL_SPACING * static_cast<float>(stall / 2) + along, GROUND_Y,
+                     stall % 2 == 0 ? 2.5f : -2.5f);
+}
+
+/// Two stalls, and between them the far end: through the gate for every other one.
+std::vector<glm::vec3> roundsOf(int person)
+{
+    const float acrossStreet = -2.0f + 4.0f * variation(person, 2);
+    const float farEnd = person % 2 == 0 ? GATE_X + 2.0f + 4.0f * variation(person, 1)
+                                         : STALL_X - 2.0f - 2.0f * variation(person, 1);
+    return {placeAtStall(person % STALL_COUNT, person), {farEnd, GROUND_Y, acrossStreet},
+            placeAtStall((person + 3) % STALL_COUNT, person)};
 }
 
 void dress(Entity& figure, const std::shared_ptr<Material>& clothes)
@@ -140,23 +187,23 @@ void addPeople(Scene& scene, ResourceManager& resources, int count)
     {
         Entity* figure = model->instantiate(scene, nullptr, "Person " + std::to_string(i + 1));
         dress(*figure, clothes[static_cast<std::size_t>(i) % clothes.size()]);
-        const float x = -9.0f + 14.0f * variation(i, 1);
-        const float z = -2.4f + 4.0f * variation(i, 2);
-        figure->transform.position = glm::vec3(x, GROUND_Y, z);
-        figure->transform.rotation = glm::vec3(0.0f, 90.0f, 0.0f);  // it faces +X; its left is -Z
+        // In rows from the near end of the street.
+        figure->transform.position =
+            glm::vec3(-11.0f + 0.6f * static_cast<float>(i / 5), GROUND_Y,
+                      -1.8f + 0.9f * static_cast<float>(i % 5));
+        figure->transform.rotation = glm::vec3(0.0f, 90.0f, 0.0f);  // it faces +X
         if (auto* animator = figure->getComponent<SkeletonAnimator>())
         {
             animator->play("idle");
             animator->setCurrentTime(2.0f * variation(i, 3));
             animator->applyPose();
         }
-        // Up the street and back again.
-        const float length = 6.0f + 6.0f * variation(i, 5);
-        const float speed = 0.9f + 0.7f * variation(i, 4);
-        figure->addComponent<MotionMatchingComponent>()->route = {{{0.0f, length}, speed},
-                                                                  {{-0.8f, length}, speed},
-                                                                  {{-0.8f, 0.0f}, speed},
-                                                                  {{0.0f, 0.0f}, speed}};
+        figure->addComponent<MotionMatchingComponent>();
+        auto* walker = figure->addComponent<NavAgentComponent>();
+        walker->radius = PERSON_RADIUS;
+        walker->maxSpeed = 0.9f + 0.7f * variation(i, 4);
+        walker->rounds = roundsOf(i);
+        walker->restSeconds = 1.0f + 2.0f * variation(i, 5);
     }
 }
 
@@ -180,7 +227,17 @@ void buildStreetDemo(Scene& scene, ResourceManager& resources, int peopleCount)
 
     addHouses(scene, resources);
     addStalls(scene, resources);
+    addGate(scene, resources);
     addPeople(scene, resources, peopleCount);
+}
+
+NavMeshBuildConfig streetNavMeshConfig()
+{
+    NavMeshBuildConfig config;
+    config.cellSize = 0.1f;
+    config.cellHeight = 0.1f;
+    config.agentRadius = PERSON_RADIUS;
+    return config;
 }
 
 void addStreetFlythrough(DemoFlythrough& flythrough)

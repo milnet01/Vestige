@@ -21,6 +21,7 @@ set(ENGINE_SOURCES
     systems/destruction_system.cpp
     systems/dismemberment_system.cpp
     systems/ragdoll_system.cpp
+    systems/crowd_system.cpp
     systems/motion_matching_system.cpp
     systems/animation_event_system.cpp
     systems/character_system.cpp
@@ -435,6 +436,7 @@ set(ENGINE_SOURCES
     physics/gpu_cloth_simulator.cpp
     navigation/nav_mesh_query.cpp
     navigation/nav_agent_component.cpp
+    navigation/nav_crowd.cpp
     systems/navigation_system.cpp
     # Visual scripting system
     scripting/script_value.cpp
@@ -528,6 +530,11 @@ if(DETOUR_INCLUDE_DIRS)
     target_include_directories(vestige_engine SYSTEM PUBLIC ${DETOUR_INCLUDE_DIRS})
 endif()
 
+get_target_property(DETOUR_CROWD_INCLUDE_DIRS RecastNavigation::DetourCrowd INTERFACE_INCLUDE_DIRECTORIES)
+if(DETOUR_CROWD_INCLUDE_DIRS)
+    target_include_directories(vestige_engine SYSTEM PUBLIC ${DETOUR_CROWD_INCLUDE_DIRS})
+endif()
+
 # GLM vendored headers trigger -Wsign-conversion in qualifier.hpp (packed_highp
 # array indexing on int literal). The CMake 3.25+ shorthand
 # `set_target_properties(glm-header-only PROPERTIES SYSTEM TRUE)` is silently
@@ -563,6 +570,7 @@ target_link_libraries(vestige_engine
         enkiTS
         RecastNavigation::Recast
         RecastNavigation::Detour
+        RecastNavigation::DetourCrowd
         tinyfiledialogs
         monocypher          # 3D_E-0729 — update signature check
 )

@@ -8,10 +8,28 @@
 namespace Vestige
 {
 
-bool NavAgentComponent::hasReachedDestination() const
+std::atomic<int> NavAgentComponent::s_liveCount{0};
+
+NavAgentComponent::NavAgentComponent()
 {
-    return currentPath.empty() ||
-           currentPathIndex >= static_cast<int>(currentPath.size());
+    s_liveCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+NavAgentComponent::~NavAgentComponent()
+{
+    s_liveCount.fetch_sub(1, std::memory_order_relaxed);
+}
+
+void NavAgentComponent::walkTo(const glm::vec3& goal)
+{
+    m_goal = goal;
+    ++m_goalRevision;
+}
+
+void NavAgentComponent::stop()
+{
+    m_goal.reset();
+    ++m_goalRevision;
 }
 
 std::unique_ptr<Component> NavAgentComponent::clone() const
@@ -21,6 +39,8 @@ std::unique_ptr<Component> NavAgentComponent::clone() const
     copy->height = height;
     copy->maxSpeed = maxSpeed;
     copy->maxAcceleration = maxAcceleration;
+    copy->rounds = rounds;
+    copy->restSeconds = restSeconds;
     copy->setEnabled(isEnabled());
     return copy;
 }
