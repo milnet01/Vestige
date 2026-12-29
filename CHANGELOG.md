@@ -142,6 +142,25 @@ version that has one.
 - **Fixed**: an unattended run exits with an error when its scene does not load
   (3D_E-1524).
 
+### 2026-12-29 Changed — formulas and the Formula Workbench 1.21.0
+
+- **Added**: the Workbench opens your own formula library, from "Open
+  Library..." or with `--library`. It asks first when that would lose unsaved
+  work (3D_E-1706).
+- **Fixed**: the Workbench fits data with very small or very large values, and
+  "Converged" now means the best values were found (3D_E-1701).
+- **Fixed**: changing the data clears the old fit, and a fit, its check and its
+  curve belong to the data shown (3D_E-1708).
+- **Changed**: the lens blur formula gives the true thin-lens size. Its
+  coefficient is now `fNumber`; rename `aperture` in a preset or library of your
+  own (3D_E-1702).
+- **Fixed**: the fast versions of the spring, wave and bloom formulas give the
+  same quantity as the full ones (3D_E-1703).
+- **Fixed**: a lookup table with a broken range is refused, and an input that is
+  not a number gives the table's first value (3D_E-1704).
+
+The Workbench's own changelog has the rest.
+
 ## [0.1.79] - 2026-12-29
 
 **Theme:** Sturdier file loading, better 2D games, and a calmer picture
