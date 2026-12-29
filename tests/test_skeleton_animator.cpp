@@ -625,6 +625,134 @@ TEST(SkeletonAnimatorTest, WithoutAClipTheJointsAreInTheBindPose_1482)
     EXPECT_NE(animator.getPoseGeneration(), played);
 }
 
+// 3D_E-1482: with the bones at rest and the joints elsewhere, a model doubles in
+// size as a ragdoll or a cut takes it over.
+TEST(SkeletonAnimatorTest, WithoutAClipBonesAndJointsAgree_1482)
+{
+    auto skeleton = makeSimpleSkeleton();
+    // The skeleton stands at twice the size its skin was bound at.
+    skeleton->m_joints[0].localBindTransform = glm::scale(glm::mat4(1.0f), glm::vec3(2.0f));
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+
+    const auto& joints = animator.getJointGlobalTransforms();
+    const auto& bones = animator.getBoneMatrices();
+    ASSERT_EQ(joints.size(), 2u);
+    ASSERT_EQ(bones.size(), 2u);
+    EXPECT_NEAR(joints[1][3].y, 2.0f, 1e-5f);
+    for (std::size_t i = 0; i < bones.size(); ++i)
+    {
+        const glm::mat4 expected = joints[i] * skeleton->m_joints[i].inverseBindMatrix;
+        for (int column = 0; column < 4; ++column)
+        {
+            EXPECT_LT(glm::distance(bones[i][column], expected[column]), 1e-5f) << "joint " << i;
+        }
+    }
+}
+
+// 3D_E-1483: a clip that has ended still goes on when the speed turns round,
+// after a save and load, a seek to where it is, or a change in the Inspector.
+TEST(SkeletonAnimatorTest, AnEndedClipGoesOnAfterItIsResumed_1483)
+{
+    SkeletonAnimator animator;
+    animator.setSkeleton(makeSimpleSkeleton());
+    animator.addClip(makeSimpleClip());
+    animator.setLooping(false);
+    const auto turnsRound = [&animator](float speed)
+    {
+        animator.setSpeed(speed);
+        return animator.isPlaying();
+    };
+    for (const float speed : {1.0f, -1.0f})
+    {
+        SCOPED_TRACE(speed);
+        const auto end = [&animator, speed]
+        {
+            animator.setSpeed(speed);
+            animator.play("Walk");
+            animator.update(5.0f);
+            ASSERT_FALSE(animator.isPlaying());
+        };
+        end();
+        animator.resumePlayback(animator.getPlayback());
+        EXPECT_FALSE(animator.isPlaying());
+        EXPECT_TRUE(turnsRound(-speed)) << "resumed";
+        end();
+        animator.setPlayback(animator.getPlayback());
+        EXPECT_TRUE(turnsRound(-speed)) << "set again";
+        end();
+        animator.setCurrentTime(animator.getCurrentTime());
+        EXPECT_TRUE(turnsRound(-speed)) << "sought";
+    }
+
+    animator.stop();
+    animator.setPlayback({"Walk", 0, 0.0f, 1.0f, false, false});
+    EXPECT_FALSE(turnsRound(2.0f)) << "never started, it has not ended";
+}
+
+// 3D_E-1483: a pose is all a clip without length has.
+TEST(SkeletonAnimatorTest, AOneShotWithoutLengthStaysEndedAtAnySpeed_1483)
+{
+    SkeletonAnimator animator;
+    animator.setSkeleton(makeSimpleSkeleton());
+    auto pose = std::make_shared<AnimationClip>();
+    pose->m_name = "Pose";
+    animator.addClip(pose);
+    animator.setLooping(false);
+    animator.play("Pose");
+    animator.update(0.1f);
+    ASSERT_FALSE(animator.isPlaying());
+    animator.setSpeed(1.0f);
+    EXPECT_FALSE(animator.isPlaying());
+    animator.setSpeed(-1.0f);
+    EXPECT_FALSE(animator.isPlaying());
+}
+
+// 3D_E-1483: played backward, a one-shot has its end to begin from.
+TEST(SkeletonAnimatorTest, AOneShotPlayedBackwardBeginsAtItsEnd_1483)
+{
+    SkeletonAnimator animator;
+    animator.setSkeleton(makeSimpleSkeleton());
+    auto clip = makeSimpleClip();
+    const float duration = clip->getDuration();
+    clip->m_events.push_back({duration, "end", "end", ""});
+    animator.addClip(clip);
+    const auto expectBackward = [&animator, duration](const std::string& what)
+    {
+        animator.update(0.25f);
+        EXPECT_TRUE(animator.isPlaying()) << what;
+        EXPECT_NEAR(animator.getCurrentTime(), duration - 0.25f, 1e-5f) << what;
+        EXPECT_EQ(animator.getPassedEvents().size(), 1u) << what;
+        animator.update(0.25f);
+        EXPECT_TRUE(animator.getPassedEvents().empty()) << what;
+    };
+
+    animator.setSpeed(-1.0f);
+    animator.setLooping(false);
+    animator.play("Walk");
+    expectBackward("speed, then play");
+
+    // A state machine fades first and sets the speed after.
+    animator.setSpeed(1.0f);
+    animator.setLooping(true);
+    animator.play("Walk");
+    animator.setSpeed(-1.0f);
+    animator.setLooping(false);
+    expectBackward("play, then speed");
+
+    animator.setPlayback({"Walk", 0, 0.0f, -1.0f, false, true});
+    EXPECT_EQ(animator.getPlayback().time, 0.0f) << "what the Inspector shows is what was typed";
+    const auto copy = animator.clone();
+    expectBackward("from a scene file");
+    EXPECT_NEAR(static_cast<SkeletonAnimator&>(*copy).getCurrentTime(), duration, 1e-5f) << "a copy";
+
+    animator.play("Walk");
+    animator.setCurrentTime(0.5f);
+    animator.setSpeed(-2.0f);
+    animator.update(0.1f);
+    EXPECT_NEAR(animator.getCurrentTime(), 0.3f, 1e-5f) << "a seek is not overruled";
+}
+
 // 3D_E-1483: a clip that does not loop stops at its start as it does at its end.
 TEST(SkeletonAnimatorTest, AOneShotPlayedBackwardStopsAtItsStart_1483)
 {

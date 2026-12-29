@@ -61,6 +61,15 @@ private:
 
     void driveFace(Scene& scene, Entity& entity, FacialAnimationComponent& face, float deltaTime);
 
+    /// @brief Finds the meshes at or below @a root that show the same face as
+    ///        face.m_mesh, and which of its shapes each has.
+    /// @param skeleton The animator that holds the weights of all of them.
+    static void findFollowers(Entity& root, const SkeletonAnimator& skeleton,
+                              FacialAnimationComponent& face);
+
+    /// @brief Gives the followers the face's weights.
+    void driveFollowers(SkeletonAnimator& skeleton, const FacialAnimationComponent& face);
+
     /// @brief Aims the eyes at the component's gaze target.
     /// @param faceMesh The entity that draws the face.
     void aimEyes(Scene& scene, const Entity& entity, const Entity& faceMesh,

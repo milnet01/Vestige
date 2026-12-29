@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Vestige
 {
@@ -25,9 +27,8 @@ class Mesh;
 ///        mesh itself): FacialAnimationSystem finds the first mesh with blend
 ///        shapes at or below it and drives the ones with ARKit names.
 ///
-/// Every mesh of the model that has blend shapes must list the same ones in
-/// the same order, as an exporter does for the parts of one object: the model
-/// has one set of weights.
+/// The other meshes with blend shapes under it, such as teeth and a beard, take
+/// the weight of every shape they share a name with.
 class FacialAnimationComponent : public Component
 {
 public:
@@ -82,6 +83,14 @@ private:
 
     FacialAnimator m_animator;
     std::weak_ptr<Mesh> m_mesh;  ///< The mesh m_animator's shape names were read from.
+
+    /// Another mesh of the model, whose shapes follow the face's.
+    struct Follower
+    {
+        std::weak_ptr<Mesh> mesh;
+        std::vector<std::pair<int, int>> shapes;  ///< Index in the face, and in this mesh.
+    };
+    std::vector<Follower> m_followers;
 
     static inline std::atomic<int> s_liveCount{0};
 };

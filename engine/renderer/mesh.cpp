@@ -126,6 +126,7 @@ Mesh::Mesh(Mesh&& other) noexcept
     , m_morphSSBO(other.m_morphSSBO)
     , m_morphTargetCount(other.m_morphTargetCount)
     , m_morphVertexCount(other.m_morphVertexCount)
+    , m_morphSet(other.m_morphSet)
     , m_morphTargetNames(std::move(other.m_morphTargetNames))
     , m_morphDefaultWeights(std::move(other.m_morphDefaultWeights))
     , m_recipe(std::move(other.m_recipe))
@@ -155,6 +156,7 @@ Mesh& Mesh::operator=(Mesh&& other) noexcept
         m_morphSSBO = other.m_morphSSBO;
         m_morphTargetCount = other.m_morphTargetCount;
         m_morphVertexCount = other.m_morphVertexCount;
+        m_morphSet = other.m_morphSet;
         m_morphTargetNames = std::move(other.m_morphTargetNames);
         m_morphDefaultWeights = std::move(other.m_morphDefaultWeights);
         m_recipe = std::move(other.m_recipe);

@@ -21,6 +21,9 @@ namespace Vestige
 
 std::atomic<bool> SkeletonAnimator::s_anyEventPassed{false};
 
+/// What a mesh gets that no weights are kept for.
+static const std::vector<float> NO_WEIGHTS;
+
 SkeletonAnimator::SkeletonAnimator() = default;
 SkeletonAnimator::~SkeletonAnimator() = default;
 
@@ -100,40 +103,54 @@ static void sampleMorphWeights(const AnimationChannel& channel, float time,
     }
 }
 
-void SkeletonAnimator::noteClipDrivesWeights(const AnimationChannel& channel, size_t targetCount)
+SkeletonAnimator::MorphSet& SkeletonAnimator::morphSetAt(int morphSet)
 {
-    if (m_clipMorphRest.size() < targetCount)
+    const auto index = static_cast<size_t>(std::max(morphSet, 0));
+    if (index >= m_morphSets.size())
     {
-        m_clipMorphRest.resize(targetCount, 0.0f);
+        m_morphSets.resize(index + 1);
+    }
+    return m_morphSets[index];
+}
+
+void SkeletonAnimator::noteClipDrivesWeights(MorphSet& set, const AnimationChannel& channel,
+                                             size_t targetCount)
+{
+    if (set.clipRest.size() < targetCount)
+    {
+        set.clipRest.resize(targetCount, 0.0f);
     }
     for (size_t m = 0; m < targetCount; ++m)
     {
-        m_clipMorphRest[m] = m < channel.restWeights.size() ? channel.restWeights[m] : 0.0f;
+        set.clipRest[m] = m < channel.restWeights.size() ? channel.restWeights[m] : 0.0f;
     }
-    if (m_morphWeights.size() < targetCount)
+    if (set.weights.size() < targetCount)
     {
-        const auto from = m_clipMorphRest.begin()
-            + static_cast<std::ptrdiff_t>(m_morphWeights.size());
-        m_morphWeights.insert(m_morphWeights.end(), from,
-                              m_clipMorphRest.begin() + static_cast<std::ptrdiff_t>(targetCount));
+        const auto from = set.clipRest.begin()
+            + static_cast<std::ptrdiff_t>(set.weights.size());
+        set.weights.insert(set.weights.end(), from,
+                           set.clipRest.begin() + static_cast<std::ptrdiff_t>(targetCount));
     }
     // The renderer reads as many previous weights as current ones, and update()
     // has already taken this frame's previous ones.
-    for (size_t m = m_prevMorphWeights.size(); m < m_morphWeights.size(); ++m)
+    for (size_t m = set.previous.size(); m < set.weights.size(); ++m)
     {
-        m_prevMorphWeights.push_back(m_morphWeights[m]);
+        set.previous.push_back(set.weights[m]);
     }
 }
 
 void SkeletonAnimator::restClipDrivenWeights()
 {
-    const size_t count = std::min(m_clipMorphRest.size(), m_morphWeights.size());
-    std::copy_n(m_clipMorphRest.begin(), count, m_morphWeights.begin());
-    if (!m_crossfading)
+    for (MorphSet& set : m_morphSets)
     {
-        // The clip sampled next names its own again. A weight no clip drives
-        // is left to whoever sets it.
-        m_clipMorphRest.clear();
+        const size_t count = std::min(set.clipRest.size(), set.weights.size());
+        std::copy_n(set.clipRest.begin(), count, set.weights.begin());
+        if (!m_crossfading)
+        {
+            // The clip sampled next names its own again. A weight no clip drives
+            // is left to whoever sets it.
+            set.clipRest.clear();
+        }
     }
 }
 
@@ -142,7 +159,7 @@ int SkeletonAnimator::sampleActiveClip(float deltaTime)
     restClipDrivenWeights();
     return advanceAndSample(m_activeClipIndex, m_currentTime, deltaTime, m_speed, m_looping,
                             m_localTranslations, m_localRotations, m_localScales,
-                            m_morphWeights);
+                            &MorphSet::weights);
 }
 
 // ---------------------------------------------------------------------------
@@ -154,7 +171,7 @@ int SkeletonAnimator::advanceAndSample(
     std::vector<glm::vec3>& translations,
     std::vector<glm::quat>& rotations,
     std::vector<glm::vec3>& scales,
-    std::vector<float>& morphWeights)
+    std::vector<float> MorphSet::* morphWeights)
 {
     if (clipIndex < 0 || clipIndex >= static_cast<int>(m_clips.size()))
     {
@@ -214,7 +231,7 @@ int SkeletonAnimator::advanceAndSample(
         // For all other channels, validate the joint index.
         if (channel.targetPath != AnimTargetPath::WEIGHTS)
         {
-            if (ji < 0 || ji >= m_skeleton->getJointCount())
+            if (ji < 0 || ji >= getJointCount())
             {
                 continue;
             }
@@ -240,12 +257,14 @@ int SkeletonAnimator::advanceAndSample(
             {
                 break;
             }
-            noteClipDrivesWeights(channel, targetCount);
-            if (morphWeights.size() < targetCount)
+            MorphSet& set = morphSetAt(channel.morphSet);
+            noteClipDrivesWeights(set, channel, targetCount);
+            std::vector<float>& weights = set.*morphWeights;
+            if (weights.size() < targetCount)
             {
-                morphWeights.resize(targetCount, 0.0f);
+                weights.resize(targetCount, 0.0f);
             }
-            sampleMorphWeights(channel, time, targetCount, morphWeights);
+            sampleMorphWeights(channel, time, targetCount, weights);
             break;
         }
         }
@@ -264,7 +283,7 @@ void SkeletonAnimator::update(float deltaTime)
     keepPreviousPose();
     m_passedEvents.clear();
 
-    if (!m_playing || m_paused || m_activeClipIndex < 0 || !m_skeleton)
+    if (!m_playing || m_paused || m_activeClipIndex < 0)
     {
         // Clear root motion delta when not playing
         m_rootMotionDeltaPos = glm::vec3(0.0f);
@@ -274,6 +293,7 @@ void SkeletonAnimator::update(float deltaTime)
         return;
     }
 
+    m_atClipStart = false;
     RootStep rootStep;
     const float timeBefore = m_currentTime;
 
@@ -290,7 +310,7 @@ void SkeletonAnimator::update(float deltaTime)
         int sourceWraps = advanceAndSample(m_sourceClipIndex, m_sourceTime, deltaTime,
                                            m_sourceSpeed, m_sourceLooping,
                                            m_sourceTranslations, m_sourceRotations,
-                                           m_sourceScales, m_sourceMorphWeights);
+                                           m_sourceScales, &MorphSet::source);
 
         // Sample target (incoming) clip into primary buffers
         int targetWraps = sampleActiveClip(deltaTime);
@@ -306,7 +326,7 @@ void SkeletonAnimator::update(float deltaTime)
         notePassedEvents(timeBefore, m_currentTime, deltaTime * m_speed, targetWraps);
 
         // Blend per-bone: source → target
-        int jointCount = m_skeleton->getJointCount();
+        int jointCount = getJointCount();
         for (int j = 0; j < jointCount; ++j)
         {
             size_t idx = static_cast<size_t>(j);
@@ -320,11 +340,13 @@ void SkeletonAnimator::update(float deltaTime)
 
         // Blend the morph weights a clip drives the same way. One the source
         // has no value for was at rest.
-        for (size_t m = 0; m < m_clipMorphRest.size(); ++m)
+        for (MorphSet& set : m_morphSets)
         {
-            const float source = m < m_sourceMorphWeights.size() ? m_sourceMorphWeights[m]
-                                                                 : m_clipMorphRest[m];
-            m_morphWeights[m] = glm::mix(source, m_morphWeights[m], blendFactor);
+            for (size_t m = 0; m < set.clipRest.size(); ++m)
+            {
+                const float source = m < set.source.size() ? set.source[m] : set.clipRest[m];
+                set.weights[m] = glm::mix(source, set.weights[m], blendFactor);
+            }
         }
 
         // Crossfade complete?
@@ -343,16 +365,10 @@ void SkeletonAnimator::update(float deltaTime)
         notePassedEvents(timeBefore, m_currentTime, deltaTime * m_speed, wraps);
 
         // Check if non-looping clip finished
-        if (!m_looping && m_activeClipIndex >= 0)
+        if (isAtEndOfOneShot())
         {
-            const auto& clip = m_clips[static_cast<size_t>(m_activeClipIndex)];
-            const bool ended = clip && (m_speed < 0.0f ? m_currentTime <= 0.0f
-                                                       : m_currentTime >= clip->getDuration());
-            if (ended)
-            {
-                m_playing = false;
-                m_stoppedAtClipEdge = true;
-            }
+            m_playing = false;
+            noteStoppedAtEdge();
         }
     }
 
@@ -375,7 +391,10 @@ void SkeletonAnimator::keepPreviousPose()
     if (m_prevPoseValid)
     {
         m_prevBoneMatrices = m_boneMatrices;
-        m_prevMorphWeights = m_morphWeights;
+        for (MorphSet& set : m_morphSets)
+        {
+            set.previous = set.weights;
+        }
     }
 }
 
@@ -384,7 +403,10 @@ void SkeletonAnimator::seedPreviousPose()
     if (!m_prevPoseValid)
     {
         m_prevBoneMatrices = m_boneMatrices;
-        m_prevMorphWeights = m_morphWeights;
+        for (MorphSet& set : m_morphSets)
+        {
+            set.previous = set.weights;
+        }
         m_prevPoseValid = true;
     }
 }
@@ -543,7 +565,7 @@ void SkeletonAnimator::updateInEditor(float /*deltaTime*/)
 
 void SkeletonAnimator::applyPose()
 {
-    if (!m_skeleton)
+    if (!m_skeleton && m_clips.empty())
     {
         return;
     }
@@ -559,9 +581,12 @@ void SkeletonAnimator::applyPose()
 
 void SkeletonAnimator::showBindPose()
 {
-    std::fill(m_boneMatrices.begin(), m_boneMatrices.end(), glm::mat4(1.0f));
-    bindPoseInModelSpace(*m_skeleton, m_globalTransforms);
-    ++m_poseGeneration;
+    if (m_skeleton)
+    {
+        bindPoseInModelSpace(*m_skeleton, m_globalTransforms);
+        rebuildBoneMatrices();
+        ++m_poseGeneration;
+    }
 }
 
 void SkeletonAnimator::sampleHeldPose()
@@ -635,7 +660,7 @@ void SkeletonAnimator::extractRootMotion(const RootStep& step)
     }
 
     int ri = m_rootMotionBone;
-    if (ri < 0 || ri >= m_skeleton->getJointCount())
+    if (ri < 0 || ri >= getJointCount())
     {
         return;
     }
@@ -666,7 +691,7 @@ void SkeletonAnimator::extractRootMotion(const RootStep& step)
 // ---------------------------------------------------------------------------
 void SkeletonAnimator::initializeBuffers()
 {
-    int jc = m_skeleton->getJointCount();
+    int jc = getJointCount();
     size_t count = static_cast<size_t>(jc);
     m_localTranslations.resize(count);
     m_localRotations.resize(count);
@@ -712,6 +737,10 @@ void SkeletonAnimator::resetToBindPose()
 // ---------------------------------------------------------------------------
 void SkeletonAnimator::computeBoneMatrices()
 {
+    if (!m_skeleton)
+    {
+        return;  // the clips move blend shapes only
+    }
     const int jointCount = m_skeleton->getJointCount();
     const auto& updateOrder = m_skeleton->m_updateOrder;
     const bool useOrder = static_cast<int>(updateOrder.size()) == jointCount;
@@ -766,13 +795,10 @@ std::unique_ptr<Component> SkeletonAnimator::clone() const
     copy->m_rootMotionMode = m_rootMotionMode;
     copy->m_rootMotionBone = m_rootMotionBone;
     copy->setEnabled(isEnabled());
+    copy->m_atClipStart = m_playing;
+    copy->goToClipStart();
 
-    // Allocate per-instance buffers if skeleton is set
-    if (m_skeleton)
-    {
-        copy->initializeBuffers();
-        copy->applyPose();  // a copy made in Edit mode is not updated
-    }
+    copy->applyPose();  // a copy made in Edit mode is not updated
 
     return copy;
 }
@@ -824,7 +850,8 @@ AnimatorPlayback SkeletonAnimator::getPlayback() const
             playback.clip = m_clips[static_cast<size_t>(m_activeClipIndex)]->getName();
             playback.clipIndex = m_activeClipIndex;
         }
-        playback.time = m_currentTime;
+        // 0 stands for the start, whichever end the clip starts at.
+        playback.time = m_atClipStart ? 0.0f : m_currentTime;
         playback.playing = m_playing;
         playback.paused = m_paused;
     }
@@ -839,9 +866,12 @@ void SkeletonAnimator::setPlayback(const AnimatorPlayback& playback)
 {
     // The old clip's shapes are not this one's; what drives a face sizes the
     // list again.
-    m_morphWeights.clear();
-    m_prevMorphWeights.clear();
-    m_clipMorphRest.clear();
+    for (MorphSet& set : m_morphSets)
+    {
+        set.weights.clear();
+        set.previous.clear();
+        set.clipRest.clear();
+    }
     resumePlayback(playback);
 }
 
@@ -867,6 +897,9 @@ void SkeletonAnimator::resumePlayback(const AnimatorPlayback& playback)
             m_currentTime = playback.time;
             m_passedClipEnd = false;
             m_playing = playback.playing;
+            m_atClipStart = m_playing && m_currentTime == 0.0f;
+            goToClipStart();
+            noteStoppedAtEdge();
         }
     }
     applyPose();
@@ -894,6 +927,9 @@ void SkeletonAnimator::setSkeleton(std::shared_ptr<Skeleton> skeleton)
         m_sourceTranslations.clear();
         m_sourceRotations.clear();
         m_sourceScales.clear();
+        m_bindTranslations.clear();
+        m_bindRotations.clear();
+        m_bindScales.clear();
     }
 }
 
@@ -953,7 +989,8 @@ void SkeletonAnimator::playIndex(int index)
     }
     m_missingClip.reset();
     m_activeClipIndex = index;
-    m_currentTime = 0.0f;
+    m_atClipStart = true;
+    goToClipStart();
     m_passedClipEnd = false;
     m_playing = true;
     m_stoppedAtClipEdge = false;
@@ -968,6 +1005,7 @@ void SkeletonAnimator::stop()
     m_missingClip.reset();
     m_playing = false;
     m_stoppedAtClipEdge = false;
+    m_atClipStart = false;
     m_currentTime = 0.0f;
     m_passedClipEnd = false;
     m_activeClipIndex = -1;
@@ -988,6 +1026,7 @@ bool SkeletonAnimator::isPaused() const
 void SkeletonAnimator::setLooping(bool loop)
 {
     m_looping = loop;
+    goToClipStart();
 }
 
 bool SkeletonAnimator::isLooping() const
@@ -998,14 +1037,9 @@ bool SkeletonAnimator::isLooping() const
 void SkeletonAnimator::setSpeed(float speed)
 {
     m_speed = speed;
-    if (!m_stoppedAtClipEdge)
-    {
-        return;
-    }
-    const auto& clip = getClip(m_activeClipIndex);
-    const bool leavesStart = speed > 0.0f && m_currentTime <= 0.0f;
-    const bool leavesEnd = speed < 0.0f && clip && m_currentTime >= clip->getDuration();
-    if (leavesStart || leavesEnd)
+    goToClipStart();
+    const bool leavesEdge = m_currentTime <= 0.0f ? speed > 0.0f : speed < 0.0f;
+    if (m_stoppedAtClipEdge && leavesEdge)
     {
         m_playing = true;
         m_stoppedAtClipEdge = false;
@@ -1030,9 +1064,33 @@ float SkeletonAnimator::getCurrentTime() const
 void SkeletonAnimator::setCurrentTime(float time)
 {
     m_currentTime = time;
-    m_stoppedAtClipEdge = false;
+    m_atClipStart = false;
+    noteStoppedAtEdge();
     m_passedClipEnd = false;
     m_rootMotionInitialized = false;
+}
+
+bool SkeletonAnimator::isAtEndOfOneShot() const
+{
+    const auto& clip = getClip(m_activeClipIndex);
+    return clip && !m_looping
+        && (m_speed < 0.0f ? m_currentTime <= 0.0f : m_currentTime >= clip->getDuration());
+}
+
+void SkeletonAnimator::noteStoppedAtEdge()
+{
+    // A clip without length has one time only, so no speed leads away from it.
+    m_stoppedAtClipEdge =
+        !m_playing && isAtEndOfOneShot() && getClip(m_activeClipIndex)->getDuration() > 0.0f;
+}
+
+void SkeletonAnimator::goToClipStart()
+{
+    if (m_atClipStart)
+    {
+        const bool startsAtEnd = m_speed < 0.0f && !m_looping;
+        m_currentTime = startsAtEnd ? getClip(m_activeClipIndex)->getDuration() : 0.0f;
+    }
 }
 
 int SkeletonAnimator::getActiveClipIndex() const
@@ -1070,7 +1128,10 @@ void SkeletonAnimator::crossfadeToIndex(int index, float duration)
     }
 
     // The weights the outgoing clip does not drive are blended from here too.
-    m_sourceMorphWeights = m_morphWeights;
+    for (MorphSet& set : m_morphSets)
+    {
+        set.source = set.weights;
+    }
     if (m_crossfading || (m_activeClipIndex >= 0 && !m_playing))
     {
         // Mid-fade, or a clip that has ended: fade from the pose that shows
@@ -1098,7 +1159,8 @@ void SkeletonAnimator::crossfadeToIndex(int index, float duration)
     }
 
     m_activeClipIndex = index;
-    m_currentTime = 0.0f;
+    m_atClipStart = true;
+    goToClipStart();
     m_passedClipEnd = false;
     m_crossfading = true;
     m_crossfadeTime = 0.0f;
@@ -1159,9 +1221,14 @@ void SkeletonAnimator::setJointGlobalTransforms(const std::vector<glm::mat4>& gl
         return;
     }
     m_globalTransforms = globals;
-    for (size_t i = 0; i < globals.size(); ++i)
+    rebuildBoneMatrices();
+}
+
+void SkeletonAnimator::rebuildBoneMatrices()
+{
+    for (size_t i = 0; i < m_globalTransforms.size(); ++i)
     {
-        m_boneMatrices[i] = globals[i] * m_skeleton->m_joints[i].inverseBindMatrix;
+        m_boneMatrices[i] = m_globalTransforms[i] * m_skeleton->m_joints[i].inverseBindMatrix;
     }
 }
 
@@ -1183,31 +1250,41 @@ bool SkeletonAnimator::hasBones() const
 // ---------------------------------------------------------------------------
 // Morph Targets
 // ---------------------------------------------------------------------------
-const std::vector<float>& SkeletonAnimator::getMorphWeights() const
+const std::vector<float>& SkeletonAnimator::getMorphWeights(int morphSet) const
 {
-    return m_morphWeights;
+    const MorphSet* set = findMorphSet(morphSet);
+    return set ? set->weights : NO_WEIGHTS;
 }
 
-const std::vector<float>& SkeletonAnimator::getPrevMorphWeights() const
+const std::vector<float>& SkeletonAnimator::getPrevMorphWeights(int morphSet) const
 {
-    return m_prevPoseValid ? m_prevMorphWeights : m_morphWeights;
+    const MorphSet* set = findMorphSet(morphSet);
+    return !set ? NO_WEIGHTS : m_prevPoseValid ? set->previous : set->weights;
 }
 
-void SkeletonAnimator::setMorphWeight(int index, float weight)
+const SkeletonAnimator::MorphSet* SkeletonAnimator::findMorphSet(int morphSet) const
 {
-    if (index >= 0 && index < static_cast<int>(m_morphWeights.size()))
+    const auto index = static_cast<size_t>(morphSet);
+    return morphSet >= 0 && index < m_morphSets.size() ? &m_morphSets[index] : nullptr;
+}
+
+void SkeletonAnimator::setMorphWeight(int index, float weight, int morphSet)
+{
+    const MorphSet* set = findMorphSet(morphSet);
+    if (set && index >= 0 && index < static_cast<int>(set->weights.size()))
     {
-        m_morphWeights[static_cast<size_t>(index)] = weight;
+        m_morphSets[static_cast<size_t>(morphSet)].weights[static_cast<size_t>(index)] = weight;
     }
 }
 
-void SkeletonAnimator::setMorphTargetCount(int count)
+void SkeletonAnimator::setMorphTargetCount(int count, int morphSet)
 {
     if (count > 0)
     {
-        m_morphWeights.resize(static_cast<size_t>(count), 0.0f);
+        MorphSet& set = morphSetAt(morphSet);
+        set.weights.resize(static_cast<size_t>(count), 0.0f);
         // The renderer reads as many previous weights as current ones.
-        m_prevMorphWeights.resize(static_cast<size_t>(count), 0.0f);
+        set.previous.resize(static_cast<size_t>(count), 0.0f);
     }
 }
 

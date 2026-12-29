@@ -498,7 +498,7 @@ TEST_F(GltfBoundsChecksTest, ASkinTheFirstCannotStandInForIsNamed_1603)
 
 TEST_F(GltfBoundsChecksTest, AnimationsWithoutASkeletonAreNamed_1369)
 {
-    const std::string warning = "the model has animations and no skeleton";
+    const std::string warning = "1 animation channel(s) move a node that is no joint of a skeleton";
     const auto before = Testing::countWarningsContaining(warning);
     const auto load = [this](const std::string& more)
     {

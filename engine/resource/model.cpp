@@ -50,8 +50,8 @@ Entity* Model::instantiate(Scene& scene, Entity* parent, const std::string& name
         }
     }
 
-    // Attach skeletal animation if this model has a skin and clips
-    if (m_skeleton && !m_animationClips.empty())
+    // Attach animation if this model has clips: of a skeleton, blend shapes or both
+    if (!m_animationClips.empty())
     {
         auto* animator = root->addComponent<SkeletonAnimator>();
         animator->setModel(m_assetPath, m_skeleton, m_animationClips);

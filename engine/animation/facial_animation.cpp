@@ -49,9 +49,10 @@ void FacialAnimator::update(float deltaTime)
 
 // --- Setup ---
 
-void FacialAnimator::setAnimator(SkeletonAnimator* animator)
+void FacialAnimator::setAnimator(SkeletonAnimator* animator, int morphSet)
 {
     m_animator = animator;
+    m_morphSet = morphSet;
 }
 
 void FacialAnimator::mapBlendShapes(const MorphTargetData& morphData)
@@ -132,7 +133,7 @@ void FacialAnimator::mapBlendShapes(const std::vector<std::string>& shapeNames)
 
     if (m_animator)
     {
-        m_animator->setMorphTargetCount(m_totalTargets);
+        m_animator->setMorphTargetCount(m_totalTargets, m_morphSet);
     }
 
     Logger::info("FacialAnimator: mapped " + std::to_string(m_shapeNameToIndex.size()) +
@@ -350,7 +351,7 @@ void FacialAnimator::mergeAndApply()
         }
 
         finalW = glm::clamp(finalW, 0.0f, 1.0f);
-        m_animator->setMorphWeight(shape.index, finalW);
+        m_animator->setMorphWeight(shape.index, finalW, m_morphSet);
     }
 }
 

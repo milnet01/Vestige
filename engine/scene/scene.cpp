@@ -452,19 +452,20 @@ void Scene::collectRenderDataRecursive(
             item.boneMatrices = &animator->getBoneMatrices();
             item.prevBoneMatrices = &animator->getPrevBoneMatrices();  // animated motion vectors (R2)
         }
-        if (animator && animator->isEnabled() && !animator->getMorphWeights().empty())
+        auto mesh = meshRenderer->getMesh();
+        const int morphSet = mesh->getMorphSet();
+        if (animator && animator->isEnabled() && !animator->getMorphWeights(morphSet).empty())
         {
-            item.morphWeights = &animator->getMorphWeights();
-            item.prevMorphWeights = &animator->getPrevMorphWeights();  // animated motion vectors (R2)
+            item.morphWeights = &animator->getMorphWeights(morphSet);
+            item.prevMorphWeights = &animator->getPrevMorphWeights(morphSet);  // animated motion vectors (R2)
         }
 
-        // Morph target SSBO from mesh
-        auto mesh = meshRenderer->getMesh();
         // With nothing animating the shapes, the file's own default weights show.
         if (mesh && !item.morphWeights && !mesh->getMorphDefaultWeights().empty())
         {
             item.morphWeights = &mesh->getMorphDefaultWeights();
         }
+        // Morph target SSBO from mesh
         if (mesh && mesh->getMorphSSBO() != 0)
         {
             item.morphSSBO = mesh->getMorphSSBO();

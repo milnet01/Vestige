@@ -29,6 +29,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <system_error>
@@ -1068,6 +1069,22 @@ struct MeshPrimRange
     int count;
 };
 
+/// @brief The set of blend shape weights each glTF mesh takes: its place among
+///        the meshes that have blend shapes. Its parts share one.
+static std::vector<int> morphSetsOfMeshes(const tinygltf::Model& gltfModel)
+{
+    std::vector<int> sets;
+    sets.reserve(gltfModel.meshes.size());
+    int next = 0;
+    for (const tinygltf::Mesh& mesh : gltfModel.meshes)
+    {
+        const bool hasShapes = std::any_of(mesh.primitives.begin(), mesh.primitives.end(),
+            [](const tinygltf::Primitive& part) { return !part.targets.empty(); });
+        sets.push_back(hasShapes ? next++ : 0);
+    }
+    return sets;
+}
+
 /// @brief Loads all mesh primitives from a glTF model.
 /// @return Per-glTF-mesh `{startIdx, count}` ranges into `outModel.m_primitives`.
 static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
@@ -1078,6 +1095,7 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
     std::vector<MeshPrimRange> ranges;
     ranges.reserve(gltfModel.meshes.size());
     overBudget = false;
+    const std::vector<int> morphSets = morphSetsOfMeshes(gltfModel);
 
     // Primitives may share one large accessor, so each primitive's own bounds
     // checks do not bound the model (3D_E-1037).
@@ -1513,6 +1531,7 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
             if (!morphData.empty())
             {
                 mesh->uploadMorphTargets(morphData);
+                mesh->setMorphSet(morphSets[ranges.size()]);
                 for (MorphTarget& target : morphData.targets)
                 {
                     target = MorphTarget{std::move(target.name), {}, {}, {}};
@@ -1791,6 +1810,39 @@ static glm::mat4 computeGltfNodeMatrix(const tinygltf::Node& node)
          * glm::scale(glm::mat4(1.0f), s);
 }
 
+/// @brief Whether two transforms are the same but for rounding.
+static bool isNearly(const glm::mat4& a, const glm::mat4& b)
+{
+    constexpr float ROUNDING = 1e-5f;
+    for (int column = 0; column < 4; ++column)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            // Written so that NaN fails too.
+            if (!(std::abs(a[column][row] - b[column][row]) <= ROUNDING))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// @brief Warns when the nodes above a joint stretch it more one way than
+///        another: a clip that turns the joint cannot be drawn exactly.
+static void warnAboutUnevenScale(const glm::mat4& placeAbove, const std::string& joint)
+{
+    constexpr float EVEN = 1e-3f;
+    const float x = glm::length(glm::vec3(placeAbove[0]));
+    const float y = glm::length(glm::vec3(placeAbove[1]));
+    const float z = glm::length(glm::vec3(placeAbove[2]));
+    if (std::abs(x - y) > EVEN * x || std::abs(x - z) > EVEN * x)
+    {
+        Logger::warning("glTF: a node above joint \"" + joint + "\" is scaled unevenly; "
+                        "the joint's animations may look sheared");
+    }
+}
+
 /// @brief Warns when the model has a skin that the first one cannot stand in for.
 ///        Only the first becomes the skeleton, and every mesh's joint numbers
 ///        are read as that one's.
@@ -1819,12 +1871,88 @@ static void warnAboutOtherSkins(const tinygltf::Model& gltfModel)
     }
 }
 
+/// @brief Each node's parent, or -1.
+static std::vector<int> nodeParents(const tinygltf::Model& gltfModel)
+{
+    std::vector<int> parents(gltfModel.nodes.size(), -1);
+    for (size_t i = 0; i < gltfModel.nodes.size(); ++i)
+    {
+        for (const int child : gltfModel.nodes[i].children)
+        {
+            // Only a node's first listing counts, as in buildNodeHierarchy.
+            if (child >= 0 && static_cast<size_t>(child) < parents.size()
+                && child != static_cast<int>(i) && parents[static_cast<size_t>(child)] < 0)
+            {
+                parents[static_cast<size_t>(child)] = static_cast<int>(i);
+            }
+        }
+    }
+    return parents;
+}
+
+/// @brief Goes up from @a node to the nearest node above it that @a stopsAt.
+/// @param between Set to the transform of the nodes passed on the way.
+/// @return That node, or -1 when there is none.
+template <typename StopsAt>
+static int climb(const tinygltf::Model& gltfModel, const std::vector<int>& parents, int node,
+                 const StopsAt& stopsAt, glm::mat4& between)
+{
+    between = glm::mat4(1.0f);
+    int above = parents[static_cast<size_t>(node)];
+    // A ring of parents in a malformed file ends after as many steps as nodes.
+    for (size_t step = 0; above >= 0 && step < parents.size(); ++step)
+    {
+        if (stopsAt(above))
+        {
+            return above;
+        }
+        between = computeGltfNodeMatrix(gltfModel.nodes[static_cast<size_t>(above)]) * between;
+        above = parents[static_cast<size_t>(above)];
+    }
+    return -1;
+}
+
+/// @brief Where the file places the mesh of its first skin. Our entity for that
+///        node has the same place, and glTF says a skinned mesh does not follow
+///        its node: the skeleton takes the place out again.
+static glm::mat4 skinnedMeshPlace(const tinygltf::Model& gltfModel, const std::vector<int>& parents)
+{
+    std::optional<glm::mat4> place;
+    for (size_t i = 0; i < gltfModel.nodes.size(); ++i)
+    {
+        const tinygltf::Node& node = gltfModel.nodes[i];
+        if (node.mesh < 0 || node.skin < 0)
+        {
+            continue;
+        }
+        glm::mat4 above;
+        climb(gltfModel, parents, static_cast<int>(i), [](int) { return false; }, above);
+        const glm::mat4 meshPlace = above * computeGltfNodeMatrix(node);
+        if (!place)
+        {
+            place = meshPlace;
+        }
+        else if (!isNearly(meshPlace, *place))
+        {
+            Logger::warning("glTF: the model's skinned meshes hang from nodes in different places; "
+                            "those unlike the first are drawn out of place");
+            break;
+        }
+    }
+    const bool usable = place && std::abs(glm::determinant(glm::mat3(*place)))
+        > std::numeric_limits<float>::min();
+    return usable ? *place : glm::mat4(1.0f);
+}
+
 /// @brief Loads skeletal data from the first glTF skin.
-static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
+/// @return For each joint, the transform of the nodes between it and its parent
+///         joint, or between it and the mesh's space for a joint without one. It
+///         is part of the joint's bind transform, and its clips need it too.
+static std::vector<glm::mat4> loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
 {
     if (gltfModel.skins.empty())
     {
-        return;
+        return {};
     }
 
     warnAboutOtherSkins(gltfModel);
@@ -1861,6 +1989,10 @@ static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
         nodeToJoint[skin.joints[static_cast<size_t>(i)]] = i;
     }
 
+    const std::vector<int> parents = nodeParents(gltfModel);
+    const glm::mat4 toMeshSpace = glm::inverse(skinnedMeshPlace(gltfModel, parents));
+    std::vector<glm::mat4> placesAbove(static_cast<size_t>(jointCount), glm::mat4(1.0f));
+
     // Populate joints
     for (int i = 0; i < jointCount; i++)
     {
@@ -1880,29 +2012,23 @@ static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
         joint.inverseBindMatrix = inverseBindMatrices[static_cast<size_t>(i)];
         joint.localBindTransform = computeGltfNodeMatrix(gltfNode);
 
-        // Find parent: search glTF node hierarchy for a parent that is also a joint
-        joint.parentIndex = -1;
-        for (size_t n = 0; n < gltfModel.nodes.size(); n++)
-        {
-            const auto& potentialParent = gltfModel.nodes[n];
-            for (int child : potentialParent.children)
-            {
-                if (child == gltfNodeIndex)
-                {
-                    auto parentIt = nodeToJoint.find(static_cast<int>(n));
-                    if (parentIt != nodeToJoint.end())
-                    {
-                        joint.parentIndex = parentIt->second;
-                    }
-                    break;
-                }
-            }
-            if (joint.parentIndex >= 0) break;
-        }
-
+        glm::mat4& placeAbove = placesAbove[static_cast<size_t>(i)];
+        const int parentNode = climb(gltfModel, parents, gltfNodeIndex,
+            [&nodeToJoint](int node) { return nodeToJoint.count(node) != 0; }, placeAbove);
+        joint.parentIndex = parentNode >= 0 ? nodeToJoint[parentNode] : -1;
         if (joint.parentIndex < 0)
         {
             skeleton->m_rootJoints.push_back(i);
+            placeAbove = toMeshSpace * placeAbove;
+        }
+        if (isNearly(placeAbove, glm::mat4(1.0f)))
+        {
+            placeAbove = glm::mat4(1.0f);
+        }
+        else
+        {
+            joint.localBindTransform = placeAbove * joint.localBindTransform;
+            warnAboutUnevenScale(placeAbove, joint.name);
         }
     }
 
@@ -1914,6 +2040,57 @@ static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
     outModel.m_skeleton = skeleton;
 
     Logger::info("glTF skin loaded: " + std::to_string(jointCount) + " joints");
+    return placesAbove;
+}
+
+/// @brief Puts a joint's keys under the transform of the nodes above it, as its
+///        bind transform is.
+/// @param place That transform: a move, a turn and an even scale.
+static void moveKeys(AnimationChannel& channel, const glm::mat4& place)
+{
+    if (place == glm::mat4(1.0f))
+    {
+        return;
+    }
+    glm::vec3 position;
+    glm::quat turn;
+    glm::vec3 scale;
+    decomposeJointTransform(place, position, turn, scale);
+    const size_t components = channel.targetPath == AnimTargetPath::ROTATION ? 4 : 3;
+    const bool cubic = channel.interpolation == AnimInterpolation::CUBICSPLINE;
+    for (size_t i = 0; (i + 1) * components <= channel.values.size(); ++i)
+    {
+        float* key = &channel.values[i * components];
+        if (channel.targetPath == AnimTargetPath::ROTATION)
+        {
+            glm::quat rotation(key[3], key[0], key[1], key[2]);
+            if (scale.x < 0.0f)
+            {
+                rotation = glm::quat(rotation.w, rotation.x, -rotation.y, -rotation.z);
+            }
+            rotation = turn * rotation;
+            key[0] = rotation.x;
+            key[1] = rotation.y;
+            key[2] = rotation.z;
+            key[3] = rotation.w;
+            continue;
+        }
+        glm::vec3 value(key[0], key[1], key[2]);
+        if (channel.targetPath == AnimTargetPath::SCALE)
+        {
+            value *= scale;
+        }
+        else
+        {
+            // A cubic key is in-tangent, value, out-tangent; a tangent is a
+            // direction, which the move leaves alone.
+            const bool isTangent = cubic && i % 3 != 1;
+            value = glm::vec3(place * glm::vec4(value, isTangent ? 0.0f : 1.0f));
+        }
+        key[0] = value.x;
+        key[1] = value.y;
+        key[2] = value.z;
+    }
 }
 
 /// @brief Reads the moments a clip marks, from `extras.bonedry.events`: a list
@@ -2129,30 +2306,19 @@ static size_t animationNumberCount(const tinygltf::Model& gltfModel,
     return numbers;
 }
 
-/// @brief Loads animation clips from glTF.
+/// @brief Loads animation clips from glTF: those of joints and of blend shapes.
+/// @param placesAbove loadSkin()'s answer.
 static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
-                           const GltfLoadLimits& limits)
+                           const GltfLoadLimits& limits,
+                           const std::vector<glm::mat4>& placesAbove)
 {
-    if (gltfModel.animations.empty())
-    {
-        return;
-    }
-    if (!outModel.m_skeleton)
-    {
-        Logger::warning("glTF: the model has animations and no skeleton; they do not play");
-        return;
-    }
-
-    // Build node → joint lookup from the first skin
-    const auto& skin = gltfModel.skins[0];
+    // Build node → joint lookup from the first skin, if there is one
     std::unordered_map<int, int> nodeToJoint;
-    for (int i = 0; i < static_cast<int>(skin.joints.size()); i++)
+    for (size_t i = 0; i < placesAbove.size(); i++)
     {
-        if (i < Skeleton::MAX_JOINTS)
-        {
-            nodeToJoint[skin.joints[static_cast<size_t>(i)]] = i;
-        }
+        nodeToJoint[gltfModel.skins[0].joints[i]] = static_cast<int>(i);
     }
+    const std::vector<int> morphSets = morphSetsOfMeshes(gltfModel);
 
     // Channels may share one large accessor, so the file's size does not bound
     // what they hold together.
@@ -2219,6 +2385,11 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
             {
                 animChannel.targetPath = AnimTargetPath::WEIGHTS;
                 animChannel.restWeights = meshRestWeights(gltfModel, channel.target_node);
+                if (meshOfNode(gltfModel, channel.target_node))
+                {
+                    animChannel.morphSet = morphSets[static_cast<size_t>(
+                        gltfModel.nodes[static_cast<size_t>(channel.target_node)].mesh)];
+                }
             }
             else
             {
@@ -2268,6 +2439,10 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
 
             if (!animChannel.timestamps.empty() && !animChannel.values.empty())
             {
+                if (!isWeightsChannel)
+                {
+                    moveKeys(animChannel, placesAbove[static_cast<size_t>(animChannel.jointIndex)]);
+                }
                 clip->m_channels.push_back(std::move(animChannel));
             }
         }
@@ -2292,7 +2467,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel,
     if (notJoints > 0)
     {
         Logger::warning("glTF: " + std::to_string(notJoints)
-            + " animation channel(s) move a node that is no joint of the skeleton; "
+            + " animation channel(s) move a node that is no joint of a skeleton; "
               "they do not play");
     }
 }
@@ -2857,8 +3032,8 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
     {
         return nullptr;
     }
-    loadSkin(gltfModel, *model);
-    loadAnimations(gltfModel, *model, limits);
+    const std::vector<glm::mat4> placesAbove = loadSkin(gltfModel, *model);
+    loadAnimations(gltfModel, *model, limits, placesAbove);
     buildNodeHierarchy(gltfModel, meshRanges, *model);
 
     Logger::info("glTF loaded: " + filePath + " ("

@@ -151,7 +151,9 @@ public:
     /// @brief Gets every clip, in the model's order.
     const std::vector<std::shared_ptr<AnimationClip>>& getClips() const { return m_clips; }
 
-    /// @brief Plays a clip by name. Restarts from the beginning (instant switch).
+    /// @brief Plays a clip by name. Restarts from the beginning (instant switch):
+    ///        from its end when the speed is negative and it does not loop, also
+    ///        where setSpeed() and setLooping() follow before the next update().
     void play(const std::string& clipName);
 
     /// @brief Plays a clip by index. Restarts from the beginning (instant switch).
@@ -293,21 +295,24 @@ public:
 
     // --- Morph Targets ---
 
-    /// @brief Gets the current morph target weights (sampled from WEIGHTS animation channels).
-    /// Empty if no WEIGHTS channels are present.
-    const std::vector<float>& getMorphWeights() const;
+    // A model with several meshes has a set of weights for each: see
+    // Mesh::getMorphSet(). A model with one uses set 0.
+
+    /// @brief Gets a mesh's current morph target weights (sampled from WEIGHTS
+    /// animation channels). Empty when nothing has driven them.
+    const std::vector<float>& getMorphWeights(int morphSet = 0) const;
 
     /// @brief Gets the previous frame's morph target weights (for animated motion vectors).
     /// Equals the current weights on the first frame / frozen pose — zero motion delta then.
-    const std::vector<float>& getPrevMorphWeights() const;
+    const std::vector<float>& getPrevMorphWeights(int morphSet = 0) const;
 
     /// @brief Sets a morph weight by index (for procedural control, e.g., blink, look-at).
     /// @param index Morph target index.
     /// @param weight Weight value (typically 0.0 to 1.0).
-    void setMorphWeight(int index, float weight);
+    void setMorphWeight(int index, float weight, int morphSet = 0);
 
-    /// @brief Resizes the morph weight array (call once when the target count is known).
-    void setMorphTargetCount(int count);
+    /// @brief Resizes a set's weights (call once when the target count is known).
+    void setMorphTargetCount(int count, int morphSet = 0);
 
     /// @brief Joint transforms in model space, as of the last pose computed.
     const std::vector<glm::mat4>& getJointGlobalTransforms() const { return m_globalTransforms; }
@@ -329,6 +334,41 @@ public:
     /// @brief Joint local rotations. IKComponent edits these, then asks for a recompute.
     std::vector<glm::quat>& getLocalRotations() { return m_localRotations; }
 private:
+    /// @brief The morph target weights of one mesh of the model.
+    struct MorphSet
+    {
+        std::vector<float> weights;
+        std::vector<float> previous;  ///< Last frame's, for motion vectors.
+        /// The outgoing clip's this frame, in a crossfade; those it does not
+        /// drive stay as they were when the fade began.
+        std::vector<float> source;
+        /// The rest value of each weight, from 0 up, that the playing clips drive.
+        std::vector<float> clipRest;
+    };
+
+    /// @brief The set of that number, made if need be.
+    MorphSet& morphSetAt(int morphSet);
+
+    /// @brief The set of that number, or null when nothing has driven it.
+    const MorphSet* findMorphSet(int morphSet) const;
+
+    /// @brief The skeleton's joint count, 0 without one: a model may only have
+    ///        blend shapes.
+    int getJointCount() const { return m_skeleton ? m_skeleton->getJointCount() : 0; }
+
+    /// @brief Whether a clip that does not loop is where it stops.
+    bool isAtEndOfOneShot() const;
+
+    /// @brief Works out m_stoppedAtClipEdge from where the clip is.
+    void noteStoppedAtEdge();
+
+    /// @brief Puts a clip that was started and not updated yet at its beginning,
+    ///        which is its last instant when it plays backward and does not loop.
+    void goToClipStart();
+
+    /// @brief Makes the bone matrices those of the joints' global transforms.
+    void rebuildBoneMatrices();
+
     /// @brief Makes room for all events of any one clip in m_passedEvents.
     void makeRoomForEvents();
 
@@ -359,7 +399,7 @@ private:
                          std::vector<glm::vec3>& translations,
                          std::vector<glm::quat>& rotations,
                          std::vector<glm::vec3>& scales,
-                         std::vector<float>& morphWeights);
+                         std::vector<float> MorphSet::* morphWeights);
 
     /// @brief Advances and samples the active clip into the local pose. A morph
     ///        weight that an earlier clip drove and this one does not goes back
@@ -372,7 +412,8 @@ private:
 
     /// @brief Notes the rest values of the weights a WEIGHTS channel drives,
     ///        and makes room for them.
-    void noteClipDrivesWeights(const AnimationChannel& channel, size_t targetCount);
+    static void noteClipDrivesWeights(MorphSet& set, const AnimationChannel& channel,
+                                      size_t targetCount);
 
     /// @brief How far a clip moves and turns its root joint in one update.
     struct RootStep
@@ -397,7 +438,7 @@ private:
     /// @brief Puts every joint's local transform back to the bind pose.
     void resetToBindPose();
 
-    /// @brief Shows the mesh as modelled, and puts the joints in the bind pose.
+    /// @brief Puts the joints and the mesh in the bind pose.
     void showBindPose();
 
     /// @brief Poses the skeleton at the current time of the active clip. A clip
@@ -434,6 +475,7 @@ private:
     bool m_looping = true;
     bool m_paused = false;
     bool m_playing = false;
+    bool m_atClipStart = false;        ///< Started, and not updated or sought since.
     bool m_stoppedAtClipEdge = false;  ///< A clip that does not loop ran to its end. See setSpeed().
     bool m_passedClipEnd = false;    ///< See hasPassedClipEnd().
 
@@ -458,10 +500,9 @@ private:
     std::vector<glm::mat4> m_boneMatrices;
 
     // --- Previous-frame pose (for animated motion vectors, R2) ---
-    // Snapshot of last frame's m_boneMatrices / m_morphWeights, captured at the top of
+    // Snapshot of last frame's m_boneMatrices, captured at the top of
     // update() before this frame's pose is recomputed (capture-before-recompute).
     std::vector<glm::mat4> m_prevBoneMatrices;
-    std::vector<float> m_prevMorphWeights;
     bool m_prevPoseValid = false;        ///< false until seeded on the first update
 
     // --- Crossfade state ---
@@ -475,14 +516,9 @@ private:
     std::vector<glm::vec3> m_sourceTranslations;
     std::vector<glm::quat> m_sourceRotations;
     std::vector<glm::vec3> m_sourceScales;
-    /// The outgoing clip's morph weights this frame; those it does not drive
-    /// stay as they were when the fade began.
-    std::vector<float> m_sourceMorphWeights;
 
-    // --- Morph target weights ---
-    std::vector<float> m_morphWeights;
-    /// The rest value of each weight, from 0 up, that the playing clips drive.
-    std::vector<float> m_clipMorphRest;
+    // --- Morph target weights, by Mesh::getMorphSet() ---
+    std::vector<MorphSet> m_morphSets;
 
     // --- Root motion state ---
     RootMotionMode m_rootMotionMode = RootMotionMode::IGNORE;

@@ -86,15 +86,16 @@ SkeletonAnimator* findAnimator(Entity& faceMesh)
 void ensureWeights(SkeletonAnimator& animator, const Mesh& mesh)
 {
     const size_t count = mesh.getMorphTargetNames().size();
-    if (animator.getMorphWeights().size() >= count)
+    const int morphSet = mesh.getMorphSet();
+    if (animator.getMorphWeights(morphSet).size() >= count)
     {
         return;
     }
-    animator.setMorphTargetCount(static_cast<int>(count));
+    animator.setMorphTargetCount(static_cast<int>(count), morphSet);
     const auto& defaults = mesh.getMorphDefaultWeights();
     for (size_t i = 0; i < defaults.size(); ++i)
     {
-        animator.setMorphWeight(static_cast<int>(i), defaults[i]);
+        animator.setMorphWeight(static_cast<int>(i), defaults[i], morphSet);
     }
 }
 
@@ -188,9 +189,65 @@ void FacialAnimationSystem::releaseFaces(Scene& scene)
             if (FacialAnimator::drivesShape(names[i]))
             {
                 animator->setMorphWeight(static_cast<int>(i),
-                                         i < defaults.size() ? defaults[i] : 0.0f);
+                                         i < defaults.size() ? defaults[i] : 0.0f,
+                                         mesh->getMorphSet());
             }
         }
+    }
+}
+
+void FacialAnimationSystem::findFollowers(Entity& root, const SkeletonAnimator& skeleton,
+                                          FacialAnimationComponent& face)
+{
+    const auto* renderer = root.getComponent<MeshRenderer>();
+    const std::shared_ptr<Mesh> mesh = renderer ? renderer->getMesh() : nullptr;
+    const std::shared_ptr<Mesh> faceMesh = face.m_mesh.lock();
+    // A mesh of the face's own set shows the face's weights already.
+    if (mesh && faceMesh && mesh->getMorphSet() != faceMesh->getMorphSet()
+        && findAnimator(root) == &skeleton)
+    {
+        FacialAnimationComponent::Follower follower{mesh, {}};
+        const auto& names = mesh->getMorphTargetNames();
+        const auto& faceNames = faceMesh->getMorphTargetNames();
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            const auto same = std::find(faceNames.begin(), faceNames.end(), names[i]);
+            if (same != faceNames.end() && FacialAnimator::drivesShape(names[i]))
+            {
+                follower.shapes.emplace_back(static_cast<int>(same - faceNames.begin()),
+                                             static_cast<int>(i));
+            }
+        }
+        if (!follower.shapes.empty())
+        {
+            face.m_followers.push_back(std::move(follower));
+        }
+    }
+    for (const auto& child : root.getChildren())
+    {
+        findFollowers(*child, skeleton, face);
+    }
+}
+
+void FacialAnimationSystem::driveFollowers(SkeletonAnimator& skeleton,
+                                           const FacialAnimationComponent& face)
+{
+    const std::shared_ptr<Mesh> faceMesh = face.m_mesh.lock();
+    for (const FacialAnimationComponent::Follower& follower : face.m_followers)
+    {
+        const std::shared_ptr<Mesh> mesh = follower.mesh.lock();
+        if (!mesh || !faceMesh)
+        {
+            continue;
+        }
+        ensureWeights(skeleton, *mesh);
+        for (const auto& [inFace, inMesh] : follower.shapes)
+        {
+            const float weight = skeleton.getMorphWeights(
+                faceMesh->getMorphSet())[static_cast<size_t>(inFace)];
+            skeleton.setMorphWeight(inMesh, weight, mesh->getMorphSet());
+        }
+        m_driven.push_back({skeleton.getOwner()->getId(), mesh});
     }
 }
 
@@ -221,6 +278,8 @@ void FacialAnimationSystem::driveFace(Scene& scene, Entity& entity,
         animator.mapBlendShapes(mesh->getMorphTargetNames());
         animator.setEmotionImmediate(face.expression);
         face.m_mesh = mesh;
+        face.m_followers.clear();
+        findFollowers(entity, *skeleton, face);
     }
 
     const bool playing = m_playbackGate.playing();
@@ -258,9 +317,10 @@ void FacialAnimationSystem::driveFace(Scene& scene, Entity& entity,
     }
 
     // The animator belongs to the scene: it is borrowed for this call only.
-    animator.setAnimator(skeleton);
+    animator.setAnimator(skeleton, mesh->getMorphSet());
     animator.update(deltaTime);
     animator.setAnimator(nullptr);
+    driveFollowers(*skeleton, face);
 }
 
 void FacialAnimationSystem::aimEyes(Scene& scene, const Entity& entity, const Entity& faceMesh,

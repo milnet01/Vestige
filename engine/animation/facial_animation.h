@@ -45,7 +45,8 @@ public:
     // --- Setup ---
 
     /// @brief Sets the target SkeletonAnimator that receives morph weight output.
-    void setAnimator(SkeletonAnimator* animator);
+    /// @param morphSet The set of its weights to write: Mesh::getMorphSet().
+    void setAnimator(SkeletonAnimator* animator, int morphSet = 0);
 
     /// @brief Builds the name-to-index mapping from the model's morph target data.
     /// Call once after loading the model. Lip sync weights already set carry
@@ -145,6 +146,7 @@ private:
     };
 
     SkeletonAnimator* m_animator = nullptr;
+    int m_morphSet = 0;
     std::unordered_map<std::string, int> m_shapeNameToIndex;  ///< Setup-time lookups.
     std::vector<MappedShape> m_mappedShapes;                   ///< What mergeAndApply() walks.
     std::array<int, MOUTH_SHAPE_COUNT> m_mouthShapeToIndex;    ///< -1 where unmapped.

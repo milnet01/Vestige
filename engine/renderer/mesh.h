@@ -128,6 +128,12 @@ public:
     ///        Empty when they are all zero.
     const std::vector<float>& getMorphDefaultWeights() const { return m_morphDefaultWeights; }
 
+    /// @brief Which of an animator's sets of blend shape weights moves this
+    ///        mesh. The meshes of one model have a set each, the parts of one
+    ///        mesh the same.
+    int getMorphSet() const { return m_morphSet; }
+    void setMorphSet(int morphSet) { m_morphSet = morphSet; }
+
     /// @brief Reads the vertices and triangle indices back from the GPU. Waits
     ///        for the GPU, so keep it to load time and editing. Both come back
     ///        empty when nothing was uploaded.
@@ -176,6 +182,7 @@ private:
     GLuint m_morphSSBO = 0;
     int m_morphTargetCount = 0;
     int m_morphVertexCount = 0;
+    int m_morphSet = 0;
     std::vector<std::string> m_morphTargetNames;
     std::vector<float> m_morphDefaultWeights;
 

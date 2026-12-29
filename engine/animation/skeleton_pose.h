@@ -20,8 +20,8 @@ class Skeleton;
 void bindPoseInMeshSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outGlobals);
 
 /// @brief The bind pose where SkeletonAnimator::getJointGlobalTransforms is.
-///        A skin's bind matrices can carry a scale or turn of nodes above the
-///        skeleton that the animator does not have; this takes them out.
+///        A skeleton may stand at another place or size than its skin was
+///        bound at; this puts the bind pose where it stands.
 void bindPoseInModelSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outGlobals);
 
 /// @brief One joint of bindPoseInModelSpace.

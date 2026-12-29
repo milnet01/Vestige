@@ -262,6 +262,62 @@ TEST_F(FacialAnimationSystemTest, ShapesThatAreNotOfAFaceKeepTheirWeight)
     EXPECT_FLOAT_EQ(drawnWeight(scene(), "BodyFat"), 0.3f);
 }
 
+// 3D_E-1480: each mesh of a model has its own weights, so a face reaches its
+// teeth and beard by the names of their shapes.
+TEST_F(FacialAnimationSystemTest, AFaceMovesTheOtherMeshesOfItsModel_1480)
+{
+    Entity* root = scene().createEntity("Figure");
+    Entity* mask = scene().createEntity("Mask");
+    Entity* teeth = scene().createEntity("Teeth");
+    ASSERT_TRUE(scene().reparentEntity(mask->getId(), root->getId()));
+    ASSERT_TRUE(scene().reparentEntity(teeth->getId(), root->getId()));
+    const auto maskMesh = makeMaskMesh();
+    maskMesh->setMorphSet(1);
+    mask->addComponent<MeshRenderer>(maskMesh, m_resources->createMaterial("mask"));
+
+    // The teeth list a shape of their own first.
+    auto teethMesh = std::make_shared<Mesh>(Mesh::createCube());
+    MorphTargetData morphs;
+    morphs.vertexCount = 24;
+    morphs.targets.resize(2);
+    morphs.targets[0].name = "Fangs";
+    morphs.targets[1].name = "jawOpen";
+    for (auto& target : morphs.targets)
+    {
+        target.positionDeltas.assign(morphs.vertexCount, glm::vec3(1.0f));
+    }
+    morphs.defaultWeights = {0.8f, 0.0f};
+    teethMesh->uploadMorphTargets(morphs);
+    teeth->addComponent<MeshRenderer>(teethMesh, m_resources->createMaterial("teeth"));
+
+    auto* face = root->addComponent<FacialAnimationComponent>();
+    face->expression = Emotion::SURPRISED;
+    run(kFrame);
+    const auto teethWeights = [this, &teethMesh]
+    {
+        const SceneRenderData data = scene().collectRenderData();
+        for (const auto& item : data.renderItems)
+        {
+            if (item.mesh == teethMesh.get() && item.morphWeights)
+            {
+                return *item.morphWeights;
+            }
+        }
+        return std::vector<float>{};
+    };
+    std::vector<float> weights = teethWeights();
+    ASSERT_EQ(weights.size(), 2u);
+    EXPECT_FLOAT_EQ(weights[0], 0.8f) << "no part of a face's expression";
+    EXPECT_GT(weights[1], 0.1f);
+    const SkeletonAnimator* animator = root->getComponent<SkeletonAnimator>();
+    ASSERT_NE(animator, nullptr);
+    EXPECT_FLOAT_EQ(weights[1], animator->getMorphWeights(1).at(0)) << "as open as the mask's";
+
+    face->setEnabled(false);
+    run(kFrame);
+    EXPECT_FLOAT_EQ(teethWeights().at(1), 0.0f);
+}
+
 // 3D_E-1425: the animator the system adds to such a mesh is its own business:
 // a scene does not save it. One the user adds is saved.
 TEST_F(FacialAnimationSystemTest, AnAnimatorAddedForAFaceIsNotSaved)

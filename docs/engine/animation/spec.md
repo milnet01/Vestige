@@ -25,7 +25,7 @@ For the engine's primary use case — first-person walkthroughs of biblical stru
 
 **Clip events.** A clip can hold named instants, such as a footstep. The glTF loader reads them from an animation's `extras.bonedry.events`: a list of `{name, time, value}`. The animator lists those it passes in each update, and `AnimationEventSystem` publishes them as `AnimationClipEvent`.
 
-**Faces.** `FacialAnimationComponent` gives a model with ARKit-named blend shapes an expression, blinks and a gaze; `LipSyncComponent` beside it moves the mouth, following the entity's `AudioSourceComponent` or a cue track on its own clock. `FacialAnimationSystem` (`engine/systems/`) drives both each frame, after the animators have posed and AudioSystem has run. `FacialAnimator`, `EyeController`, `LipSyncPlayer`, `AudioAnalyzer` and `VisemeMap` do the work behind them.
+**Faces.** `FacialAnimationComponent` gives a model with ARKit-named blend shapes an expression, blinks and a gaze; `LipSyncComponent` beside it moves the mouth, following the entity's `AudioSourceComponent` or a cue track on its own clock. `FacialAnimationSystem` (`engine/systems/`) drives both each frame, and the other meshes with blend shapes below that entity by the names of their shapes, after the animators have posed and AudioSystem has run. `FacialAnimator`, `EyeController`, `LipSyncPlayer`, `AudioAnalyzer` and `VisemeMap` do the work behind them.
 
 ## 2. Scope
 
@@ -224,9 +224,10 @@ public:
     bool                          hasBones() const;
 
     // Morph weights (sampled from WEIGHTS channels OR set procedurally)
-    const std::vector<float>& getMorphWeights() const;
-    void setMorphWeight(int index, float weight);
-    void setMorphTargetCount(int count);
+    // One set for each mesh of the model that has blend shapes: Mesh::getMorphSet()
+    const std::vector<float>& getMorphWeights(int morphSet = 0) const;
+    void setMorphWeight(int index, float weight, int morphSet = 0);
+    void setMorphTargetCount(int count, int morphSet = 0);
 };
 ```
 
@@ -379,19 +380,19 @@ public:
 
 **Asset → runtime, one-time per model:**
 
-1. `engine/utils/gltf_loader::loadSkin` populates `Skeleton::m_joints` + `m_rootJoints`, then calls `buildUpdateOrder()` (audit A1).
-2. `loadAnimations` walks every glTF animation, builds `AnimationChannel`s with timestamps + packed values, calls `AnimationClip::computeDuration()`.
+1. `engine/utils/gltf_loader::loadSkin` populates `Skeleton::m_joints` + `m_rootJoints`, with the transforms of plain nodes above or between joints put into the joints' own, then calls `buildUpdateOrder()` (audit A1).
+2. `loadAnimations` walks every glTF animation, builds `AnimationChannel`s with timestamps + packed values, for joints (under those same nodes) and for blend shapes, calls `AnimationClip::computeDuration()`.
 3. `loadMorphTargets` populates `MorphTargetData`.
 4. The owning `Model` (`engine/resource/model.h`) holds `shared_ptr<Skeleton>` + `vector<shared_ptr<AnimationClip>>` + `MorphTargetData`.
 5. Scene instantiates an entity, attaches a `SkeletonAnimator` component, calls `setModel(assetPath, skeleton, clips)` → allocates pose buffers from bind pose. A saved scene keeps the model's path and the `AnimatorPlayback` (clip, time, speed and the rest), and `setPlayback` poses the skeleton from it on load.
 
 **Per-frame, per `SkeletonAnimator` (`update(dt)`):**
 
-1. Early-out if not playing / paused / no skeleton / no active clip — also clears `m_rootMotionDelta*`.
-2. **Single-clip path:** `advanceAndSample(activeClip, m_currentTime, dt, m_localTranslations, m_localRotations, m_localScales)`. WEIGHTS channels write into `m_morphWeights` inline.
+1. Early-out if not playing / paused / no active clip — also clears `m_rootMotionDelta*`.
+2. **Single-clip path:** `advanceAndSample(activeClip, m_currentTime, dt, m_localTranslations, m_localRotations, m_localScales)`. WEIGHTS channels write into their mesh's set of `m_morphSets` inline.
 3. **Crossfade path:** `advanceAndSample` the source clip into source buffers, then the target clip into primary buffers, then per-bone blend `mix(src, tgt, blendFactor)` for T/S and `slerp` for R. When `blendFactor >= 1` the crossfade ends.
 4. List the clip events between the old and the new clip time, loops included, in the order they were passed.
-5. Non-looping clip past its end, or past its start when played backward → `m_playing = false` (not during a crossfade). A `setSpeed()` that leads away from that edge sets it going again.
+5. Non-looping clip past its end, or past its start when played backward → `m_playing = false` (not during a crossfade). A `setSpeed()` that leads away from that edge sets it going again, also after `setPlayback()`, `resumePlayback()` or a seek to where it is. A clip started with a negative speed that does not loop begins at its end.
 6. `extractRootMotion()` — store the step the clip's root took; take the root's X/Z travel and turn out of the local pose so the mesh stays centred.
 7. `computeBoneMatrices()` — iterate `m_skeleton->m_updateOrder` (DFS pre-order, audit A1); each joint's global = parent's global × local Translation/Rotation/Scale (TRS); bone matrix = global × inverse-bind.
 
@@ -399,10 +400,10 @@ public:
 
 1. Walk transitions; first one with `fromState ∈ {currentState, ANY}` whose `evaluateTransition` returns true fires.
 2. `evaluateTransition`: `exitTime` clamp on source clip's normalised time, then AND of all conditions (`evaluateCondition` reads `m_params` / `m_triggers`).
-3. On fire: `animator.setSpeed/setLooping`, `animator.crossfadeToIndex(targetState.clipIndex, transition.crossfadeDuration)`, consume any triggers referenced by the conditions.
+3. On fire: `animator.crossfadeToIndex(targetState.clipIndex, transition.crossfadeDuration)`, `animator.setSpeed/setLooping`, consume any triggers referenced by the conditions.
 4. Only one transition per frame.
 
-**Renderer consumption:** `engine/renderer` reads `SkeletonAnimator::getBoneMatrices()` (max 128, `Skeleton::MAX_JOINTS`) and uploads to a bone-matrix Shader Storage Buffer Object (SSBO); reads `getMorphWeights()` and uploads the non-zero ones via a uniform array (`u_activeMorphs[]`: target index, weight, previous weight) plus binds the morph SSBO at binding 3; with no animator weights the mesh is drawn with its file's default weights. On Mesa, an always-bound dummy SSBO at binding 3 satisfies driver validation when the mesh has no morphs (per project memory `feedback_mesa_sampler_binding`).
+**Renderer consumption:** `engine/renderer` reads `SkeletonAnimator::getBoneMatrices()` (max 128, `Skeleton::MAX_JOINTS`) and uploads to a bone-matrix Shader Storage Buffer Object (SSBO); reads `getMorphWeights()` of the mesh's own set and uploads the non-zero ones via a uniform array (`u_activeMorphs[]`: target index, weight, previous weight) plus binds the morph SSBO at binding 3; with no animator weights the mesh is drawn with its file's default weights. On Mesa, an always-bound dummy SSBO at binding 3 satisfies driver validation when the mesh has no morphs (per project memory `feedback_mesa_sampler_binding`).
 
 **Sprite animation drive:** `SpriteComponent::update(dt)` → `animation->tick(dt)` → renderer reads `currentFrameName()` to look up the atlas entry. No SSBO involved.
 
@@ -464,7 +465,7 @@ Tentative target shape (will replace once measured):
 | Aspect | Value |
 |--------|-------|
 | Allocation pattern | Heap. `std::vector` for pose buffers, channels, weights; `std::shared_ptr` for skeletons + clips (shared across instances); `std::unordered_map` in state machine + sprite animation. No arena, no per-frame transient allocator. |
-| Per-instance peak | A single `SkeletonAnimator` with 64 joints: ~16 KB pose buffers (T/R/S × prev + current + global + bone-matrices). Doubled during crossfade. Morph weights bounded by `Mesh::MAX_MORPH_TARGETS` × 4 bytes. |
+| Per-instance peak | A single `SkeletonAnimator` with 64 joints: ~16 KB pose buffers (T/R/S × prev + current + global + bone-matrices). Doubled during crossfade. Morph weights bounded by `Mesh::MAX_MORPH_TARGETS` × 4 bytes for each mesh with blend shapes. |
 | Shared peak | `Skeleton` ~10 KB (128 joints × ~80 bytes); `AnimationClip` size dominated by keyframe data — typical humanoid clip ~50 KB–1 MB depending on duration and channel density. Morph data scales with vertex count × target count: a 5k-vert head with 8 targets ≈ 480 KB of position deltas alone. |
 | Ownership | `Skeleton` + `AnimationClip` + `MorphTargetData` owned by `Model` in `engine/resource`; `SkeletonAnimator` holds `shared_ptr` references. `Tween` / `TweenManager` / `SpriteAnimation` own their internal state outright. |
 | Lifetimes | Asset-resident: scene-load lifetime (until model unloaded). Per-instance: entity lifetime. Reusable pose buffers retain capacity across frames once `setSkeleton` has resized them — no re-alloc on the hot path. |
@@ -477,7 +478,7 @@ Per CODING_STANDARDS §11. No exceptions in steady-state.
 
 | Failure mode | Reported as | Caller's recourse |
 |--------------|-------------|-------------------|
-| `SkeletonAnimator::update` with no skeleton / no active clip | Silent no-op; `m_rootMotionDelta*` cleared | Caller must `setSkeleton` + `play(...)` first. |
+| `SkeletonAnimator::update` with no active clip | Silent no-op; `m_rootMotionDelta*` cleared | Caller must `play(...)` first. Without a skeleton a clip moves blend shapes only. |
 | `play(name)` with unknown clip name | Silent (loop falls through; `m_activeClipIndex` unchanged) | Caller checks `getActiveClipIndex()` to confirm; an optional `bool play(...)` return is on the open list (Q2). |
 | `playIndex(out-of-range)` / `getClip(out-of-range)` | Silent (early return) / null `shared_ptr` | Caller validates against `getClipCount()`. |
 | Joint index out of skeleton range in a channel | Channel skipped during sampling | Asset-level error; `gltf_loader` should have caught it. |

@@ -4114,13 +4114,10 @@ const char* skeletonAnimatorProblem(const SkeletonAnimator& animator)
         return "This model is outside the asset folder, so a saved scene cannot load it. "
                "Copy it into the asset folder.";
     }
-    if (!animator.getSkeleton())
-    {
-        return "This model could not be loaded, or it has no skeleton.";
-    }
     if (animator.getClipCount() == 0)
     {
-        return "This model has no animation clips.";
+        return animator.getSkeleton() ? "This model has no animation clips."
+                                      : "This model could not be loaded, or nothing in it is animated.";
     }
     return nullptr;
 }
