@@ -61,7 +61,9 @@ inline float grassSmooth01(float edge0, float edge1, float x)
 /// @brief Fraction of a chunk's blades kept at camera distance `d` (§5.3). Monotonic
 ///        non-increasing: `nearFraction` close in, smoothstepping down to `midFraction`
 ///        across [nearMid-bandWidth, nearMid], then to `farFraction` across
-///        [midFar-bandWidth, midFar]. The GLSL twin in grass.vert.glsl MUST match.
+///        [midFar-bandWidth, midFar], then to nothing across
+///        [cullDist-bandWidth, cullDist], so the last blades are gone before their
+///        chunk stops being drawn. The GLSL twin in grass.vert.glsl MUST match.
 inline float grassKeptFraction(float d, const GrassLodBands& b)
 {
     // mix(a, c, t) = a + (c - a) * t  (GLSL mix; std::lerp is C++20, project is C++17).
@@ -69,7 +71,7 @@ inline float grassKeptFraction(float d, const GrassLodBands& b)
     float f = b.nearFraction + (b.midFraction - b.nearFraction) * tMid;
     const float tFar = grassSmooth01(b.midFar - b.bandWidth, b.midFar, d);
     f = f + (b.farFraction - f) * tFar;
-    return f;
+    return f * (1.0f - grassSmooth01(b.cullDist - b.bandWidth, b.cullDist, d));
 }
 
 /// @brief The per-chunk LOD decision from the chunk's nearest-point distance.

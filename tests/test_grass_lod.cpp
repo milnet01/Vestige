@@ -40,7 +40,7 @@ TEST(GrassLod, DistanceCull_G3)
 }
 
 // The kept fraction hits the tier levels at the band edges (the values the CPU and shader
-// must agree on) and stays within [farFraction, nearFraction].
+// must agree on) and stays within [0, nearFraction].
 TEST(GrassLod, KeptFractionAtBandEdges_G3)
 {
     // Before the first band: full near fraction.
@@ -51,7 +51,17 @@ TEST(GrassLod, KeptFractionAtBandEdges_G3)
     // Through the mid tier flat, then far fraction at the mid→far boundary.
     EXPECT_FLOAT_EQ(grassKeptFraction(kBands.midFar - kBands.bandWidth, kBands), kBands.midFraction);
     EXPECT_FLOAT_EQ(grassKeptFraction(kBands.midFar, kBands), kBands.farFraction);
-    EXPECT_FLOAT_EQ(grassKeptFraction(160.0f, kBands), kBands.farFraction);
+    // Flat through the far tier, then nothing at the cull distance.
+    EXPECT_FLOAT_EQ(grassKeptFraction(kBands.cullDist - kBands.bandWidth, kBands), kBands.farFraction);
+    EXPECT_FLOAT_EQ(grassKeptFraction(kBands.cullDist, kBands), 0.0f);
+}
+
+// 3D_E-1633: the field ended with a quarter of its blades at full height, whole
+// chunks at a time.
+TEST(GrassLod, TheLastBladesAreGoneAtTheCullDistance_1633)
+{
+    EXPECT_LT(grassKeptFraction(kBands.cullDist - 1.0f, kBands), 0.01f);
+    EXPECT_LT(grassLodForDistance(kBands.cullDist - 0.01f, kBands).instanceFraction, 0.01f);
 }
 
 // grassLodForDistance's instanceFraction is exactly grassKeptFraction (same seam value).
@@ -73,7 +83,7 @@ TEST(GrassLod, KeptFractionMonotonicNonIncreasing_G3)
     {
         const float f = grassKeptFraction(d, kBands);
         EXPECT_LE(f, prev + 1.0e-6f) << "kept fraction rose at d=" << d;
-        EXPECT_GE(f, kBands.farFraction - 1.0e-6f);
+        EXPECT_GE(f, 0.0f);
         EXPECT_LE(f, kBands.nearFraction + 1.0e-6f);
         prev = f;
     }

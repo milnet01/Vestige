@@ -300,7 +300,9 @@ std::size_t GrassRenderer::drawField(Shader& shader,
     shader.setFloat("u_lodNearFrac", m_lodBands.nearFraction);
     shader.setFloat("u_lodMidFrac", m_lodBands.midFraction);
     shader.setFloat("u_lodFarFrac", m_lodBands.farFraction);
+    shader.setFloat("u_lodCullDist", m_lodBands.cullDist);
     shader.setFloat("u_lodRankBand", m_lodBands.rankBand);
+    shader.setFloat("u_pixelAngle", m_pixelAngle);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_bladeSSBO);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, m_clumpSSBO);
@@ -392,6 +394,16 @@ void GrassRenderer::render(const glm::mat4& viewProjection,
     // so the GPU grass and billboard foliage share one sun/shadow look.
     setDirectionalLightUniforms(m_shader, dirLight);
     setCascadeShadowUniforms(m_shader, dirLight != nullptr ? csm : nullptr);
+
+    // The view turns but does not scale, so this row's length is the projection's
+    // vertical scale. The shadow pass reuses the angle: the shadow is the shadow of
+    // the blade as drawn.
+    GLint viewport[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    const float verticalScale =
+        glm::length(glm::vec3(viewProjection[0][1], viewProjection[1][1], viewProjection[2][1]));
+    m_pixelAngle = 2.0f / (verticalScale * static_cast<float>(std::max(viewport[3], 1)));
+
     m_drawnChunks = drawField(m_shader, viewProjection, CullVolume::ViewFrustum, view, cameraPos, time,
                               std::numeric_limits<float>::max());
 

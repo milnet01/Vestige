@@ -37,7 +37,9 @@ uniform float u_lodBandWidth;  // fade-band width leading up to each boundary
 uniform float u_lodNearFrac;   // blades kept close in (also the survivor-widen reference)
 uniform float u_lodMidFrac;    // blades kept in the mid band
 uniform float u_lodFarFrac;    // blades kept far out
+uniform float u_lodCullDist;   // nothing is left of the field from here on (m)
 uniform float u_lodRankBand;   // rank-space softness of the per-blade cutoff
+uniform float u_pixelAngle;    // height of one pixel of the visible pass, 1 m away (m)
 
 // --- G4 wind + shading passthrough (§5.4) ---
 uniform mat4  u_view;          // for the view-space depth used to pick a shadow cascade
@@ -76,14 +78,22 @@ float grassU32ToUnit(uint h) { return float(h) * (1.0 / 4294967296.0); }
 // LOD blade-count fade — GLSL twin of Vestige::grassKeptFraction (grass_lod.h §5.3). The
 // CPU evaluates this at the chunk's nearest point (instanceCount); the VS evaluates it per
 // blade at each root's distance. Same curve = no seam between the CPU cut and the GPU fade.
+// The fade to nothing at the cull distance stays separate: survivors widen to
+// make up for the tiers' thinning, not for the field ending.
 // ---------------------------------------------------------------------------------------
-float grassKeptFraction(float d)
+float grassTierFraction(float d)
 {
     float tMid = smoothstep(u_lodNearMid - u_lodBandWidth, u_lodNearMid, d);
     float f = mix(u_lodNearFrac, u_lodMidFrac, tMid);
     float tFar = smoothstep(u_lodMidFar - u_lodBandWidth, u_lodMidFar, d);
     f = mix(f, u_lodFarFrac, tFar);
     return f;
+}
+
+float grassKeptFraction(float d)
+{
+    return grassTierFraction(d)
+         * (1.0 - smoothstep(u_lodCullDist - u_lodBandWidth, u_lodCullDist, d));
 }
 
 // ---------------------------------------------------------------------------------------
@@ -101,7 +111,7 @@ void main()
     float rank      = float(gl_InstanceID) / max(u_chunkCount, 1.0);
     float kept      = grassKeptFraction(bladeDist);
     float lodPresence = 1.0 - smoothstep(kept - u_lodRankBand, kept, rank);   // 1 keep, 0 drop
-    float lodWiden    = sqrt(u_lodNearFrac / max(kept, 1.0e-3));               // survivor widening
+    float lodWiden    = sqrt(u_lodNearFrac / max(grassTierFraction(bladeDist), 1.0e-3));   // survivor widening
 
     int N = u_segments;
     int v = gl_VertexID;
@@ -166,16 +176,28 @@ void main()
     vec3 widthAxis = vec3(sin(facing), 0.0, -cos(facing));
     float halfW = 0.5 * (b.width * (1.0 - t) * lodPresence * lodWiden);   // × LOD fade + survivor widen
 
-    vec3 pos = curve + (float(side) * halfW) * widthAxis;
-
     // Blade normal (§5.4): the ribbon's face normal (cross of the along-blade tangent and
     // the width axis) biased strongly upward, so grass reads as lit-from-sky yet keeps a
     // gentle per-facing variation — legibility carried by value/normal, not hue (§11). The
     // tiny up-nudge keeps the tangent non-zero on a fully LOD-faded (height→0) blade so its
     // degenerate verts never normalize(0)→NaN.
     vec3 tangent = 2.0 * u * (p1 - p0) + 2.0 * t * (p2 - p1) + up * 1.0e-4;
-    vec3 faceN   = cross(normalize(tangent), widthAxis);
+    vec3 along   = normalize(tangent);
+    vec3 faceN   = cross(along, widthAxis);
     v_normal     = normalize(faceN + up * 2.0);
+
+    // Width floor (§5.1): a blade that is thinner than a pixel on screen, by distance or by
+    // turning its edge to the viewer, flickers as it crosses pixels. Make up the difference
+    // across the line of sight, where it shows. A fading blade may still shrink to nothing.
+    vec3  toCamera  = u_cameraPos - curve;
+    vec3  across    = cross(along, toCamera);
+    float acrossLen = length(across);
+    across = acrossLen > 1.0e-4 ? across / acrossLen : widthAxis;   // seen end-on: any way will do
+    across = dot(across, widthAxis) < 0.0 ? -across : across;
+    float shownHalfW = halfW * dot(across, widthAxis);
+    float leastHalfW = 0.5 * u_pixelAngle * length(toCamera) * lodPresence;
+    vec3 pos = curve + float(side) * (halfW * widthAxis
+                                      + max(leastHalfW - shownHalfW, 0.0) * across);
 
     // Tint: root→tip green, drifted per-tussock (cl.tint ∈ [-1,1], value-only so it stays
     // colour-blind safe) and jittered a hair per blade so no two read identically.

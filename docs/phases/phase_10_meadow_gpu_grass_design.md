@@ -362,7 +362,8 @@ lawn / bristle-brush".
     **root-to-camera distance** across the blend band decides *how far* it has shrunk.
     Rank picks who fades, distance picks how much. Once a blade reaches zero it falls out
     of the next-band draw fraction with nothing visible to pop. Survivors **widen**
-    slightly to hold apparent density.
+    slightly to hold apparent density. The last band, ending at the cull distance, fades
+    every blade that is left to nothing, without widening.
   - The per-blade distance is what makes the blade-count fade smooth *despite* the
     per-chunk draw granularity — the fade tracks each blade, not the chunk. Pure
     `grassLodForDistance(dist)` helper picks the segment tier + the blend-band edges →

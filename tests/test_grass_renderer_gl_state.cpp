@@ -310,6 +310,107 @@ TEST_F(GrassJitterReach, AChunkIsDrawnWhereItsJitteredBladesStand_1379)
     EXPECT_EQ(m_grass.drawnChunkCount(), 1u) << "the margin is wider than the jitter";
 }
 
+// 3D_E-1633: what the viewer sees of far grass.
+class GrassFarField : public GrassJitterReach
+{
+protected:
+    static constexpr int RES = 128;
+    GLuint m_depth = 0;
+    GLuint m_fbo = 0;
+
+    void SetUp() override
+    {
+        GrassJitterReach::SetUp();
+        if (IsSkipped())
+        {
+            return;
+        }
+        glCreateTextures(GL_TEXTURE_2D, 1, &m_depth);
+        glTextureStorage2D(m_depth, 1, GL_DEPTH_COMPONENT32F, RES, RES);
+        glCreateFramebuffers(1, &m_fbo);
+        glNamedFramebufferTexture(m_fbo, GL_DEPTH_ATTACHMENT, m_depth, 0);
+        glNamedFramebufferDrawBuffer(m_fbo, GL_NONE);
+        glNamedFramebufferReadBuffer(m_fbo, GL_NONE);
+    }
+
+    void TearDown() override
+    {
+        if (Vestige::Test::GLTestEnvironment::wasInitialized())
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDeleteFramebuffers(1, &m_fbo);
+            glDeleteTextures(1, &m_depth);
+        }
+        GrassJitterReach::TearDown();
+    }
+
+    /// Pixels the field covers, seen level along +z from (32, 1, eyeZ), of the
+    /// blades at least `nearest` meters ahead.
+    int pixelsCovered(float eyeZ, float nearest)
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+        glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
+        glViewport(0, 0, RES, RES);
+        const float farDepth = 1.0f;
+        glClearNamedFramebufferfv(m_fbo, GL_DEPTH, 0, &farDepth);
+        glDepthFunc(GL_LESS);
+        // Another test may have left the renderer's own depth range.
+        glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
+        const glm::vec3 eye(32.0f, 1.0f, eyeZ);
+        const glm::mat4 view = glm::lookAt(eye, eye + glm::vec3(0.0f, 0.0f, 1.0f),
+                                           glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::mat4 projection = glm::perspective(glm::radians(40.0f), 1.0f, nearest, 300.0f);
+        m_grass.render(projection * view, view, eye, 0.0f, nullptr, nullptr);
+        std::vector<float> depth(static_cast<size_t>(RES) * RES);
+        glGetTextureImage(m_depth, 0, GL_DEPTH_COMPONENT, GL_FLOAT,
+                          static_cast<GLsizei>(depth.size() * sizeof(float)), depth.data());
+        return static_cast<int>(std::count_if(depth.begin(), depth.end(),
+                                              [](float d) { return d < 1.0f; }));
+    }
+
+    void buildBladesOfWidth(float width)
+    {
+        m_config.minWidth = width;
+        m_config.maxWidth = width;
+        m_grass.buildField(m_terrain, m_config);
+    }
+};
+
+TEST_F(GrassFarField, ABladeIsNeverThinnerThanAPixel_1633)
+{
+    // Thinning would widen the blades that are left.
+    m_grass.lodBands().nearMid = 500.0f;
+    m_grass.lodBands().midFar = 600.0f;
+    m_grass.lodBands().cullDist = 700.0f;
+    m_config.bladesPerSqM = 0.25f;  // few enough to stand apart
+
+    // At 35 to 89 m a pixel is 0.2 to 0.5 m wide: one of these blades should
+    // cover about what a blade of that width covers.
+    buildBladesOfWidth(0.6f);
+    const int wide = pixelsCovered(-30.0f, 1.0f);
+    buildBladesOfWidth(0.002f);
+    const int thin = pixelsCovered(-30.0f, 1.0f);
+    ASSERT_GT(wide, 100);
+    EXPECT_GT(thin, wide / 3) << "thin blades fall between the pixels";
+    EXPECT_LT(thin, wide * 3 / 2) << "thin blades were made wider than a pixel";
+}
+
+TEST_F(GrassFarField, NothingIsLeftWhereTheFieldEnds_1633)
+{
+    m_config.bladesPerSqM = 4.0f;
+    buildBladesOfWidth(0.05f);
+    m_grass.lodBands().nearMid = 25.0f;
+    m_grass.lodBands().midFar = 30.0f;
+
+    // The last two metres before the cull distance.
+    m_grass.lodBands().cullDist = 200.0f;
+    const int before = pixelsCovered(-1.0f, 58.0f);
+    ASSERT_GT(before, 20);
+    m_grass.lodBands().cullDist = 60.0f;
+    EXPECT_LT(pixelsCovered(-1.0f, 58.0f), before / 10)
+        << "blades still stand where their chunk stops being drawn";
+}
+
 TEST_F(GrassJitterReach, NoBladesAreCrowdedOntoTheFieldEdge_1379)
 {
     m_grass.buildField(m_terrain, m_config);

@@ -207,6 +207,8 @@ private:
     std::vector<GrassChunk> m_chunks;
     GrassConfig m_config;      ///< Kept for the draw (clump strength uniform).
     GrassLodBands m_lodBands;  ///< Distance-LOD thresholds/levels (§5.3).
+    float m_pixelAngle = 0.0f; ///< Height of one pixel 1 m away in the last render(); the width
+                               ///< floor of both passes. 0 (no floor) until the first one.
     std::size_t m_drawnChunks = 0;  ///< Chunks drawn last frame (drawn-chunk instrument).
     bool m_initialized = false;
 };
