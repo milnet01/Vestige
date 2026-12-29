@@ -434,8 +434,12 @@ TEST_F(RendererFrameInputsTest, AReflectionPassLeavesTheEyeTheFogIsMeasuredFrom_
 TEST_F(RendererFrameInputsTest, AViewOverrideDecidesWhatIsDrawn_1724)
 {
     const Camera lookingAway(glm::vec3(0.0f, 0.0f, 8.0f), 90.0f, 0.0f);
-    m_data.renderItems[0].worldBounds = AABB{};  // never culled: the view alone decides
-    drawMainPass(lookingAway);                   // sets the depth range the passes share
+    for (int frame = 0; frame < Renderer::WARMUP_FRAMES; ++frame)
+    {
+        drawFrame(lookingAway);  // nothing is culled in the first frames
+    }
+    ASSERT_FALSE(m_renderer->isWarmingUp());
+    drawMainPass(lookingAway);  // sets the depth range the passes share
 
     GLuint colour = 0;
     glCreateTextures(GL_TEXTURE_2D, 1, &colour);
