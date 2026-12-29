@@ -124,7 +124,10 @@ class TestResolveApiKey:
     def test_crlf_injection_rejected(self):
         """Keys with \\r\\n must be rejected (AUDIT.md §H4)."""
         nvd_config = {"api_key": None, "api_key_env": "NVD_API_KEY"}
-        with patch.dict(os.environ, {"NVD_API_KEY": "foo\r\nX-Admin: 1"}):
+        # Long enough to be a key, so only its characters can refuse it.
+        key = "12345678-1234-1234-1234-123456789012\r\nX-Admin: 1"
+        assert 16 <= len(key) <= 64
+        with patch.dict(os.environ, {"NVD_API_KEY": key}):
             result = _resolve_api_key(nvd_config)
         assert result is None
 
@@ -270,11 +273,12 @@ class TestRunNvdQueriesCacheHits:
         dep_name = "glfw"
         cache_hash = hashlib.sha256(dep_name.encode()).hexdigest()[:16]
         cache_file = tmp_path / f"nvd_{cache_hash}.json"
-        # Old timestamp
-        old_time = datetime(2020, 1, 1)
+        # Usable but for its age.
+        old_time = datetime.now(timezone.utc) - timedelta(days=30)
         cache_data = {
             "query": dep_name,
             "timestamp": old_time.isoformat(),
+            "total": 1,
             "results": [{"title": "old"}],
         }
         cache_file.write_text(json.dumps(cache_data))

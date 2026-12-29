@@ -123,13 +123,23 @@ class TestFailedLookup:
                             lambda *a, **k: _body({"message": "busy"}))
         assert run_nvd_queries(NVD, tmp_path, TTL)[0].error
 
-    def test_failures_and_truncation_are_reported_as_gaps(self, tmp_path: Path, monkeypatch):
+    def test_a_cut_off_answer_is_reported_as_a_gap(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(tier5_nvd.urllib.request, "urlopen",
                             lambda *a, **k: _body({"totalResults": 40, "vulnerabilities": []}))
         for _ in range(2):  # the second run is served from the cache
             config = Config(raw={}, root=tmp_path)
             run_nvd_queries(NVD, tmp_path, TTL, config.add_gap)
             assert [(g.failed, "40" in g.reason) for g in config.gaps] == [(False, True)]
+
+    def test_a_failed_lookup_is_reported_as_a_failed_gap(self, tmp_path: Path, monkeypatch):
+        def refuse(*a, **k):
+            raise _http(404)
+
+        monkeypatch.setattr(tier5_nvd.urllib.request, "urlopen", refuse)
+        config = Config(raw={}, root=tmp_path)
+        run_nvd_queries(NVD, tmp_path, TTL, config.add_gap)
+        assert [(g.check, g.failed, "glfw" in g.reason) for g in config.gaps] == [
+            ("CVE lookup", True, True)]
 
     @pytest.mark.parametrize("stamp", [
         (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
