@@ -63,8 +63,8 @@ TEST(TAA, HaltonDoesNotRepeatFor16Samples)
 // the whole picture shook.
 TEST(TAA, TheShiftIsUnderOnePixelAtEveryDistanceForBothLenses_1579)
 {
-    constexpr int WIDTH = 1920;
-    constexpr int HEIGHT = 1080;
+    static constexpr int WIDTH = 1920;
+    static constexpr int HEIGHT = 1080;
     CameraLens lens;
     for (const ProjectionType type : {ProjectionType::PERSPECTIVE, ProjectionType::ORTHOGRAPHIC})
     {

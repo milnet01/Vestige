@@ -1126,10 +1126,11 @@ TEST_F(GltfIndexRangeTest, UnreadableDataUriImagesGetTheDefaultTexture_1757)
         + R"(, {"uri": "data:image/png,plain"})";
     std::ofstream{m_path} << gltfWithImages(images, kWholePng);
     ResourceManager rm;
-    const auto before = Testing::countWarningsContaining("");
+    const std::string unreadable = "is written in the file as text that is empty or of a kind";
+    const auto before = Testing::countWarningsContaining(unreadable);
     const auto model = GltfLoader::load(m_path.string(), rm);
     ASSERT_NE(model, nullptr);
-    EXPECT_EQ(Testing::countWarningsContaining(""), before + 4);
+    EXPECT_EQ(Testing::countWarningsContaining(unreadable), before + 4);
     ASSERT_EQ(model->m_textures.size(), 5u);
     EXPECT_EQ(model->m_textures[0]->getWidth(), 4);
     for (std::size_t i = 1; i < 5; ++i)
