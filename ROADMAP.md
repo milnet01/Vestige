@@ -26005,6 +26005,16 @@ until every batch is done.
   Scenes people already made play as before.
   Branch lane-1229e-twod.
   Done when: a test measures each by stepping the game.
+  State 2026-12-29: the jump is done and in main. The other two have no code yet.
+  Plan for them:
+  - `stepScene2D` gets the picture's aspect ratio (0 = unknown, no view limit); the
+    engine passes the renderer's width and height.
+  - Both are new saved fields, off by default and set only by the templates, in
+    clone() and in scene_component_serializers.cpp.
+  - Camera: `keepViewInBoundsX` on Camera2DComponent; a level narrower than the
+    picture is centred. Apply it after the follow step and in findCamera2DView.
+  - Ship: `useViewWidth` and a side margin of 0.5 on ShmupController2DComponent.
+  - To settle: the star backdrop is 40 wide, so at 32:9 the ship would fly past it.
   **Layman:** The two ready-made 2D games feel less floaty, use the whole screen and no longer show the emptiness past the level.
   Kind: enhancement.
   Source: user-decision-2026-12-29.
