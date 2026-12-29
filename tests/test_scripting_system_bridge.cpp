@@ -57,6 +57,21 @@ CollisionEvent collisionEvent(uint32_t a, uint32_t b, bool isEnter)
     return e;
 }
 
+/// Wires a node after @p event's @p pin that sets the graph variable "ran".
+void addRanMarker(ScriptGraph& graph, uint32_t event, const char* pin)
+{
+    const uint32_t marker = graph.addNode("SetVariable");
+    graph.findNode(marker)->properties["Name"] = ScriptValue("ran");
+    graph.findNode(marker)->properties["Value"] = ScriptValue(true);
+    ASSERT_NE(graph.addConnection(event, pin, marker, "Exec"), 0u);
+}
+
+/// Whether the node addRanMarker() wired has run.
+bool markerRan(const ScriptInstance& instance)
+{
+    return instance.graphBlackboard().has("ran");
+}
+
 }  // namespace
 
 TEST(ScriptingSystemBridge, KeyPressedEventTriggersOnKeyPressedNode)
@@ -65,21 +80,19 @@ TEST(ScriptingSystemBridge, KeyPressedEventTriggersOnKeyPressedNode)
     ScriptingSystem sys;
     ASSERT_TRUE(sys.initialize(engine));
 
-    // Build a graph: OnKeyPressed -> PrintToScreen
     ScriptGraph graph;
     graph.name = "BridgeTest";
     uint32_t onKey = graph.addNode("OnKeyPressed");
-    uint32_t printer = graph.addNode("PrintToScreen");
-    graph.addConnection(onKey, "Pressed", printer, "Exec");
+    addRanMarker(graph, onKey, "Pressed");
 
     ScriptInstance instance;
     instance.initialize(graph, 1);
     sys.registerInstance(instance);
 
-    // Publish a KeyPressedEvent — the bridge should fire onKey's execute,
-    // which triggers the PrintToScreen node.
+    EXPECT_FALSE(markerRan(instance));
     KeyPressedEvent evt(42, false);
     engine.getEventBus().publish(evt);
+    EXPECT_TRUE(markerRan(instance)) << "the node wired after the event did not run";
 
     // The onKey node's keyCode output should be populated by the bridge.
     auto* nodeInst = instance.getNodeInstance(onKey);
@@ -134,6 +147,7 @@ TEST(ScriptingSystemBridge, PublishEventNodeDeliversToOnCustomEvent)
     uint32_t onCustom = subGraph.addNode("OnCustomEvent");
     subGraph.findNode(onCustom)->properties["Name"] =
         ScriptValue(std::string("HelloEvent"));
+    addRanMarker(subGraph, onCustom, "Fired");
     ScriptInstance subscriber;
     subscriber.initialize(subGraph, 2);
 
@@ -142,6 +156,8 @@ TEST(ScriptingSystemBridge, PublishEventNodeDeliversToOnCustomEvent)
 
     // Fire the publisher's PublishEvent node manually
     sys.fireEvent(publisher, pubNode);
+
+    EXPECT_TRUE(markerRan(subscriber)) << "the node wired after the event did not run";
 
     // The subscriber's OnCustomEvent node should have been populated
     auto* subNode = subscriber.getNodeInstance(onCustom);
@@ -197,6 +213,7 @@ TEST(ScriptingSystemBridge, CustomEventReEntrancyHitsDepthLimit)
     ASSERT_TRUE(sys.initialize(engine));
 
     ScriptGraph graph;
+    graph.name = "Loop";
     uint32_t onEvt = graph.addNode("OnCustomEvent");
     graph.findNode(onEvt)->properties["Name"] =
         ScriptValue(std::string("loop"));
@@ -210,9 +227,10 @@ TEST(ScriptingSystemBridge, CustomEventReEntrancyHitsDepthLimit)
     sys.registerInstance(instance);
 
     ScriptCustomEvent evt("loop", ScriptValue(1.0f));
-    // Should complete without stack overflow thanks to the node-count /
-    // call-depth limits in ScriptContext.
+    Logger::clearEntries();
     engine.getEventBus().publish(evt);
+    EXPECT_EQ(Testing::countWarningsContaining("Event re-entrancy cap hit in graph 'Loop'"), 1u)
+        << "the event did not loop until the cap stopped it";
 
     sys.unregisterInstance(instance);
     sys.shutdown();
@@ -228,8 +246,7 @@ TEST(ScriptingSystemBridge, OnCustomEventFilterMismatchDoesNotFire)
     uint32_t onEvt = graph.addNode("OnCustomEvent");
     graph.findNode(onEvt)->properties["Name"] =
         ScriptValue(std::string("expected"));
-    uint32_t sink = graph.addNode("PrintToScreen");
-    graph.addConnection(onEvt, "Fired", sink, "Exec");
+    addRanMarker(graph, onEvt, "Fired");
 
     ScriptInstance instance;
     instance.initialize(graph, 1);
@@ -238,6 +255,7 @@ TEST(ScriptingSystemBridge, OnCustomEventFilterMismatchDoesNotFire)
     // Publish an event whose name does NOT match the filter.
     ScriptCustomEvent evt("different", ScriptValue(0.0f));
     engine.getEventBus().publish(evt);
+    EXPECT_FALSE(markerRan(instance)) << "an event of another name ran the graph";
 
     // The OnCustomEvent node's `name` output should NOT have been populated,
     // because the filter rejected the event upstream.
