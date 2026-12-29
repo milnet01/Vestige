@@ -278,7 +278,7 @@ TEST(DensityMapTest, ClearAlongPathTooFewWaypoints)
 // Finding each sample by its distance walks the spline once per sample, 256
 // steps each; one walk must serve them all. Timed against that many plain
 // evaluations of the same curve, so the machine's speed cancels out.
-TEST(FoliageManagerPathClearTest, ALongPathIsWalkedOnce_1557)
+TEST(FoliageManagerPathClearTest, ALongPathIsWalkedOnce_1559)
 {
     SplinePath path;
     path.width = 0.5f;
