@@ -1730,10 +1730,9 @@ void Engine::runEngineHotkey(const std::string& actionId)
     }
     else if (actionId == "Screenshot")
     {
-        notifyScreenshotSaved(m_uiSystem, FrameDiagnostics::capture(
-            *m_renderer, *m_camera,
-            m_window->getWidth(), m_window->getHeight(),
-            m_timer->getFps(), m_timer->getDeltaTime()));
+        // Saved once this frame is drawn (saveAskedScreenshot): between two
+        // frames the window's back buffer holds no picture.
+        m_isScreenshotAsked = true;
     }
     else if (actionId == "TogglePerformancePanel" && m_editor)
     {
@@ -1753,6 +1752,20 @@ void Engine::runEngineHotkey(const std::string& actionId)
     {
         Logger::warning("Engine hotkey '" + actionId + "' has no handler");
     }
+}
+
+void Engine::saveAskedScreenshot()
+{
+    const bool isAskedFromMenu = m_editor && m_editor->consumeScreenshotRequest();
+    if (!m_isScreenshotAsked && !isAskedFromMenu)
+    {
+        return;
+    }
+    m_isScreenshotAsked = false;
+    notifyScreenshotSaved(m_uiSystem, FrameDiagnostics::capture(
+        *m_renderer, *m_camera,
+        m_window->getWidth(), m_window->getHeight(),
+        m_timer->getFps(), m_timer->getDeltaTime()));
 }
 
 bool Engine::isMenuScreenActive() const
@@ -2899,13 +2912,6 @@ bool Engine::run()
 
             m_editor->endFrame();
             m_profiler.getGpuTimer().endPass();
-
-            // Handle menu-triggered screenshot (same as F11). Until endFrame()
-            // draws the panels, the window holds only the clear colour.
-            if (m_editor->consumeScreenshotRequest())
-            {
-                runEngineHotkey("Screenshot");
-            }
         }
         else
         {
@@ -2929,6 +2935,9 @@ bool Engine::run()
             }
             m_profiler.getGpuTimer().endPass();
         }
+
+        // The window's picture is complete here, in Edit and in Play.
+        saveAskedScreenshot();
 
         // 8.5. Visual test runner — capture screenshots at predefined viewpoints
         if (m_visualTestMode)

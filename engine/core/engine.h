@@ -266,6 +266,10 @@ private:
     ///        this frame. Those bound to a key come through key events.
     void runHotkeysFromButtons();
 
+    /// @brief Saves the screenshot asked for by hotkey or menu, if one was.
+    ///        Call once the frame is drawn and not yet shown.
+    void saveAskedScreenshot();
+
     /// @brief 3D_E-0746 — under game screens, shows the cursor and stops the
     ///        movement controller while a menu screen is up, and captures the
     ///        cursor again on Playing. Leaves the cursor alone at `None`,
@@ -364,6 +368,7 @@ private:
     int m_askedWindowWidth = 0;          ///< --window-size, until it has been checked; or 0.
     int m_askedWindowHeight = 0;
     bool m_isWindowSizeFromCommandLine = false;  ///< --window-size: not kept for the next run.
+    bool m_isScreenshotAsked = false;    ///< The Screenshot hotkey ran; saveAskedScreenshot() clears it.
     double m_firstFrameSec = -1.0;       ///< When the first frame started; negative before it.
     int m_openingFrames = 0;             ///< Frames checked while isWindowOpening().
     double m_profileElapsedSec = 0.0;    ///< Cumulative time_s passed to sample().
