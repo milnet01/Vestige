@@ -284,10 +284,10 @@ TEST_F(UpdateInstallerTest, AppImageTempFileIsNotAPlantedLink)
 }
 #endif
 
-/// Makes @a path look last changed two days ago.
-void makeOld(const fs::path& path)
+/// Makes @a path look last changed @a age ago; a negative age is in the future.
+void setAge(const fs::path& path, std::chrono::hours age)
 {
-    fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::hours(48));
+    fs::last_write_time(path, fs::file_time_type::clock::now() - age);
 }
 
 // C-694
@@ -305,13 +305,21 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     fs::create_directories(m_root / "other.update-1");
     for (const auto& entry : fs::directory_iterator(m_root))
     {
-        makeOld(entry.path());
+        setAge(entry.path(), std::chrono::hours(48));
     }
+    // Written while the clock was wrong. An hour ahead is no more than a clock
+    // set back since.
+    write(m_root / ".vestige-update-0.1.72.part", "half");
+    setAge(m_root / ".vestige-update-0.1.72.part", std::chrono::hours(-48));
+    write(m_root / ".vestige-update-0.1.73.part", "half");
+    setAge(m_root / ".vestige-update-0.1.73.part", std::chrono::hours(-1));
 
     sweepStaleUpdateFiles(image, install);
 
     EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.70.part"));
     EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.71-abc123.part"));
+    EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.72.part"));
+    EXPECT_TRUE(fs::exists(m_root / ".vestige-update-0.1.73.part"));
     EXPECT_FALSE(fs::exists(install.string() + ".update-0.1.70"));
     EXPECT_TRUE(fs::exists(image));
     EXPECT_TRUE(fs::exists(install));
