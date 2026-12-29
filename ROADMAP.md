@@ -30307,6 +30307,11 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
   updates and uninstalls Vestige, and no file the user made is lost.
   **Layman:** On Windows, a normal setup program puts Vestige on the computer, with a Start menu entry and a clean uninstall.
   Source: user-request-2026-12-29.
+  Decided by the user, 2026-12-29: finish the .exe first. The .msi is then made
+  with WiX 7.0.1 built from its own source, which we keep and maintain, so that
+  its fee agreement does not apply. Before relying on that build: take out its
+  agreement check, and make sure the build fetches no ready-made WiX program.
+  Its licence (MS-RL) asks us to offer the source of every WiX file we ship.
   Kind: implement.
 
 - 📋 [3D_E-S0804] **Linux AppImage or Flatpak packaging**
