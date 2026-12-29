@@ -66,6 +66,11 @@ public:
     ///        on success. Windows: starts the swap helper; the caller then
     ///        exits. Returns an error if it could not.
     virtual std::string relaunch() = 0;
+
+    /// @brief Whether apply() has replaced the program, so that the new version
+    ///        starts next time even if relaunch() failed. False for an
+    ///        installer that only makes the swap once relaunch() has worked.
+    virtual bool isInPlace() const { return false; }
 };
 
 #ifndef _WIN32
@@ -111,6 +116,10 @@ std::vector<std::string> userArguments(const std::vector<std::string>& argv,
 ///        would land outside @a dest is refused and nothing more is written.
 ///        Returns an error, or empty on success.
 std::string extractZip(std::string_view zip, const std::filesystem::path& dest);
+
+/// @brief @a arguments as the tail of a Windows command line, quoted so that the
+///        program it starts reads back exactly these.
+std::wstring joinWindowsArguments(const std::vector<std::wstring>& arguments);
 
 /// @brief Opens an https page in the user's browser (xdg-open / the Windows
 ///        shell). Anything but https:// is refused. Returns false on failure.

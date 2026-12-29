@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Runs the Windows update helper on small fake installs (3D_E-1537, 3D_E-1538,
-# 3D_E-1752).
+# 3D_E-1549, 3D_E-1752).
 # Copied to the test box and started by scripts/wintest_update_swap.sh, whose
 # folder holds stand-in.exe, its DLLs, swap-new.ps1 and swap-released.ps1.
 $ErrorActionPreference = 'Stop'
@@ -64,7 +64,9 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         $holder = Start-Job -ScriptBlock $holdOpen -ArgumentList $install, "$install\$holdFile", $holdSeconds, "$base\let-go"
     }
 
+    $env:VESTIGE_RELAUNCH_ARGUMENTS = '"--assets" "C:\my maps\\" "--play"'
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root $swap) -Install $install -Staged $staged -StagingRoot $stagingRoot
+    Remove-Item Env:VESTIGE_RELAUNCH_ARGUMENTS
     $fails = $newBehaviour.Split(' ')[2] -ne '0'
     # The helper in 0.1.76 cannot swap at all (3D_E-1755): it must
     # leave the old version in place and start it again.
@@ -104,6 +106,10 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         Check 'the new version is in place' ((Get-Text "$install\stand-in.txt").StartsWith('new '))
         Check 'no copy of an old version is left' (@(Get-ChildItem -LiteralPath $base -Directory).Count -eq 1)
         if ($leftover) { Check 'a prefab from a folder left earlier' ((Get-Text "$install\assets\prefabs\earlier.json") -eq 'my earlier prefab') }
+    }
+    if ($swap -eq 'swap-new.ps1') {
+        $starts = @([IO.File]::ReadAllLines("$base\arguments.txt"))
+        Check 'every start had the user''s arguments' (@($starts | Where-Object { $_.EndsWith('|--assets|C:\my maps\|--play') }).Count -eq $starts.Count)
     }
     Check 'the prefab' ((Get-Text "$install\assets\prefabs\mine.json") -eq 'my prefab')
     Check 'the texture' ((Get-Text "$install\assets\textures\mine.png") -eq 'my texture')

@@ -5,7 +5,8 @@
 /// @brief A harmless vestige.exe for scripts/wintest_update_swap.sh.
 /// 
 /// Reads `stand-in.txt` beside itself, "<role> <milliseconds> <exit code>", and
-/// adds its role to `started.txt` in the folder above. The role "new" runs the
+/// adds its role to `started.txt` in the folder above, and to `arguments.txt`
+/// there "<role>|<working folder>|<each argument>...". The role "new" runs the
 /// clean-up a new version runs, from three seconds in, as the engine does.
 #include "update/update_cleanup.h"
 #include "utils/asset_locator.h"
@@ -18,7 +19,7 @@
 #include <string>
 #include <thread>
 
-int main()
+int main(int argc, char** argv)
 {
     const std::filesystem::path folder = Vestige::executableDir();
     std::string role;
@@ -30,6 +31,12 @@ int main()
         return 1;
     }
     std::ofstream(folder.parent_path() / "started.txt", std::ios::app) << role << '\n';
+    std::string started = role + '|' + std::filesystem::current_path().string();
+    for (int i = 1; i < argc; ++i)
+    {
+        started += std::string("|") + argv[i];
+    }
+    std::ofstream(folder.parent_path() / "arguments.txt", std::ios::app) << started << '\n';
 
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     std::unique_ptr<Vestige::Update::UpdateCleanup> cleanup;

@@ -234,10 +234,13 @@ PowerShell helper to the temp directory and start it detached with the absolute
 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`; it waits until
 no process runs the old `vestige.exe` (by path, at most 60 s), renames the
 install folder to `<install>.old`, renames the staging folder into its place,
-starts the new `vestige.exe`, and waits 20 s. **The new build failed** when
+starts the new `vestige.exe` with the user's own arguments and working folder, and
+waits 20 s. The arguments reach the helper in the `VESTIGE_RELAUNCH_ARGUMENTS`
+environment variable, because PowerShell takes a parameter's value that starts
+with `-` for another parameter. **The new build failed** when
 any rename fails, the process cannot be created, or it exits within those 20 s
 with a non-zero code; then the helper puts `.old` back, deletes the staging
-folder and starts the old `vestige.exe`. Windows will not rename a folder
+folder and starts the old `vestige.exe` the same way. Windows will not rename a folder
 while a file in it is open, so the helper tries for 15 s, then moves the old
 files back one by one around the open one. The
 editor exits once the helper has started. The helper never deletes a `.old` it

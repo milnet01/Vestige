@@ -212,6 +212,38 @@ std::string extractZip(std::string_view zip, const std::filesystem::path& dest)
     return error;
 }
 
+// ---------------------------------------------------------------- command line
+
+std::wstring joinWindowsArguments(const std::vector<std::wstring>& arguments)
+{
+    std::wstring line;
+    for (const std::wstring& argument : arguments)
+    {
+        line += line.empty() ? L"\"" : L" \"";
+        // A backslash is ordinary text to Windows unless a quote follows its
+        // run; then each one, and the quote itself, needs a backslash more.
+        std::size_t backslashes = 0;
+        for (const wchar_t c : argument)
+        {
+            if (c == L'\\')
+            {
+                ++backslashes;
+                line += c;
+                continue;
+            }
+            if (c == L'"')
+            {
+                line.append(backslashes + 1, L'\\');
+            }
+            backslashes = 0;
+            line += c;
+        }
+        line.append(backslashes, L'\\');  // the closing quote follows them
+        line += L'"';
+    }
+    return line;
+}
+
 // ---------------------------------------------------------------- AppImage
 
 #ifndef _WIN32
@@ -296,7 +328,9 @@ public:
             return "the AppImage's own path is unknown";
         }
 #ifndef _WIN32
-        return replaceAppImage(m_ctx.appimagePath, verified, version);
+        const std::string error = replaceAppImage(m_ctx.appimagePath, verified, version);
+        m_isInPlace = error.empty();
+        return error;
 #else
         // An AppImage cannot run on Windows; this keeps the path testable there.
         namespace fs = std::filesystem;
@@ -326,9 +360,12 @@ public:
             fs::remove(temp, ignore);
             return "could not replace the AppImage: " + ec.message();
         }
+        m_isInPlace = true;
         return {};
 #endif
     }
+
+    bool isInPlace() const override { return m_isInPlace; }
 
     std::string relaunch() override
     {
@@ -368,13 +405,15 @@ public:
 
 private:
     InstallContext m_ctx;
+    bool m_isInPlace = false;
 };
 
 // ---------------------------------------------------------------- Windows zip
 
 /// The swap helper. Paths arrive as parameters, never pasted into the text.
 constexpr const char* kSwapScript = R"PS(
-param([string]$Install, [string]$Staged, [string]$StagingRoot)
+# $StartIn: the folder the user started Vestige from; empty for the install folder.
+param([string]$Install, [string]$Staged, [string]$StagingRoot, [string]$StartIn)
 # Literal paths throughout: an install folder may contain [ or ], which
 # -Path would read as a wildcard pattern.
 $exe = Join-Path $Install 'vestige.exe'
@@ -382,7 +421,18 @@ $old = "$Install.old"
 # Not Split-Path: Windows PowerShell refuses -LiteralPath together with -Leaf.
 $leaf = [IO.Path]::GetFileName($Install)
 function Drop-Staging { Remove-Item -LiteralPath $StagingRoot -Recurse -Force -ErrorAction SilentlyContinue }
-function Start-Vestige([string]$from = $Install) { $p = Start-Process -FilePath (Join-Path $from 'vestige.exe') -WorkingDirectory $from -PassThru; $null = $p.Handle; $p }
+# The user's own arguments, as one ready-quoted command line.
+$arguments = $env:VESTIGE_RELAUNCH_ARGUMENTS
+Remove-Item Env:VESTIGE_RELAUNCH_ARGUMENTS -ErrorAction SilentlyContinue
+function Start-Vestige([string]$from = $Install) {
+    $folder = $from
+    if ($StartIn -and (Test-Path -LiteralPath $StartIn -PathType Container)) { $folder = $StartIn }
+    $how = @{ FilePath = (Join-Path $from 'vestige.exe'); WorkingDirectory = $folder; PassThru = $true }
+    if ($arguments) { $how.ArgumentList = $arguments }  # an empty list is refused
+    $p = Start-Process @how
+    $null = $p.Handle
+    $p
+}
 
 # Windows will not rename a folder while any file inside it is open, and a virus
 # scanner opens new files. It soon lets go, so keep trying for a while.
@@ -470,6 +520,22 @@ try {
 }
 )PS";
 
+#ifdef _WIN32
+/// Carries the user's arguments to kSwapScript. Not a parameter: PowerShell
+/// takes a parameter's value that starts with "-" for another parameter.
+constexpr const wchar_t* RELAUNCH_ARGUMENTS_VARIABLE = L"VESTIGE_RELAUNCH_ARGUMENTS";
+
+/// @a text, in the program's own 8-bit encoding as main()'s arguments are.
+std::wstring widen(const std::string& text)
+{
+    const int size = static_cast<int>(text.size());
+    std::wstring wide(static_cast<std::size_t>(MultiByteToWideChar(CP_ACP, 0, text.data(), size,
+                                                                   nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, text.data(), size, wide.data(), static_cast<int>(wide.size()));
+    return wide;
+}
+#endif
+
 class WindowsZipInstaller final : public IInstaller
 {
 public:
@@ -555,21 +621,40 @@ public:
         }
         const std::wstring powershell =
             std::wstring(systemDir, n) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-        auto quote = [](const std::wstring& s) { return L"\"" + s + L"\""; };
+        auto quote = [](const std::wstring& s) { return joinWindowsArguments({s}); };
         std::wstring cmd = quote(powershell)
             + L" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + quote(script.wstring())
             + L" -Install " + quote(m_ctx.installDir.wstring())
             + L" -Staged " + quote(m_staged.wstring())
             + L" -StagingRoot " + quote(m_stagingRoot.wstring());
+        // A relative path among the user's arguments counts from their folder.
+        const fs::path startIn = fs::current_path(ec);
+        if (!ec && !fs::equivalent(startIn, m_ctx.installDir, ec))
+        {
+            cmd += L" -StartIn " + quote(startIn.wstring());
+        }
+        std::vector<std::wstring> wideArgs;
+        for (const std::string& argument : m_ctx.relaunchArgs)
+        {
+            wideArgs.push_back(widen(argument));
+        }
+        const std::wstring arguments = joinWindowsArguments(wideArgs);
+        if (!arguments.empty()
+            && !SetEnvironmentVariableW(RELAUNCH_ARGUMENTS_VARIABLE, arguments.c_str()))
+        {
+            return fail("could not pass your start options to the update helper");
+        }
         STARTUPINFOW si{};
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         // Start the helper outside the install folder: Windows will not rename
         // a folder that is a running process's working directory.
         const std::wstring workDir = m_ctx.installDir.parent_path().wstring();
-        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
-                            DETACHED_PROCESS | CREATE_NO_WINDOW, nullptr, workDir.c_str(), &si,
-                            &pi))
+        const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
+                                            DETACHED_PROCESS | CREATE_NO_WINDOW, nullptr,
+                                            workDir.c_str(), &si, &pi);
+        SetEnvironmentVariableW(RELAUNCH_ARGUMENTS_VARIABLE, nullptr);  // only for the helper
+        if (!started)
         {
             return fail("could not start the update helper");
         }

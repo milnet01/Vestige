@@ -68,7 +68,7 @@ public:
     ///        test can show the offer without asking GitHub.
     void onCheckDone(const Update::CheckResult& result);
 
-    /// @brief Restarts into the version @a installer has just put in place, or
+    /// @brief Restarts into the version @a installer has just applied, or
     ///        shows @a error if it could not. A download ends here; public so
     ///        that a test can end one without GitHub.
     void onInstallDone(const std::string& error, Update::IInstaller* installer);
@@ -86,7 +86,7 @@ public:
 
     /// @brief The Update Failed window's first line: whether the new
     ///        version was put in place before the failure.
-    static const char* failedHeadline(bool installed);
+    const char* failedHeadline() const;
 
 private:
     enum class Stage
@@ -122,7 +122,7 @@ private:
     bool m_manual = false;
     bool m_openPopup = false;
     std::string m_message;
-    /// The failure came after apply() replaced the program (relaunch failed).
+    /// The new version is in place; only the restart into it failed.
     bool m_installedBeforeFailure = false;
     Update::CheckResult m_offer;
     std::vector<Update::NotesLine> m_notes;
