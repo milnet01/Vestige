@@ -8,10 +8,12 @@
 #include "animation/facial_presets.h"
 #include "animation/skeleton_animator.h"
 #include "animation/viseme_map.h"
+#include "core/logger.h"
 #include "alloc_counter.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <unordered_map>
@@ -187,6 +189,14 @@ TEST_F(LipSyncTrackTest, FailedReloadKeepsTheLoadedTrack)
 TEST_F(LipSyncTrackTest, InvalidJSONFails)
 {
     EXPECT_FALSE(player.loadTrackFromString("not json"));
+
+    Logger::clearEntries();
+    EXPECT_FALSE(player.loadTrackFromString("{\n  \"mouthCues\": [}\n"));
+    const auto& entries = Logger::getEntries();
+    EXPECT_TRUE(std::any_of(entries.begin(), entries.end(), [](const LogEntry& entry)
+    {
+        return entry.message.find("line 2") != std::string::npos;
+    })) << "the log says where the mistake is";
 }
 
 TEST_F(LipSyncTrackTest, MissingMouthCuesFails)

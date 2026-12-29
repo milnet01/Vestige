@@ -187,10 +187,14 @@ bool LipSyncPlayer::loadTrack(const std::string& trackPath)
 
 bool LipSyncPlayer::loadTrackFromString(const std::string& json)
 {
-    const auto document = nlohmann::json::parse(json, nullptr, false);
-    if (document.is_discarded())
+    nlohmann::json document;
+    try
     {
-        Logger::error("LipSyncPlayer: Failed to parse JSON");
+        document = nlohmann::json::parse(json);
+    }
+    catch (const nlohmann::json::exception& e)
+    {
+        Logger::error(std::string("LipSyncPlayer: Failed to parse JSON: ") + e.what());
         return false;
     }
     return loadTrackFromJson(document);
