@@ -414,7 +414,9 @@ private:
 /// The swap helper. Paths arrive as parameters, never pasted into the text.
 constexpr const char* kSwapScript = R"PS(
 # $StartIn: the folder the user started Vestige from; empty for the install folder.
-param([string]$Install, [string]$Staged, [string]$StagingRoot, [string]$StartIn)
+# $RunningExe: vestige.exe as Windows names the running one, whose path is short
+# (C:\Users\RUNNER~1) where it was started by one; empty for $Install\vestige.exe.
+param([string]$Install, [string]$Staged, [string]$StagingRoot, [string]$StartIn, [string]$RunningExe)
 # Literal paths throughout: an install folder may contain [ or ], which
 # -Path would read as a wildcard pattern.
 $exe = Join-Path $Install 'vestige.exe'
@@ -425,14 +427,24 @@ function Drop-Staging { Remove-Item -LiteralPath $StagingRoot -Recurse -Force -E
 # The user's own arguments, as one ready-quoted command line.
 $arguments = $env:VESTIGE_RELAUNCH_ARGUMENTS
 Remove-Item Env:VESTIGE_RELAUNCH_ARGUMENTS -ErrorAction SilentlyContinue
-function Start-Vestige([string]$from = $Install) {
-    $folder = $from
-    if ($StartIn -and (Test-Path -LiteralPath $StartIn -PathType Container)) { $folder = $StartIn }
-    $how = @{ FilePath = (Join-Path $from 'vestige.exe'); WorkingDirectory = $folder; PassThru = $true }
-    if ($arguments) { $how.ArgumentList = $arguments }  # an empty list is refused
-    $p = Start-Process @how
+# Not Start-Process: it reads [ and ] in either path as a wildcard pattern.
+function Start-Vestige([string]$from = $Install, [string]$with = $arguments) {
+    $how = New-Object Diagnostics.ProcessStartInfo
+    $how.FileName = Join-Path $from 'vestige.exe'
+    $how.Arguments = $with
+    $how.WorkingDirectory = $from
+    if ($StartIn -and (Test-Path -LiteralPath $StartIn -PathType Container)) { $how.WorkingDirectory = $StartIn }
+    $how.UseShellExecute = $true
+    $p = [Diagnostics.Process]::Start($how)
     $null = $p.Handle
     $p
+}
+# Starts the new build; false if it exits with an error within 20 s. ExitCode is
+# only trusted once the handle was read (Start-Vestige does); a null code is not
+# a failure.
+function Test-NewBuild([string]$with) {
+    $p = Start-Vestige $Install $with
+    -not ($p.WaitForExit(20000) -and $null -ne $p.ExitCode -and $p.ExitCode -ne 0)
 }
 
 # Windows will not rename a folder while any file inside it is open, and a virus
@@ -486,7 +498,7 @@ function Restore-Old {
 }
 
 $deadline = (Get-Date).AddSeconds(60)
-while (Get-Process | Where-Object { $_.Path -eq $exe }) {
+while (Get-Process | Where-Object { $_.Path -and ($_.Path -eq $exe -or $_.Path -eq $RunningExe) }) {
     if ((Get-Date) -gt $deadline) { Drop-Staging; exit 1 }
     Start-Sleep -Milliseconds 250
 }
@@ -508,10 +520,12 @@ try {
     $renamed = $true
     Move-Item -LiteralPath $Staged -Destination $Install -ErrorAction Stop
     Drop-Staging
-    $p = Start-Vestige
-    # ExitCode is only trusted once the handle was read (Start-Vestige does);
-    # a null code is not a failure.
-    if ($p.WaitForExit(20000) -and $null -ne $p.ExitCode -and $p.ExitCode -ne 0) { throw 'new build exited with an error' }
+    $works = Test-NewBuild $arguments
+    # The user's arguments may be what it cannot use: an option it no longer
+    # knows, an assets folder of an older version. Going back for that would
+    # refuse every update, so it gets one start without them.
+    if (-not $works -and $arguments) { $works = Test-NewBuild '' }
+    if (-not $works) { throw 'new build exited with an error' }
 } catch {
     # Touch the install only if this run moved it aside and can put it back.
     $from = $Install
@@ -537,10 +551,33 @@ std::wstring widen(const std::string& text)
 }
 #endif
 
+/// @a path with each short 8.3 name (RUNNER~1) written out. Unchanged where it
+/// has none, does not exist or this is not Windows.
+std::filesystem::path longForm(const std::filesystem::path& path)
+{
+#ifdef _WIN32
+    const DWORD needed = GetLongPathNameW(path.c_str(), nullptr, 0);
+    std::wstring name(needed, L'\0');
+    const DWORD length = GetLongPathNameW(path.c_str(), name.data(), needed);
+    if (length > 0 && length < needed)
+    {
+        name.resize(length);
+        return name;
+    }
+#endif
+    return path;
+}
+
 class WindowsZipInstaller final : public IInstaller
 {
 public:
-    explicit WindowsZipInstaller(InstallContext ctx) : m_ctx(std::move(ctx)) {}
+    explicit WindowsZipInstaller(InstallContext ctx)
+        : m_ctx(std::move(ctx)), m_runningExe(m_ctx.installDir / "vestige.exe")
+    {
+        // The swap names folders after this one: by a short name it would leave
+        // the user's "vestige 1" called "VESTIG~1".
+        m_ctx.installDir = longForm(m_ctx.installDir);
+    }
 
     std::string apply(std::string_view verified, const std::string& version) override
     {
@@ -627,7 +664,8 @@ public:
             + L" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + quote(script.wstring())
             + L" -Install " + quote(m_ctx.installDir.wstring())
             + L" -Staged " + quote(m_staged.wstring())
-            + L" -StagingRoot " + quote(m_stagingRoot.wstring());
+            + L" -StagingRoot " + quote(m_stagingRoot.wstring())
+            + L" -RunningExe " + quote(m_runningExe.wstring());
         // A relative path among the user's arguments counts from their folder.
         const fs::path startIn = fs::current_path(ec);
         if (!ec && !fs::equivalent(startIn, m_ctx.installDir, ec))
@@ -671,6 +709,7 @@ public:
 
 private:
     InstallContext m_ctx;
+    std::filesystem::path m_runningExe;  ///< Named as this program was started.
     std::filesystem::path m_stagingRoot;
     std::filesystem::path m_staged;
 };

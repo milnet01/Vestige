@@ -394,7 +394,8 @@ TEST(UpdateRelaunch, WindowsArgumentsAreQuotedToReadBackTheSame_1549)
 
 #ifdef _WIN32
 // 3D_E-1549: the whole Windows restart, on a fake install whose vestige.exe is
-// the stand-in. Only a real Windows has the PowerShell this needs.
+// the stand-in. Only a real Windows has the PowerShell this needs. The install is
+// given by its short 8.3 name, as Windows gives it to a program started by one.
 TEST_F(UpdateInstallerTest, AWindowsUpdateRestartsWithTheUsersArgumentsAndFolder_1549)
 {
     if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr)
@@ -417,7 +418,9 @@ TEST_F(UpdateInstallerTest, AWindowsUpdateRestartsWithTheUsersArgumentsAndFolder
         }
     }
     InstallContext ctx;
-    ctx.installDir = install;
+    wchar_t shortName[MAX_PATH] = L"";  // the long name where the drive has none
+    ASSERT_GT(GetShortPathNameW(install.c_str(), shortName, MAX_PATH), 0u);
+    ctx.installDir = shortName;
     ctx.relaunchArgs = {"--assets", "C:\\my maps\\", "say \"hi\"", "--play"};
     auto installer = installerFor(InstallKind::WindowsZip, ctx);
     ASSERT_EQ(installer->apply(makeZip(files), "2"), "");
@@ -433,6 +436,7 @@ TEST_F(UpdateInstallerTest, AWindowsUpdateRestartsWithTheUsersArgumentsAndFolder
     EXPECT_EQ(read(record), "restarted|" + fs::current_path().string()
                                 + "|--assets|C:\\my maps\\|say \"hi\"|--play\r\n");
     EXPECT_TRUE(fs::exists(m_root / "vestige 1.old" / "vestige.exe")) << "the old version is gone";
+    EXPECT_TRUE(fs::exists(install / "vestige.exe")) << "the install folder lost its name";
     // The helper works in this folder; it ends with the stand-in.
     std::error_code ec;
     fs::remove_all(m_root, ec);

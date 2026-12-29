@@ -19,7 +19,9 @@ namespace Vestige::Update
 
 /// How long this process runs before it may delete the previous version. The
 /// update helper, in every released version, watches a new build for its first
-/// 20 seconds and needs the old folder if it has to go back.
+/// 20 seconds and needs the old folder if it has to go back. A build it starts a
+/// second time is watched for 20 seconds again, and is a new process whose time
+/// here starts again too.
 inline constexpr std::chrono::milliseconds UPDATE_WATCH_TIME{40'000};
 
 /// @brief Windows zip only; no-op elsewhere. Copies the user's files out of

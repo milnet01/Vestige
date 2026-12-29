@@ -235,11 +235,15 @@ PowerShell helper to the temp directory and start it detached with the absolute
 no process runs the old `vestige.exe` (by path, at most 60 s), renames the
 install folder to `<install>.old`, renames the staging folder into its place,
 starts the new `vestige.exe` with the user's own arguments and working folder, and
-waits 20 s. The arguments reach the helper in the `VESTIGE_RELAUNCH_ARGUMENTS`
+waits 20 s. If it exits in that time with a non-zero code, the helper starts it
+once more without the arguments and waits 20 s again, because it may not know an
+option the old version took. The arguments reach the helper in the `VESTIGE_RELAUNCH_ARGUMENTS`
 environment variable, because PowerShell takes a parameter's value that starts
-with `-` for another parameter. **The new build failed** when
-any rename fails, the process cannot be created, or it exits within those 20 s
-with a non-zero code; then the helper puts `.old` back, deletes the staging
+with `-` for another parameter. The helper gets the install folder by its long
+name, so a start by a short 8.3 name (`VESTIG~1`) does not rename it, and the
+running `vestige.exe` by the name Windows lists it under. **The new build failed** when
+any rename fails, the process cannot be created, or its last start exits within
+20 s with a non-zero code; then the helper puts `.old` back, deletes the staging
 folder and starts the old `vestige.exe` the same way. Windows will not rename a folder
 while a file in it is open, so the helper tries for 15 s, then moves the old
 files back one by one around the open one. The
@@ -268,7 +272,8 @@ seconds after the first frame:
    install folder, and the log names it. Links and junctions are not followed.
 4. The old folder is never changed before the helper's watch is over. After a
    further 40 s, a folder whose user files are all in the new one is renamed to
-   `<install>.old-done-<n>` and deleted; its links are made again first where
+   `<install>.old-done-<n>` and deleted; a second start is a new process, which
+   counts from its own beginning. The folder's links are made again first where
    Windows allows it, or named in the log. If a file could not be copied, the
    folder stays and the next start tries again.
 

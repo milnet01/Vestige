@@ -670,6 +670,8 @@ if(WIN32)
     # The engine files call getenv, which MSVC warns about at this level.
     target_compile_definitions(update_swap_stand_in PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(update_swap_stand_in PRIVATE /W4 /WX)
+    # UpdateInstallerTest starts it on Windows.
+    add_dependencies(vestige_tests update_swap_stand_in)
 endif()
 
 # The built Workbench refuses an argument no command takes; it used to open its
