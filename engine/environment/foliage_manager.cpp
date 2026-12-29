@@ -518,11 +518,8 @@ int FoliageManager::clearAlongPath(const SplinePath& path, float margin,
         to.insert(to.end(), from.begin(), from.end());
     };
 
-    for (int i = 0; i < sampleCount; ++i)
+    for (const glm::vec3& pos : path.sampleByArcLength(sampleCount))
     {
-        float t = static_cast<float>(i) / static_cast<float>(sampleCount - 1);
-        glm::vec3 pos = path.evaluateByArcLength(t * totalLength);
-
         auto removedFoliage = eraseAllFoliage(pos, clearRadius);
         totalRemoved += static_cast<int>(removedFoliage.size());
 

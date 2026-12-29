@@ -357,6 +357,7 @@ public:
     glm::vec3    evaluateTangent(float t01) const;            // unit vector
     float        getLength      (int samples = 100) const;
     glm::vec3    evaluateByArcLength(float metres) const;     // steps evenly by distance
+    std::vector<glm::vec3> sampleByArcLength(int count) const; // evenly spaced, one walk
     float        getArcLength   () const;                     // the length that function measures with
     PathMeshData generatePathMesh  (float halfWidth, float spacing = 0.5f) const;
     PathMeshData generateStreamMesh(float halfWidth, float spacing = 0.5f) const;

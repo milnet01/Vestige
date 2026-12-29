@@ -68,6 +68,12 @@ public:
     /// Out-of-range s clamps to the spline endpoints.
     glm::vec3 evaluateByArcLength(float s) const;
 
+    /// @brief Positions evenly spaced by distance along the path, both ends
+    ///        included: what evaluateByArcLength gives for each, but in one walk
+    ///        of the spline however many there are.
+    /// @param count How many positions; at least 2 are returned.
+    std::vector<glm::vec3> sampleByArcLength(int count) const;
+
     /// @brief The path's length as evaluateByArcLength measures it: passing
     ///        this value lands on the path's end, and smaller values divide the
     ///        whole path. Use it, not getLength(), to step along the path.

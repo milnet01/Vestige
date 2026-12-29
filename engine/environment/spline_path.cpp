@@ -147,6 +147,40 @@ glm::vec3 SplinePath::evaluateByArcLength(float s) const
     return evaluate(1.0f);
 }
 
+std::vector<glm::vec3> SplinePath::sampleByArcLength(int count) const
+{
+    count = std::max(count, 2);
+
+    // The distance from the start to each uniform-t sample.
+    std::vector<float> distances(static_cast<size_t>(ARC_LENGTH_SAMPLES) + 1, 0.0f);
+    const auto tOfSample = [](size_t i)
+    { return static_cast<float>(i) / static_cast<float>(ARC_LENGTH_SAMPLES); };
+    glm::vec3 prev = evaluate(0.0f);
+    for (size_t i = 1; i < distances.size(); ++i)
+    {
+        const glm::vec3 curr = evaluate(tOfSample(i));
+        distances[i] = distances[i - 1] + glm::distance(prev, curr);
+        prev = curr;
+    }
+
+    std::vector<glm::vec3> positions;
+    positions.reserve(static_cast<size_t>(count));
+    size_t end = 1;  // The slice [end - 1, end] holds the wanted distance; it only moves on.
+    for (int i = 0; i < count; ++i)
+    {
+        const float s = distances.back() * static_cast<float>(i) / static_cast<float>(count - 1);
+        while (end + 1 < distances.size() && distances[end] < s)
+        {
+            ++end;
+        }
+        const float sliceLength = distances[end] - distances[end - 1];
+        const float frac = (sliceLength > 1e-6f) ? (s - distances[end - 1]) / sliceLength : 0.0f;
+        positions.push_back(evaluate(glm::mix(tOfSample(end - 1), tOfSample(end),
+                                              glm::clamp(frac, 0.0f, 1.0f))));
+    }
+    return positions;
+}
+
 float SplinePath::getArcLength() const
 {
     return getLength(ARC_LENGTH_SAMPLES);

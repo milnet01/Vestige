@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 #include "environment/spline_path.h"
 
@@ -382,6 +383,31 @@ TEST(SplinePathTest, ArcLengthReachesExactlyTheEnd)
     EXPECT_LT(glm::distance(path.evaluateByArcLength(length), glm::vec3(30.0f, 0.0f, -4.0f)), 1e-3f);
     EXPECT_GT(glm::distance(path.evaluateByArcLength(length * 0.99f),
                             glm::vec3(30.0f, 0.0f, -4.0f)), 0.1f);
+}
+
+// 3D_E-1559: clearing along a path walked the spline from its start for every
+// sample. The one-walk form must give the same places, on a 1 km path too.
+TEST(SplinePathTest, SampleByArcLengthMatchesTheOneAtATimeForm_1559)
+{
+    SplinePath path;
+    path.addWaypoint(glm::vec3(0.0f, 0.0f, 0.0f));
+    path.addWaypoint(glm::vec3(20.0f, 5.0f, 40.0f));
+    path.addWaypoint(glm::vec3(400.0f, 0.0f, 90.0f));
+    path.addWaypoint(glm::vec3(900.0f, -8.0f, -60.0f));
+    const float length = path.getArcLength();
+    ASSERT_GT(length, 900.0f);
+
+    constexpr int COUNT = 1001;
+    const std::vector<glm::vec3> positions = path.sampleByArcLength(COUNT);
+    ASSERT_EQ(positions.size(), static_cast<size_t>(COUNT));
+    for (int i = 0; i < COUNT; ++i)
+    {
+        const float s = length * static_cast<float>(i) / static_cast<float>(COUNT - 1);
+        EXPECT_LT(glm::distance(positions[static_cast<size_t>(i)], path.evaluateByArcLength(s)), 0.01f)
+            << "at " << s << " m";
+    }
+
+    EXPECT_EQ(SplinePath{}.sampleByArcLength(0).size(), 2u);
 }
 
 // A stream lies lower than a path and stretches its texture twice as far.

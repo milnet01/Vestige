@@ -171,11 +171,8 @@ void DensityMap::clearAlongPath(const SplinePath& path, float margin)
     float stepSize = 0.5f / m_texelsPerMeter;
     int sampleCount = std::max(2, static_cast<int>(totalLength / stepSize) + 1);
 
-    for (int i = 0; i < sampleCount; ++i)
+    for (const glm::vec3& pos : path.sampleByArcLength(sampleCount))
     {
-        float t = static_cast<float>(i) / static_cast<float>(sampleCount - 1);
-        glm::vec3 pos = path.evaluateByArcLength(t * totalLength);
-
         // Paint zero density in a circle around this sample point
         paint(pos, clearRadius, 0.0f, 1.0f, 0.0f);
     }
