@@ -7,10 +7,13 @@
 #include "animation/mirror_generator.h"
 #include "animation/humanoid_rig.h"
 #include "animation/skeleton_pose.h"
+#include "core/logger.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace Vestige
 {
@@ -59,6 +62,35 @@ std::string swapSide(const std::string& name)
         }
     }
     return "";
+}
+
+std::string withoutDigits(std::string name)
+{
+    name.erase(std::remove_if(name.begin(), name.end(),
+                              [](unsigned char c) { return std::isdigit(c) != 0; }),
+               name.end());
+    return name;
+}
+
+/// The numbers in a joint name, in order.
+std::vector<std::uint64_t> numbersIn(const std::string& name)
+{
+    std::vector<std::uint64_t> numbers;
+    bool inNumber = false;
+    for (const char c : name)
+    {
+        const bool isDigit = std::isdigit(static_cast<unsigned char>(c)) != 0;
+        if (isDigit)
+        {
+            if (!inNumber)
+            {
+                numbers.push_back(0);
+            }
+            numbers.back() = numbers.back() * 10 + static_cast<std::uint64_t>(c - '0');
+        }
+        inNumber = isDigit;
+    }
+    return numbers;
 }
 
 /// Finds the left-right pairs of one skeleton.
@@ -111,10 +143,115 @@ public:
         }
     }
 
+    /// Joints whose names differ in side and in number, such as finger_L_10 and
+    /// finger_R_20: below each pair, and on both sides of each middle joint.
+    void pairRenumbered()
+    {
+        const int count = m_skeleton.getJointCount();
+        for (int joint = 0; joint < count; ++joint)
+        {
+            if (partnerOf(joint) == NONE && swapSide(nameOf(joint)).empty())
+            {
+                pairChildren(joint, joint);
+            }
+        }
+        // The pairs found on the way are added at the end, so this goes on down.
+        for (std::size_t i = 0; i < m_pairs.size(); ++i)
+        {
+            const auto [left, right] = m_pairs[i];
+            pairChildren(left, right);
+        }
+    }
+
+    /// Names the joints that stay on their own side although the skeleton has a
+    /// joint with the other side's name.
+    void warnAboutUnpaired() const
+    {
+        const int count = m_skeleton.getJointCount();
+        for (int joint = 0; joint < count; ++joint)
+        {
+            const std::string name = swapSide(nameOf(joint));
+            const int other = name.empty() ? NONE : m_skeleton.findJoint(name);
+            const bool toldAlready = other < joint && other >= 0 && partnerOf(other) == NONE;
+            if (partnerOf(joint) == NONE && other >= 0 && !toldAlready)
+            {
+                Logger::warning("Mirror: joint \"" + nameOf(joint) + "\" is not mirrored: \"" + name
+                                + "\", its other side by name, belongs to another limb");
+            }
+        }
+    }
+
     std::vector<std::pair<int, int>> takePairs() { return std::move(m_pairs); }
 
 private:
     static constexpr int NONE = -1;
+
+    const std::string& nameOf(int joint) const
+    {
+        return m_skeleton.m_joints[static_cast<std::size_t>(joint)].name;
+    }
+
+    /// The unpaired joints right under @a parent with that name, numbers aside,
+    /// in the order of their numbers.
+    std::vector<int> unpairedChildren(int parent, const std::string& nameWithoutDigits) const
+    {
+        std::vector<int> children;
+        for (int joint = 0; joint < m_skeleton.getJointCount(); ++joint)
+        {
+            if (m_skeleton.m_joints[static_cast<std::size_t>(joint)].parentIndex == parent
+                && partnerOf(joint) == NONE && withoutDigits(nameOf(joint)) == nameWithoutDigits)
+            {
+                children.push_back(joint);
+            }
+        }
+        std::stable_sort(children.begin(), children.end(), [this](int a, int b)
+        {
+            return numbersIn(nameOf(a)) < numbersIn(nameOf(b));
+        });
+        return children;
+    }
+
+    /// Whether two joints are as far from their parents, give or take a fifth:
+    /// a thumb is not taken for a finger because the order of numbers says so.
+    bool areAsLong(int joint, int other) const
+    {
+        const auto lengthOf = [this](int j)
+        {
+            return glm::length(glm::vec3(
+                m_skeleton.m_joints[static_cast<std::size_t>(j)].localBindTransform[3]));
+        };
+        constexpr float TOLERANCE = 0.2f;
+        const float a = lengthOf(joint);
+        const float b = lengthOf(other);
+        return std::abs(a - b) <= TOLERANCE * std::max(a, b);
+    }
+
+    void pairChildren(int parent, int otherParent)
+    {
+        for (int joint = 0; joint < m_skeleton.getJointCount(); ++joint)
+        {
+            if (m_skeleton.m_joints[static_cast<std::size_t>(joint)].parentIndex != parent
+                || partnerOf(joint) != NONE)
+            {
+                continue;
+            }
+            const std::string swapped = swapSide(nameOf(joint));
+            if (swapped.empty())
+            {
+                continue;
+            }
+            const std::vector<int> these = unpairedChildren(parent, withoutDigits(nameOf(joint)));
+            const std::vector<int> those = unpairedChildren(otherParent, withoutDigits(swapped));
+            if (std::equal(these.begin(), these.end(), those.begin(), those.end(),
+                           [this](int a, int b) { return areAsLong(a, b); }))
+            {
+                for (std::size_t i = 0; i < these.size(); ++i)
+                {
+                    pair(these[i], those[i]);
+                }
+            }
+        }
+    }
 
     int partnerOf(int joint) const { return m_partners[static_cast<std::size_t>(joint)]; }
 
@@ -174,6 +311,8 @@ MirrorConfig MirrorGenerator::autoDetect(const Skeleton& skeleton)
     PairFinder finder(skeleton);
     finder.pairLimbs();
     finder.pairNames();
+    finder.pairRenumbered();
+    finder.warnAboutUnpaired();
     MirrorConfig config;
     config.bonePairs = finder.takePairs();
     return config;

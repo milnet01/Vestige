@@ -969,6 +969,79 @@ TEST(MirrorGeneratorTest, NamesOnTheSameLimbAreNoPair_1487)
     EXPECT_EQ(MirrorGenerator::autoDetect(strapped).bonePairs.size(), 6u);
 }
 
+// 3D_E-1487: a joint that stays on its own side in a mirrored clip looks like a
+// fault of the clip; the log says which it is.
+TEST(MirrorGeneratorTest, AJointLeftWithoutItsPairIsNamedInTheLog_1487)
+{
+    Skeleton strapped = makeNamedFigure(
+        {"hips", "spine", "chest", "head", "upper_arm.L", "forearm.L", "hand.L", "upper_arm.R",
+         "forearm.R", "hand.R", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R",
+         "strap.L", "strap.R"});
+    const auto warnings = []
+    {
+        const auto& entries = Logger::getEntries();
+        return std::count_if(entries.begin(), entries.end(), [](const LogEntry& entry)
+        {
+            return entry.message.find("joint \"strap.L\" is not mirrored") != std::string::npos;
+        });
+    };
+    Logger::clearEntries();
+    MirrorGenerator::autoDetect(strapped);
+    EXPECT_EQ(warnings(), 0);
+
+    strapped.m_joints[17].parentIndex = 6;  // on the left hand too
+    strapped.buildUpdateOrder();
+    MirrorGenerator::autoDetect(strapped);
+    EXPECT_EQ(warnings(), 1);
+}
+
+// 3D_E-1487: a file may number the fingers of the two hands differently.
+TEST(MirrorGeneratorTest, FingersNumberedDifferentlyArePairs_1487)
+{
+    Skeleton skeleton = makeNamedFigure(
+        {"torso_1", "torso_2", "torso_3", "head_4", "arm_L_5", "arm_L_6", "arm_L_7", "arm_R_6",
+         "arm_R_7", "arm_R_8", "leg_L_1", "leg_L_2", "leg_L_3", "leg_R_2", "leg_R_3", "leg_R_4",
+         "finger_L_10", "finger_R_20"});
+    const auto add = [&skeleton](const std::string& name, int parent, const glm::vec3& offset)
+    {
+        Joint joint;
+        joint.name = name;
+        joint.parentIndex = parent;
+        joint.localBindTransform = glm::translate(glm::mat4(1.0f), offset);
+        joint.inverseBindMatrix = glm::translate(
+            skeleton.m_joints[static_cast<std::size_t>(parent)].inverseBindMatrix, -offset);
+        skeleton.m_joints.push_back(joint);
+    };
+    // The right hand's fingers are listed the other way round.
+    add("finger_L_11", 16, {0.03f, 0, 0});       // 18, the tip of 16
+    add("finger_L_14", 6, {0.09f, 0, 0.02f});    // 19
+    add("finger_R_24", 9, {-0.09f, 0, 0.02f});   // 20
+    add("finger_R_21", 17, {-0.03f, 0, 0});      // 21
+    add("ear_L_30", 3, {0.05f, 0, 0});           // 22
+    add("ear_R_31", 3, {-0.05f, 0, 0});          // 23
+    // One hand carries more of these than the other, or one far longer.
+    add("ring_L_1", 6, {0.01f, 0, 0});           // 24
+    add("ring_L_2", 6, {0.02f, 0, 0});           // 25
+    add("ring_R_5", 9, {-0.01f, 0, 0});          // 26
+    add("blade_L_1", 6, {0.9f, 0, 0});           // 27
+    add("blade_R_2", 9, {-0.1f, 0, 0});          // 28
+    skeleton.buildUpdateOrder();
+
+    std::vector<std::pair<int, int>> pairs = MirrorGenerator::autoDetect(skeleton).bonePairs;
+    for (auto& [left, right] : pairs)
+    {
+        if (left > right)
+        {
+            std::swap(left, right);
+        }
+    }
+    std::sort(pairs.begin(), pairs.end());
+    const std::vector<std::pair<int, int>> expected = {
+        {4, 7}, {5, 8}, {6, 9}, {10, 13}, {11, 14}, {12, 15}, {16, 17}, {18, 21}, {19, 20},
+        {22, 23}};
+    EXPECT_EQ(pairs, expected);
+}
+
 TEST(MirrorGeneratorTest, ANameKeepsItsLetterCaseWhenItsSideIsSwapped_1487)
 {
     const std::pair<const char*, const char*> names[] = {
