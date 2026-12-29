@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdint>
 
 namespace Vestige
@@ -67,6 +68,9 @@ std::optional<WindowState> parseWindowState(const std::string& text)
 
     const auto maximized = state.find("maximized");
     out.maximized = maximized != state.end() && maximized->is_boolean() && maximized->get<bool>();
+
+    out.settingsWidth = intField("settingsWidth").value_or(0);
+    out.settingsHeight = intField("settingsHeight").value_or(0);
     return out;
 }
 
@@ -85,6 +89,37 @@ bool titleBarOnAMonitor(const WindowState& state, const std::vector<MonitorRect>
         }
     }
     return false;
+}
+
+bool keepsSavedSize(const WindowState& state, int settingsWidth, int settingsHeight,
+                    const std::vector<MonitorRect>& monitors)
+{
+    const bool fitsAMonitor = std::any_of(monitors.begin(), monitors.end(),
+        [&state](const MonitorRect& m) { return state.width <= m.width && state.height <= m.height; });
+    if (!fitsAMonitor)
+    {
+        return false;
+    }
+    if (state.settingsWidth > 0 && state.settingsHeight > 0)
+    {
+        return state.settingsWidth == settingsWidth && state.settingsHeight == settingsHeight;
+    }
+    const bool coversAMonitor = std::any_of(monitors.begin(), monitors.end(),
+        [&state](const MonitorRect& m) { return state.width == m.width && state.height == m.height; });
+    return state.maximized || !coversAMonitor;
+}
+
+std::string windowStateText(const WindowState& state)
+{
+    nlohmann::json out;
+    out["x"] = state.x;
+    out["y"] = state.y;
+    out["width"] = state.width;
+    out["height"] = state.height;
+    out["maximized"] = state.maximized;
+    out["settingsWidth"] = state.settingsWidth;
+    out["settingsHeight"] = state.settingsHeight;
+    return out.dump(2);
 }
 
 std::filesystem::path windowStatePath()

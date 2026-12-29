@@ -844,7 +844,6 @@ bool Engine::initialize(const EngineConfig& config)
             targets.audioReverb = m_reverbSink.get();
         }
 
-        targets.isWindowSizeRestored = m_window && m_window->isSizeRestored();
         targets.inputMap = &m_inputActionMap;
 
         // 3D_E-0628 — point the controller at the action map so movement
@@ -3070,7 +3069,9 @@ void Engine::shutdown()
     // with --window-size was for this run only.
     if (m_window && !m_isWindowSizeFromCommandLine)
     {
-        m_window->saveWindowState();
+        const DisplaySettings& display =
+            (m_settingsEditor ? m_settingsEditor->applied() : m_settings).display;
+        m_window->saveWindowState(display.windowWidth, display.windowHeight);
     }
 
     // Clear foliage, tree + grass shadow pointers before destroying those renderers

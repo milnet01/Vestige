@@ -252,18 +252,17 @@ void SettingsEditorPanel::drawDisplayTab()
     ImGui::TextDisabled("Display");
     ImGui::Separator();
 
-    // Resolution — width and height as free integers.
-    // A typed number arrives when the field is left (ImGui's default), or typing
+    // Resolution — width and height as free integers, showing the size the
+    // window has now. A change to one of them leaves the other as it is. A typed number arrives when the field is left (ImGui's default), or typing
     // 1920 would set the window to 1, 19 and 192 first (3D_E-1111).
-    int width = p.display.windowWidth;
-    if (ImGui::InputInt("Width", &width, 16, 64))
+    glm::ivec2 size = m_editor->shownWindowSize();
+    if (ImGui::InputInt("Width", &size.x, 16, 64))
     {
-        m_editor->mutate([width](Settings& s) { s.display.windowWidth = width; });
+        m_editor->setWindowSize(size.x, size.y);
     }
-    int height = p.display.windowHeight;
-    if (ImGui::InputInt("Height", &height, 16, 64))
+    if (ImGui::InputInt("Height", &size.y, 16, 64))
     {
-        m_editor->mutate([height](Settings& s) { s.display.windowHeight = height; });
+        m_editor->setWindowSize(size.x, size.y);
     }
 
     bool fullscreen = p.display.fullscreen;

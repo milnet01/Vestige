@@ -35,6 +35,54 @@ TEST(WindowState, ReadsAWellFormedFile)
     EXPECT_TRUE(s->maximized);
 }
 
+TEST(WindowState, TheSettingsSizeSurvivesTheFile_1560)
+{
+    WindowState state;
+    state.width = 1000;
+    state.height = 700;
+    state.x = -40;
+    state.maximized = true;
+    state.settingsWidth = 1920;
+    state.settingsHeight = 1080;
+    const auto read = parseWindowState(windowStateText(state));
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(read->width, 1000);
+    EXPECT_EQ(read->height, 700);
+    EXPECT_EQ(read->x, -40);
+    EXPECT_TRUE(read->maximized);
+    EXPECT_EQ(read->settingsWidth, 1920);
+    EXPECT_EQ(read->settingsHeight, 1080);
+}
+
+// Which size a start opens at: the window's own or the settings'.
+TEST(WindowState, TheSavedSizeStandsUnlessItNoLongerApplies_1560)
+{
+    const std::vector<MonitorRect> monitors = {{0, 0, 1920, 1080}, {1920, 0, 1280, 1024}};
+    WindowState saved;
+    saved.width = 1000;
+    saved.height = 700;
+    saved.settingsWidth = 1600;
+    saved.settingsHeight = 900;
+    EXPECT_TRUE(keepsSavedSize(saved, 1600, 900, monitors));
+    EXPECT_FALSE(keepsSavedSize(saved, 1280, 720, monitors)) << "the settings changed since";
+
+    WindowState tooBig = saved;
+    tooBig.width = 3840;
+    tooBig.height = 2160;
+    EXPECT_FALSE(keepsSavedSize(tooBig, 1600, 900, monitors)) << "its monitor is gone";
+    EXPECT_FALSE(keepsSavedSize(saved, 1600, 900, {}));
+
+    WindowState older;  // a file without the settings' size
+    older.width = 1000;
+    older.height = 700;
+    EXPECT_TRUE(keepsSavedSize(older, 1280, 720, monitors));
+    older.width = 1280;
+    older.height = 1024;
+    EXPECT_FALSE(keepsSavedSize(older, 1280, 720, monitors)) << "written in fullscreen";
+    older.maximized = true;
+    EXPECT_TRUE(keepsSavedSize(older, 1280, 720, monitors));
+}
+
 // The failed window shuts GLFW down, so it gets a process of its own.
 TEST(WindowFailure, SaysWhatGlfwSaid_1565)
 {

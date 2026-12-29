@@ -8,7 +8,11 @@
 #include "core/event_bus.h"
 #include "core/window_state.h"
 
+#include <glm/glm.hpp>
+
+#include <optional>
 #include <string>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -73,10 +77,16 @@ public:
     /// @brief Saves the window's position and size to a config file; in
     ///        fullscreen, those it had before.
     /// Call on shutdown so the window restores its state next launch.
-    void saveWindowState() const;
+    /// @param settingsWidth  The size settings.json holds now, saved beside it:
+    /// @param settingsHeight see keepsSavedSize().
+    void saveWindowState(int settingsWidth, int settingsHeight) const;
 
-    /// @brief True when this window opened at the size the last run saved.
-    bool isSizeRestored() const;
+    /// @brief True when this window opened at the size the last run saved and
+    ///        keeps it over the settings' size (keepsSavedSize).
+    bool isKeepingSavedSize(int settingsWidth, int settingsHeight) const;
+
+    /// @brief The window's size now, in the units setVideoMode takes.
+    glm::ivec2 getWindowSize() const;
 
     /// @brief Enables or disables vertical sync.
     void setVsync(bool enabled);
@@ -101,8 +111,12 @@ public:
     void setVideoMode(int width, int height, bool fullscreen, bool vsync);
 
     /// @brief Goes from fullscreen back to the window it was before, at its
-    ///        position and size. Does nothing in a window.
+    ///        position and size, maximised if it was. Does nothing in a window.
     void leaveFullscreen();
+
+    /// @brief Sets the size the window takes when it leaves fullscreen, in
+    ///        place of the one it had before.
+    void setWindowedSize(int width, int height);
 
     /// @brief Returns whether the window is currently fullscreen.
     bool isFullscreen() const;
@@ -114,6 +128,9 @@ private:
 
     /// @brief The window's position, size and maximised state as they are now.
     WindowState currentState() const;
+    /// @brief The connected monitors' areas.
+    static std::vector<MonitorRect> monitorRects();
+
     static void framebufferSizeCallback(GLFWwindow* window, int width, int height);
 
     /// @brief Static instance pointer for GLFW callbacks.
@@ -125,7 +142,7 @@ private:
     int m_width;
     int m_height;
     bool m_vsyncEnabled = true;
-    bool m_isSizeRestored = false;
+    std::optional<WindowState> m_restoredState;  ///< What window.json held, when it could be read.
     WindowState m_windowedState;  ///< The window before it went fullscreen; unset until then.
     EventBus& m_eventBus;
 };

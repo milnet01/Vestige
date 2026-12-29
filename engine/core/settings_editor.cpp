@@ -240,11 +240,16 @@ void SettingsEditor::pushDisplay(DisplayApplySink& sink)
     // The user may have dragged the window to another size since the settings
     // were written, so a size is sent only when the settings change it.
     const bool keepsSize = last ? last->width == mode.width && last->height == mode.height
-                                : m_targets.isWindowSizeRestored;
+                                : sink.isKeepingSavedSize(mode.width, mode.height);
     const bool wasFullscreen = last && last->fullscreen;
     if (!keepsSize || (mode.fullscreen && !wasFullscreen))
     {
         applyDisplay(d, sink);
+        // Fullscreen covers the window: a size chosen now shows when it ends.
+        if (mode.fullscreen && !keepsSize)
+        {
+            sink.setWindowedSize(mode.width, mode.height);
+        }
         return;
     }
     if (wasFullscreen && !mode.fullscreen)
@@ -255,6 +260,33 @@ void SettingsEditor::pushDisplay(DisplayApplySink& sink)
     {
         sink.setVsync(mode.vsync);
     }
+}
+
+glm::ivec2 SettingsEditor::shownWindowSize() const
+{
+    const DisplaySettings& d = m_pending.display;
+    if (d.fullscreen || !m_targets.display)
+    {
+        return {d.windowWidth, d.windowHeight};
+    }
+    return m_targets.display->windowSize();
+}
+
+void SettingsEditor::setWindowSize(int width, int height)
+{
+    // What was last sent is no longer the window's size once the user has
+    // dragged it, and an equal size would not be sent.
+    if (m_lastVideoMode)
+    {
+        const glm::ivec2 shown = shownWindowSize();
+        m_lastVideoMode->width = shown.x;
+        m_lastVideoMode->height = shown.y;
+    }
+    mutate([width, height](Settings& s)
+    {
+        s.display.windowWidth = width;
+        s.display.windowHeight = height;
+    });
 }
 
 void SettingsEditor::pushPendingToSinks()

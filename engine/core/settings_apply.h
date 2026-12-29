@@ -32,6 +32,8 @@
 #include "ui/subtitle.h"                              // SubtitleSizePreset
 #include "ui/ui_theme.h"                              // UIScalePreset enum
 
+#include <glm/glm.hpp>
+
 #include <vector>
 
 namespace Vestige
@@ -80,6 +82,17 @@ public:
 
     /// @brief Back from fullscreen to the window as it was before.
     virtual void leaveFullscreen() = 0;
+
+    /// @brief The size the window takes when it leaves fullscreen, in place
+    ///        of the one it had before.
+    virtual void setWindowedSize(int width, int height) = 0;
+
+    /// @brief True when the window opened at the size the last run saved and
+    ///        that size stands over the settings' @a width by @a height.
+    virtual bool isKeepingSavedSize(int width, int height) const = 0;
+
+    /// @brief The window's size now, in the units setVideoMode takes.
+    virtual glm::ivec2 windowSize() const = 0;
 };
 
 /// @brief Concrete sink that forwards to a `Window`. Thin wrapper —
@@ -93,6 +106,9 @@ public:
                       bool fullscreen, bool vsync) override;
     void setVsync(bool enabled) override;
     void leaveFullscreen() override;
+    void setWindowedSize(int width, int height) override;
+    bool isKeepingSavedSize(int width, int height) const override;
+    glm::ivec2 windowSize() const override;
 
 private:
     Window& m_window;

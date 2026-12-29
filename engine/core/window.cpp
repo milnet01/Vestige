@@ -8,8 +8,6 @@
 #include "core/logger.h"
 #include "utils/atomic_write.h"
 
-#include <nlohmann/json.hpp>
-
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 
@@ -216,7 +214,35 @@ WindowState Window::currentState() const
     return state;
 }
 
-void Window::saveWindowState() const
+std::vector<MonitorRect> Window::monitorRects()
+{
+    std::vector<MonitorRect> rects;
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    for (int i = 0; i < count; ++i)
+    {
+        const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+        if (mode == nullptr)
+        {
+            continue;
+        }
+        MonitorRect r;
+        glfwGetMonitorPos(monitors[i], &r.x, &r.y);
+        r.width = mode->width;
+        r.height = mode->height;
+        rects.push_back(r);
+    }
+    return rects;
+}
+
+glm::ivec2 Window::getWindowSize() const
+{
+    glm::ivec2 size(0);
+    glfwGetWindowSize(m_handle, &size.x, &size.y);
+    return size;
+}
+
+void Window::saveWindowState(int settingsWidth, int settingsHeight) const
 {
     namespace fs = std::filesystem;
 
@@ -233,21 +259,15 @@ void Window::saveWindowState() const
 
     // In fullscreen the window covers the monitor; what comes back next time is
     // the window it was before.
-    const WindowState windowed = isFullscreen() ? m_windowedState : currentState();
-
-    nlohmann::json state;
-    state["x"] = windowed.x;
-    state["y"] = windowed.y;
-    state["width"] = windowed.width;
-    state["height"] = windowed.height;
-    state["maximized"] = windowed.maximized;
+    WindowState windowed = isFullscreen() ? m_windowedState : currentState();
+    windowed.settingsWidth = settingsWidth;
+    windowed.settingsHeight = settingsHeight;
 
     const fs::path statePath = windowStatePath();
 
     // Durable write via the canonical helper. Window state is UX
     // convenience — log at warning but don't propagate (no return path).
-    const std::string payload = state.dump(2);
-    AtomicWrite::Status s = AtomicWrite::writeFile(statePath, payload);
+    AtomicWrite::Status s = AtomicWrite::writeFile(statePath, windowStateText(windowed));
     if (!AtomicWrite::wasWritten(s))
     {
         Logger::warning(std::string("Window: save state ")
@@ -278,33 +298,14 @@ void Window::restoreWindowState()
 
     // Apply size first
     glfwSetWindowSize(m_handle, state->width, state->height);
-    m_isSizeRestored = true;
+    m_restoredState = state;
 
     // Restore the position when the title bar would land on a connected
     // monitor. Negative coordinates are normal for a monitor left of or above
     // the primary one; the old "x >= 0 && y >= 0" test dropped them.
-    if (state->hasPosition)
+    if (state->hasPosition && titleBarOnAMonitor(*state, monitorRects()))
     {
-        std::vector<MonitorRect> rects;
-        int count = 0;
-        GLFWmonitor** monitors = glfwGetMonitors(&count);
-        for (int i = 0; i < count; ++i)
-        {
-            const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
-            if (mode == nullptr)
-            {
-                continue;
-            }
-            MonitorRect r;
-            glfwGetMonitorPos(monitors[i], &r.x, &r.y);
-            r.width = mode->width;
-            r.height = mode->height;
-            rects.push_back(r);
-        }
-        if (titleBarOnAMonitor(*state, rects))
-        {
-            glfwSetWindowPos(m_handle, state->x, state->y);
-        }
+        glfwSetWindowPos(m_handle, state->x, state->y);
     }
 
     // Maximize if it was maximized
@@ -319,9 +320,10 @@ void Window::restoreWindowState()
                   + (state->maximized ? " [maximized]" : ""));
 }
 
-bool Window::isSizeRestored() const
+bool Window::isKeepingSavedSize(int settingsWidth, int settingsHeight) const
 {
-    return m_isSizeRestored;
+    return m_restoredState
+        && keepsSavedSize(*m_restoredState, settingsWidth, settingsHeight, monitorRects());
 }
 
 void Window::setVsync(bool enabled)
@@ -406,7 +408,12 @@ void Window::setVideoMode(int width, int height, bool fullscreen, bool vsync)
     }
     else
     {
-        // Windowed → windowed resolution change.
+        // Windowed → windowed resolution change. A maximised window has no
+        // size of its own to set.
+        if (glfwGetWindowAttrib(m_handle, GLFW_MAXIMIZED))
+        {
+            glfwRestoreWindow(m_handle);
+        }
         glfwSetWindowSize(m_handle, width, height);
     }
 
@@ -421,7 +428,18 @@ void Window::leaveFullscreen()
     {
         setVideoMode(m_windowedState.width, m_windowedState.height,
                      /*fullscreen=*/false, m_vsyncEnabled);
+        if (m_windowedState.maximized)
+        {
+            glfwMaximizeWindow(m_handle);
+        }
     }
+}
+
+void Window::setWindowedSize(int width, int height)
+{
+    m_windowedState.width = width;
+    m_windowedState.height = height;
+    m_windowedState.maximized = false;
 }
 
 } // namespace Vestige

@@ -77,10 +77,6 @@ public:
         InputActionMap*                 inputMap        = nullptr;
         ControlsApplySink*              controls        = nullptr;     // 3D_E-0628a
         LocalizationApplySink*          localization    = nullptr;
-
-        /// The window opened at the size the last run saved, so the first
-        /// push leaves that size alone.
-        bool                            isWindowSizeRestored = false;
     };
 
     /// @brief Constructs with a starting `Settings` value + apply
@@ -112,6 +108,14 @@ public:
     /// multiple subsystems (e.g. a future "brightness" that touches
     /// both renderer and UI) stays consistent.
     void mutate(const std::function<void(Settings&)>& mutator);
+
+    /// @brief The size to show for the window: its real one, which the user may
+    ///        have dragged, or in fullscreen the one the settings ask for.
+    glm::ivec2 shownWindowSize() const;
+
+    /// @brief Puts @a width by @a height in the settings and gives the window
+    ///        that size, also when only the window had moved away from it.
+    void setWindowSize(int width, int height);
 
     /// @brief Commit `m_pending` → `m_applied` and persist to disk.
     ///
@@ -196,7 +200,7 @@ public:
 
     /// @brief Re-push `m_pending` through every sink, the video mode
     ///        included even when unchanged; only a window size the last run
-    ///        saved stays (`ApplyTargets::isWindowSizeRestored`). Useful after construction if
+    ///        saved stays (`DisplayApplySink::isKeepingSavedSize`). Useful after construction if
     ///        the caller wants the editor to drive subsystems from scratch
     ///        rather than assuming they already reflect the starting Settings.
     void forceLiveApply();

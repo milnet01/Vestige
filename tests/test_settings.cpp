@@ -790,6 +790,9 @@ public:
     }
     void setVsync(bool enabled) override { vsync = enabled; }
     void leaveFullscreen() override { fullscreen = false; }
+    void setWindowedSize(int, int) override {}
+    bool isKeepingSavedSize(int, int) const override { return false; }
+    glm::ivec2 windowSize() const override { return {width, height}; }
 };
 
 } // namespace
@@ -2570,6 +2573,11 @@ public:
     int leaveCalls = 0;
     void setVsync(bool enabled) override { vs = enabled; ++vsyncCalls; }
     void leaveFullscreen() override { fs = false; ++leaveCalls; }
+    glm::ivec2 windowed{0};  ///< Set by setWindowedSize().
+    void setWindowedSize(int width, int height) override { windowed = {width, height}; }
+    bool isSavedSizeKept = false;
+    bool isKeepingSavedSize(int, int) const override { return isSavedSizeKept; }
+    glm::ivec2 windowSize() const override { return {w, h}; }
 };
 
 class Record13_5Audio final : public AudioApplySink
@@ -2714,7 +2722,7 @@ TEST(SettingsEditor, AWindowBackAtItsSavedSizeKeepsIt_1560)
     Record13_5Display display;
     SettingsEditor::ApplyTargets t{};
     t.display = &display;
-    t.isWindowSizeRestored = true;
+    display.isSavedSizeKept = true;
     Settings settings;
     settings.display.vsync = false;
     SettingsEditor editor(settings, t);
@@ -2732,7 +2740,7 @@ TEST(SettingsEditor, FullscreenAppliesOverASavedSizeAndGoesBackToTheWindow_1560)
     Record13_5Display display;
     SettingsEditor::ApplyTargets t{};
     t.display = &display;
-    t.isWindowSizeRestored = true;
+    display.isSavedSizeKept = true;
     Settings settings;
     settings.display.fullscreen = true;
     SettingsEditor editor(settings, t);
@@ -2744,6 +2752,66 @@ TEST(SettingsEditor, FullscreenAppliesOverASavedSizeAndGoesBackToTheWindow_1560)
     EXPECT_EQ(display.leaveCalls, 1) << "the window must come back as it was";
     EXPECT_EQ(display.calls, 1) << "the settings' size was sent instead";
     EXPECT_FALSE(display.fs);
+    EXPECT_EQ(display.windowed, glm::ivec2(0)) << "the window's own size was overwritten";
+}
+
+// Started in fullscreen with no saved window, the program has never had a
+// window of its own; the settings' size is the one to go back to.
+TEST(SettingsEditor, WithoutASavedSizeFullscreenGoesBackToTheSettingsSize_1560)
+{
+    Record13_5Display display;
+    SettingsEditor::ApplyTargets t{};
+    t.display = &display;
+    Settings settings;
+    settings.display.fullscreen = true;
+    settings.display.windowWidth = 1600;
+    settings.display.windowHeight = 900;
+    SettingsEditor editor(settings, t);
+    editor.forceLiveApply();
+    EXPECT_EQ(display.windowed, glm::ivec2(1600, 900));
+}
+
+TEST(SettingsEditor, ASizeChosenInFullscreenIsTheWindowsAfterIt_1560)
+{
+    Record13_5Display display;
+    display.isSavedSizeKept = true;
+    SettingsEditor::ApplyTargets t{};
+    t.display = &display;
+    Settings settings;
+    settings.display.fullscreen = true;
+    SettingsEditor editor(settings, t);
+    editor.forceLiveApply();
+    ASSERT_EQ(display.windowed, glm::ivec2(0));
+
+    editor.setWindowSize(1600, 900);
+    EXPECT_EQ(display.windowed, glm::ivec2(1600, 900));
+    EXPECT_EQ(editor.shownWindowSize(), glm::ivec2(1600, 900));
+}
+
+// Settings shows the window as it is, also after the user dragged it.
+TEST(SettingsEditor, ADraggedWindowShowsItsSizeAndKeepsTheOtherHalf_1560)
+{
+    Record13_5Display display;
+    SettingsEditor::ApplyTargets t{};
+    t.display = &display;
+    Settings settings;
+    settings.display.windowWidth = 1920;
+    settings.display.windowHeight = 1080;
+    SettingsEditor editor(settings, t);
+    editor.forceLiveApply();
+    display.w = 1000;  // the user drags the window
+    display.h = 1080;
+    ASSERT_EQ(editor.shownWindowSize(), glm::ivec2(1000, 1080));
+
+    // The settings already say 1920, but the window does not.
+    editor.setWindowSize(1920, editor.shownWindowSize().y);
+    EXPECT_EQ(display.calls, 2) << "the asked-for size was not sent";
+    EXPECT_EQ(display.w, 1920);
+
+    display.h = 700;
+    editor.setWindowSize(1400, editor.shownWindowSize().y);
+    EXPECT_EQ(display.w, 1400);
+    EXPECT_EQ(display.h, 700) << "the height nobody changed moved";
 }
 
 TEST(SettingsEditor, ApplyCommitsPendingToAppliedAndPersists)

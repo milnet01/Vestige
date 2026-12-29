@@ -109,7 +109,8 @@ void          Window::pollEvents();                   // static — drives GLFW 
 void          Window::swapBuffers();
 bool          Window::shouldClose() const;
 void          Window::setVideoMode(int w, int h, bool fullscreen, bool vsync);
-void          Window::leaveFullscreen();              // back to the window as it was before
+void          Window::leaveFullscreen();              // back to the window as it was before, maximised if it was
+void          Window::setWindowedSize(int w, int h);  // the size leaveFullscreen() goes back to instead
 ```
 
 ```cpp
@@ -219,13 +220,13 @@ void          SettingsEditor::revert();
 5. Register every domain `ISystem`.
 6. Build the startup scene (built-in demo / Tabernacle / `--scene` CLI override).
 7. Load `Settings` from `Settings::defaultPath()` → run migration chain → validate; wire the first-run wizard.
-8. Build the apply-sinks (`WindowDisplaySink`, `AudioMixerApplySink`, …) and the `SettingsEditor`, and apply the loaded settings through them. A window that opened at the size the last run saved keeps it; the settings' size applies when there is none saved, or when it is changed.
+8. Build the apply-sinks (`WindowDisplaySink`, `AudioMixerApplySink`, …) and the `SettingsEditor`, and apply the loaded settings through them. A window that opened at the size the last run saved keeps it while that size fits a connected monitor and the settings hold the size they held then (`keepsSavedSize`); otherwise the settings' size applies. Leaving fullscreen gives back the window as it was before, or the settings' size when that was changed meanwhile or no saved window opened.
 9. `SystemRegistry::initializeAll(*this)` → stable-sort by `UpdatePhase`, init in order, roll back the prefix in reverse on the first failure; a failure makes `initialize()` return false.
 10. `SystemRegistry::subscribeSceneEvents`, so later scene loads reach every system.
 
 **Shutdown (`Engine::shutdown`):**
 
-1. Save window state (position + size; in fullscreen, those of the window before it). A `--window-size` run saves none.
+1. Save window state (position + size, with the size the settings hold; in fullscreen, those of the window before it). A `--window-size` run saves none.
 2. `SystemRegistry::shutdownAll()` then `clear()` — explicitly destroys system instances **while** GL / Window / Renderer are still alive.
 3. Reset engine-owned `unique_ptr` members in reverse construction order.
 4. `EventBus::clearAll()`.

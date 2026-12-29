@@ -47,6 +47,21 @@ void WindowDisplaySink::leaveFullscreen()
     m_window.leaveFullscreen();
 }
 
+void WindowDisplaySink::setWindowedSize(int width, int height)
+{
+    m_window.setWindowedSize(width, height);
+}
+
+bool WindowDisplaySink::isKeepingSavedSize(int width, int height) const
+{
+    return m_window.isKeepingSavedSize(width, height);
+}
+
+glm::ivec2 WindowDisplaySink::windowSize() const
+{
+    return m_window.getWindowSize();
+}
+
 void applyDisplay(const DisplaySettings& display, DisplayApplySink& sink)
 {
     sink.setVideoMode(display.windowWidth,
