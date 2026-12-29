@@ -332,9 +332,10 @@ public:
 
     /// @brief Changes each time the pose is recomputed from the local pose:
     /// every computeBoneMatrices() call, which a playing update() makes once
-    /// (IK adds one), update(0) included, and each return to the bind pose. Unchanged while paused, stopped
-    /// or finished, and by setJointGlobalTransforms(), so a post-pass can
-    /// tell a fresh pose from one it has already edited.
+    /// (IK adds one), update(0) included, and each return to the bind pose.
+    /// Unchanged by setJointGlobalTransforms(), and while paused, stopped or
+    /// finished, unless root motion is on and the mesh was turned or scaled. So
+    /// a post-pass can tell a fresh pose from one it has already edited.
     uint64_t getPoseGeneration() const { return m_poseGeneration; }
 
     /// @brief Joint local rotations. IKComponent edits these, then asks for a recompute.
@@ -371,6 +372,10 @@ private:
     /// @brief Turn and scale from the joints' space to the entity's; identity for
     ///        a mesh squashed flat, which has no way back.
     glm::mat3 jointsToEntity() const;
+
+    /// @brief Whether root motion was taken out of the pose with the mesh at
+    ///        another turn or scale than it has now.
+    bool hasMeshTurned() const;
 
     /// @brief Whether a clip that does not loop is where it stops.
     bool isAtEndOfOneShot() const;
@@ -460,6 +465,9 @@ private:
     /// @brief Poses the skeleton at the current time of the active clip. A clip
     ///        without length is a still pose.
     void sampleHeldPose();
+
+    /// @brief Makes the held pose anew from the clip and bends it with the IK.
+    void poseAgain();
 
     /// @brief Bends the pose with the entity's IK component, if one is at work.
     void applyIk();

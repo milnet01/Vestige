@@ -389,7 +389,7 @@ public:
 
 **Per-frame, per `SkeletonAnimator` (`update(dt)`):**
 
-1. Early-out if not playing / paused / no active clip — also clears `m_rootMotionDelta*`.
+1. Early-out if not playing / paused / no active clip — also clears `m_rootMotionDelta*`. With root motion on, a held pose is made again when the mesh's turn or scale in the entity changed since it was made, as after a scene load or a copy.
 2. **Single-clip path:** `advanceAndSample(activeClip, m_currentTime, dt, m_localTranslations, m_localRotations, m_localScales)`. WEIGHTS channels write into their mesh's set of `m_morphSets` inline.
 3. **Crossfade path:** `advanceAndSample` the source clip into source buffers, then the target clip into primary buffers, then per-bone blend `mix(src, tgt, blendFactor)` for T/S and `slerp` for R. When `blendFactor >= 1` the crossfade ends.
 4. List the clip events between the old and the new clip time, loops included, in the order they were passed.

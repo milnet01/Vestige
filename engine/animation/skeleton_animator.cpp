@@ -293,6 +293,13 @@ void SkeletonAnimator::update(float deltaTime)
         // Clear root motion delta when not playing
         m_rootMotionDeltaPos = glm::vec3(0.0f);
         m_rootMotionDeltaRot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        // A scene file or a copy poses the animator before the mesh is there.
+        // That pose was never right, so leaving it is no motion.
+        if (hasMeshTurned())
+        {
+            poseAgain();
+            m_prevPoseValid = false;
+        }
         // Seed prev = current so the frozen pose yields zero motion (prev == current).
         seedPreviousPose();
         return;
@@ -550,26 +557,35 @@ void SkeletonAnimator::updateInEditor(float /*deltaTime*/)
     const bool hasPose = m_skeleton && m_activeClipIndex >= 0;
     const bool bends = hasPose && findWorkingIk() != nullptr;
     // A scene file gives the animator its pose before the mesh is there.
-    const bool meshTurned = hasPose && m_rootMotionMode != RootMotionMode::IGNORE
-        && jointsToEntity() != m_rootMotionSpace;
-    if (!bends && !m_ikHeld && !meshTurned)
+    if (!bends && !m_ikHeld && !hasMeshTurned())
     {
         // The pose is still, so last frame's equals this one's: the previous-
         // pose getters return the current pose while this is false.
         m_prevPoseValid = false;
         return;
     }
-    // From the clip's own pose each frame, or a part weight would bend further
-    // and further. Once more after the IK is gone, to straighten up.
+    // Once more after the IK is gone, to straighten up.
     keepPreviousPose();
     if (hasPose)
     {
-        resetToBindPose();
-        sampleHeldPose();
-        applyIk();
+        poseAgain();
     }
     seedPreviousPose();
     m_ikHeld = bends;
+}
+
+bool SkeletonAnimator::hasMeshTurned() const
+{
+    return m_skeleton && m_activeClipIndex >= 0 && m_rootMotionMode != RootMotionMode::IGNORE
+        && jointsToEntity() != m_rootMotionSpace;
+}
+
+void SkeletonAnimator::poseAgain()
+{
+    // From the clip's own pose, or a part weight would bend further each time.
+    resetToBindPose();
+    sampleHeldPose();
+    applyIk();
 }
 
 void SkeletonAnimator::applyPose()
@@ -677,13 +693,13 @@ void SkeletonAnimator::extractRootMotion(const RootStep& step)
         return;
     }
 
+    m_rootMotionSpace = jointsToEntity();
     int ri = m_rootMotionBone;
     if (ri < 0 || ri >= getJointCount())
     {
         return;
     }
     size_t ridx = static_cast<size_t>(ri);
-    m_rootMotionSpace = jointsToEntity();
     const glm::mat3& toEntity = m_rootMotionSpace;
     const glm::mat3 toJoints = glm::inverse(toEntity);
 

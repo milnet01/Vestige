@@ -323,3 +323,90 @@ TEST_F(JointSpaceTest, ALoadedFigureStandsInEditModeAsItWasSaved)
     later.update(0.0f, true);
     EXPECT_EQ(again->getPoseGeneration(), poses) << "it poses again each frame";
 }
+
+/// The hips of a figure in its own space.
+glm::vec3 hipsInFigure(const Entity& figure)
+{
+    const auto* animator = figure.getComponent<SkeletonAnimator>();
+    return glm::vec3((jointSpaceToCharacter(figure) * animator->getJointGlobalTransforms()[0])[3]);
+}
+
+/// Steps the scene as a game does, and expects the figure to stand as asked.
+void expectItStandsInAGame(Scene& scene, const Entity& figure, const glm::vec3& hips)
+{
+    const auto* animator = figure.getComponent<SkeletonAnimator>();
+    scene.update(1.0f / 60.0f);
+    EXPECT_LT(glm::distance(hipsInFigure(figure), hips), 1e-4f);
+    EXPECT_EQ(animator->getPrevBoneMatrices(), animator->getBoneMatrices())
+        << "standing up counts as motion";
+    const uint64_t poses = animator->getPoseGeneration();
+    scene.update(1.0f / 60.0f);
+    EXPECT_EQ(animator->getPoseGeneration(), poses) << "it poses again each frame";
+}
+
+// A game that loads a scene never updates it as the editor does.
+TEST_F(JointSpaceTest, AHeldFigureStandsInAGameAsItWasSaved)
+{
+    for (const bool paused : {true, false})
+    {
+        SCOPED_TRACE(paused ? "paused" : "stopped at the clip's end");
+        Scene scene("Saved");
+        Entity* figure = add(scene, Figure::CESIUM_MAN);
+        ASSERT_NE(figure, nullptr);
+        auto* animator = figure->getComponent<SkeletonAnimator>();
+        ASSERT_NE(animator, nullptr);
+        animator->setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+        animator->setLooping(false);
+        scene.update(paused ? 0.5f : 60.0f);
+        animator->setPaused(paused);
+        ASSERT_EQ(animator->isPlaying(), paused);
+        const glm::vec3 hips = hipsInFigure(*figure);
+        ASSERT_GT(hips.y, 0.5f);
+
+        const json saved = EntitySerializer::serializeEntity(*figure, m_assets);
+        Scene later("Loaded");
+        Entity* loaded = EntitySerializer::deserializeEntity(saved, later, m_assets);
+        ASSERT_NE(loaded, nullptr);
+        expectItStandsInAGame(later, *loaded, hips);
+    }
+}
+
+TEST_F(JointSpaceTest, ACopyOfAStoppedFigureStandsInAGame)
+{
+    Scene scene("Copied");
+    Entity* figure = add(scene, Figure::CESIUM_MAN);
+    ASSERT_NE(figure, nullptr);
+    auto* animator = figure->getComponent<SkeletonAnimator>();
+    ASSERT_NE(animator, nullptr);
+    animator->setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    animator->setLooping(false);
+    animator->applyPose();
+    const glm::vec3 hips = hipsInFigure(*figure);  // a copy starts its clip over
+    ASSERT_GT(hips.y, 0.5f);
+    scene.update(60.0f);
+    ASSERT_FALSE(animator->isPlaying());
+
+    Entity* copy = scene.duplicateEntity(figure->getId());
+    ASSERT_NE(copy, nullptr);
+    expectItStandsInAGame(scene, *copy, hips);
+}
+
+TEST_F(JointSpaceTest, AHeldFigureWithoutARootMotionBoneIsPosedOnce)
+{
+    Scene scene("No bone");
+    Entity* figure = add(scene, Figure::CESIUM_MAN);
+    ASSERT_NE(figure, nullptr);
+    auto* animator = figure->getComponent<SkeletonAnimator>();
+    ASSERT_NE(animator, nullptr);
+    animator->setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    animator->setRootMotionBone(-1);
+    for (const bool inEditor : {true, false})
+    {
+        SCOPED_TRACE(inEditor ? "in the editor" : "in a game");
+        animator->setPaused(true);
+        scene.update(0.0f, inEditor);
+        const uint64_t poses = animator->getPoseGeneration();
+        scene.update(0.0f, inEditor);
+        EXPECT_EQ(animator->getPoseGeneration(), poses);
+    }
+}
