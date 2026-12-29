@@ -119,7 +119,7 @@ std::vector<std::filesystem::path> previousInstalls(const std::filesystem::path&
 ///        the same.
 std::vector<std::filesystem::path> updaterFolders(const std::filesystem::path& installDir);
 
-/// @brief Deletes @a path and what it holds, the note last. A link is deleted,
+/// @brief Deletes @a path and what it holds, the note last and only with the rest gone. A link is deleted,
 ///        never followed.
 void deleteTree(const std::filesystem::path& path, const StopSignal& stop);
 

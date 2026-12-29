@@ -373,6 +373,17 @@ TEST_F(SetupFoldersTest, GoingBackDoesNotTouchAnAppInUse)
     EXPECT_TRUE(isMarked());
 }
 
+TEST_F(SetupFoldersTest, AProgramStartedDuringTheRenameStopsGoingBack)
+{
+    copyVersion(m_app, "1");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    const auto before = contentsOf(m_outer);
+    m_host.runsFrom = [this](const fs::path& folder) { return folder == m_app && !exists(m_app); };
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Running);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
 TEST_F(SetupFoldersTest, WithoutTheMarkGoingBackChangesNothing_INV6)
 {
     copyVersion(m_app, "2");
@@ -939,6 +950,26 @@ TEST_F(SetupFoldersTest, AMarkHeldOpenForAMomentIsStillDeleted)
     closing.join();
 }
 
+TEST_F(SetupFoldersTest, ACopyThatCannotBeDeletedIsAFailureUntilItIsGone)
+{
+    copyVersion(m_app, "1");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    const fs::path left = m_outer / "app.old-done-1";
+    write(left / "assets/open.png", "a delete cut short");
+    ASSERT_TRUE(noteAsVestiges(left));
+    {
+        const UnreadableFile open(left / "assets/open.png");
+        EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Failed);
+        EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+        ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+        EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed)
+            << "it was no longer known as Vestige's";
+    }
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(exists(m_outer));
+}
+
 // Readable by others, but the folder cannot be renamed while it is open.
 TEST_F(SetupFoldersTest, AVersionThatCannotBeDeletedIsAFailure)
 {
@@ -1065,6 +1096,17 @@ TEST_F(SetupFoldersTest, AnUninstallDeletesNothingWhenTheManifestCannotBeKept)
     expectUserFiles(m_app);
     EXPECT_TRUE(exists(m_app / RELEASE_MANIFEST_NAME));
     EXPECT_FALSE(exists(m_old));
+}
+
+// Neither a manifest nor, with a folder of that name in its place, the note.
+TEST_F(SetupFoldersTest, AnUninstallDeletesNothingWhenAppCannotBeMarkedAsVestiges)
+{
+    write(m_app / "vestige.exe", "a version without a manifest");
+    write(m_app / VESTIGE_FOLDER_NOTE_NAME / "file", "in the way");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesNotCopied);
+    EXPECT_TRUE(exists(m_old / "vestige.exe"));
+    EXPECT_TRUE(isMarked());
 }
 
 // A half-made copy has no manifest. Taken by itself, all it holds would look

@@ -355,11 +355,23 @@ void deleteTree(const fs::path& path, const StopSignal& stop)
         {
             entries.push_back(it->path());
         }
-        std::partition(entries.begin(), entries.end(), [](const fs::path& entry)
-                       { return entry.filename() != VESTIGE_FOLDER_NOTE_NAME; });
+        bool isEmpty = true;
+        const fs::path note = path / VESTIGE_FOLDER_NOTE_NAME;
         for (const fs::path& entry : entries)
         {
-            deleteTree(entry, stop);
+            if (entry != note)
+            {
+                deleteTree(entry, stop);
+                isEmpty = isEmpty && !isTaken(entry);
+            }
+        }
+        if (!isEmpty)
+        {
+            return;  // the note goes on saying whose folder it is
+        }
+        if (isTaken(note))
+        {
+            deleteTree(note, stop);
         }
     }
     if (stop.requested())

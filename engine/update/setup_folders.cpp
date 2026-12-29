@@ -5,6 +5,7 @@
 /// @brief Setting a Windows install aside, going back, carrying and removing.
 #include "update/setup_folders.h"
 
+#include "core/logger.h"
 #include "update/stop_signal.h"
 #include "update/update_carry.h"
 #include "update/update_folders.h"
@@ -192,7 +193,7 @@ private:
     void refuse();
     SetupExit moveToOld();
     SetupExit keepHalfMade();
-    bool putAppAway();
+    SetupExit putAppAway();
     bool deleteDoneFolders();
     bool keepManifest(const fs::path& from, const fs::path& tempDir);
 
@@ -375,21 +376,31 @@ SetupExit SetupRun::setAside()
     return result;
 }
 
-/// Makes room for the earlier version. Deletes `app` only when all it holds is
-/// shipped; otherwise it is kept, and its files are carried later.
-bool SetupRun::putAppAway()
+/// Makes room for the earlier version. Deletes `app`, later, only when all it holds
+/// is shipped; otherwise it is kept, and its files are carried later.
+SetupExit SetupRun::putAppAway()
 {
     const CarryPlan plan = planCarry(m_app, m_old, m_neverStopped);
     m_host.beforeChange();
     if (!noteAsVestiges(m_app))
     {
-        return false;
+        return SetupExit::Failed;
     }
-    if (!plan.complete || !plan.userFiles.empty() || !plan.links.empty())
+    const bool isAllShipped = plan.complete && plan.userFiles.empty() && plan.links.empty();
+    const fs::path away =
+        isAllShipped ? nextNumberedPath(withSuffix(m_app, ".old-done-")) : nextKept();
+    if (!rename(m_app, away))
     {
-        return rename(m_app, nextKept());
+        return SetupExit::Failed;
     }
-    return rename(m_app, nextNumberedPath(withSuffix(m_app, ".old-done-")));
+    const SetupExit running = whyRunning();  // it may have been started a moment ago
+    if (running != SetupExit::Done && rename(away, m_app))
+    {
+        m_host.beforeChange();
+        std::error_code ec;
+        fs::remove(m_app / VESTIGE_FOLDER_NOTE_NAME, ec);
+    }
+    return running;
 }
 
 /// Deletes the `app.old-done-<n>` that are Vestige's. False when one stays.
@@ -402,7 +413,12 @@ bool SetupRun::deleteDoneFolders()
         {
             m_host.beforeChange();
             deleteTree(folder, m_neverStopped);
-            isGone = isGone && !isTaken(folder);
+            if (isTaken(folder))
+            {
+                isGone = false;
+                Logger::warning("Setup: could not delete " + folder.filename().string()
+                                + " beside app; another program may have a file in it open");
+            }
         }
     }
     return isGone;
@@ -427,9 +443,13 @@ SetupExit SetupRun::goBack()
         {
             return running;
         }
-        if (isTaken(m_app) && (!isRealFolder(m_app) || !putAppAway()))
+        if (isTaken(m_app))
         {
-            return SetupExit::Failed;
+            const SetupExit away = isRealFolder(m_app) ? putAppAway() : SetupExit::Failed;
+            if (away != SetupExit::Done)
+            {
+                return away;
+            }
         }
         // Back before the delete below, which may be slow or cut off.
         if (hasOld && !rename(m_old, m_app))
@@ -438,12 +458,9 @@ SetupExit SetupRun::goBack()
         }
     }
     const bool isCleared = clearMark();
-    if (isMatching)
-    {
-        deleteDoneFolders();
-    }
+    const bool isDeleted = !isMatching || deleteDoneFolders();
     removeIfEmpty(m_outer);
-    return isCleared ? SetupExit::Done : SetupExit::Failed;
+    return isCleared && isDeleted ? SetupExit::Done : SetupExit::Failed;
 }
 
 SetupExit SetupRun::carryBack()
@@ -509,16 +526,23 @@ SetupExit SetupRun::removeInstall()
         isOldLeft = isOldLeft || !source.hasArrived;
     }
 
-    // By it the next install knows what is left here. Without it nothing is deleted,
-    // and the mark stays, so that uninstalling again finishes this.
-    if (hasManifest && (isTaken(m_app) || isOldLeft) && !keepManifest(*newestWithManifest, tempDir))
+    // By the manifest, or else the note, the next install knows what is left here.
+    // Without either nothing is deleted, and the mark stays, so that uninstalling
+    // again finishes this.
+    bool isKnown = true;
+    if (hasManifest && (isTaken(m_app) || isOldLeft))
+    {
+        isKnown = keepManifest(*newestWithManifest, tempDir);
+    }
+    else if (!hasManifest && isTaken(m_app))
+    {
+        m_host.beforeChange();
+        isKnown = noteAsVestiges(m_app);
+    }
+    if (!isKnown)
     {
         deleteTree(tempDir, m_neverStopped);
         return SetupExit::FilesNotCopied;
-    }
-    if (!hasManifest && isTaken(m_app))
-    {
-        noteAsVestiges(m_app);
     }
 
     bool isDeleted = true;
