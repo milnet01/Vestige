@@ -273,9 +273,13 @@ seconds after the first frame:
 4. The old folder is never changed before the helper's watch is over. After a
    further 40 s, a folder whose user files are all in the new one is renamed to
    `<install>.old-done-<n>` and deleted; a second start is a new process, which
-   counts from its own beginning. The folder's links are made again first where
-   Windows allows it, or named in the log. If a file could not be copied, the
-   folder stays and the next start tries again.
+   counts from its own beginning. The folder's links are made again first. If a
+   file could not be copied, or a link not made (the log names it), the folder
+   stays and the next start tries again.
+5. A folder with such a name that holds neither `release-manifest.txt`,
+   `vestige.exe` nor `vestige-folder.txt` is not Vestige's and is left alone.
+   While the Windows installers' `set-aside.txt` lies beside an install folder
+   named `app`, 3D_E-S0803 §4.2 governs.
 
 Closing the editor stops this work at once; the next start finishes it.
 

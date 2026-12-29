@@ -11,6 +11,7 @@
 #include "update/stop_signal.h"
 #include "update/update_carry.h"
 #include "update/update_cleanup.h"
+#include "update/update_folders.h"
 #include "utils/sha256.h"
 
 #include "test_helpers.h"
@@ -325,7 +326,9 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     write(m_old / "assets/prefabs/chair.json", "newer chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/chair.json", "older chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/lamp.json", "my lamp");
+    write(m_root / "vestige.old-kept-1/vestige.exe", "older program");
     write(m_root / "vestige.old-photos/me.jpg", "not Vestige's");
+    write(m_root / "vestige.old-kept-2/letters.txt", "not Vestige's either");
 
     finishUpdate();
 
@@ -334,6 +337,8 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     EXPECT_EQ(read(m_install / "assets/prefabs/lamp.json"), "my lamp");
     EXPECT_FALSE(fs::exists(m_root / "vestige.old-kept-1"));
     EXPECT_TRUE(fs::exists(m_root / "vestige.old-photos/me.jpg"));
+    EXPECT_TRUE(fs::exists(m_root / "vestige.old-kept-2/letters.txt"));
+    EXPECT_FALSE(fs::exists(m_install / "letters.txt"));
 }
 
 TEST_F(UpdateCarryTest, ADeleteCutShortIsFinishedNotCarried)
@@ -380,6 +385,56 @@ TEST_F(UpdateCarryTest, ALinkIsNeverFollowed)
     EXPECT_FALSE(fs::exists(m_old));
     EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
     EXPECT_TRUE(fs::is_symlink(m_install / "assets/linked"));
+}
+
+// Its place is taken, so the link cannot be made there.
+TEST_F(UpdateCarryTest, ALinkThatCannotBeMadeAgainKeepsTheOldFolder)
+{
+    write(m_root / "library/big.glb", "the user's own library");
+    std::error_code ec;
+    fs::create_directory_symlink(m_root / "library", m_old / "assets/linked", ec);
+    if (ec)
+    {
+        GTEST_SKIP() << "this account may not make links: " << ec.message();
+    }
+    write(m_install / "assets/linked", "a file of the new version");
+    finishUpdate();
+    EXPECT_TRUE(fs::is_symlink(m_old / "assets/linked"));
+}
+
+// The Windows installers' mark is beside `app` until they are finished.
+class CleanupBesideAMarkTest : public UpdateCarryTest
+{
+protected:
+    fs::path m_app;
+
+    void SetUp() override
+    {
+        UpdateCarryTest::SetUp();
+        m_app = m_root / "app";
+        write(m_app / "vestige.exe", "new program");
+        write(m_app / RELEASE_MANIFEST_NAME, std::string(64, 'a') + "  vestige.exe\n"
+                                                 + std::string(64, 'b') + "  assets/last.png\n");
+        write(m_root / "app.old/vestige.exe", "old program");
+        write(m_root / "app.old/assets/prefabs/chair.json", "my chair");
+        ASSERT_TRUE(writeSetAsideMark(m_root, SetAsideMark::EarlierVersion));
+    }
+};
+
+TEST_F(CleanupBesideAMarkTest, AHalfMadeInstallIsLeftAlone)
+{
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_EQ(readSetAsideMark(m_root), SetAsideMark::EarlierVersion);
+    EXPECT_TRUE(fs::exists(m_root / "app.old/vestige.exe"));
+}
+
+TEST_F(CleanupBesideAMarkTest, AWholeInstallIsFinished)
+{
+    write(m_app / "assets/last.png", "the last file");
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_EQ(readSetAsideMark(m_root), SetAsideMark::None);
+    EXPECT_EQ(read(m_app / "assets/prefabs/chair.json"), "my chair");
+    EXPECT_FALSE(fs::exists(m_root / "app.old"));
 }
 
 // tests/test_release_manifest.py runs the script on this same release and

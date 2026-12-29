@@ -43,10 +43,10 @@ std::wstring messageFor(SetupExit result, const std::string& verb, const std::ws
     switch (result)
     {
     case SetupExit::Running:
-        return L"Vestige is running, or another program has one of its files open.\n\n"
-               L"Close it and try again. Nothing was changed.";
+        return L"Vestige is running or updating, or another program has one of its files"
+               L" open.\n\nClose it and try again in a few minutes. Nothing was changed.";
     case SetupExit::NotVestige:
-        return L"This folder holds a folder named app that is not Vestige's:\n\n" + folder
+        return L"This folder holds a folder named app or app.old that is not Vestige's:\n\n" + folder
                + L"\n\nChoose another folder. Nothing was changed.";
     case SetupExit::FilesLeft:
         return L"Vestige was removed. The files you made or changed are still in:\n\n" + folder
@@ -76,8 +76,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
     const int count = __argc;
     wchar_t** const arguments = __wargv;
-    const bool isQuiet = count > 1 && std::wcscmp(arguments[count - 1], L"--quiet") == 0;
-    if (count != (isQuiet ? 4 : 3))
+    // A quotation mark means the caller's quoting went wrong and may have taken
+    // --quiet with it. Nobody may be there to close a message box.
+    const bool isMisquoted = count > 2 && std::wcschr(arguments[2], L'"') != nullptr;
+    const bool isQuiet =
+        isMisquoted || (count > 1 && std::wcscmp(arguments[count - 1], L"--quiet") == 0);
+    if (isMisquoted || count != (isQuiet ? 4 : 3))
     {
         if (!isQuiet)
         {

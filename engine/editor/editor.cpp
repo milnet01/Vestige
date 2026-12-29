@@ -86,8 +86,15 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     {
         std::error_code ec;
         std::filesystem::create_directories(runFilesDir, ec);
-        m_layoutFile = (runFilesDir / "imgui.ini").u8string();  // ImGui keeps the pointer
-        io.IniFilename = m_layoutFile.c_str();
+        try
+        {
+            m_layoutFile = (runFilesDir / "imgui.ini").u8string();
+            io.IniFilename = m_layoutFile.c_str();  // ImGui keeps the pointer
+        }
+        catch (const std::exception&)
+        {
+            Logger::warning("The window layout is saved in the folder Vestige was started in");
+        }
     }
     // Do NOT enable ViewportsEnable — causes severe framerate drops on Linux/Mesa AMD
 

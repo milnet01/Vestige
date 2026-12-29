@@ -9,7 +9,9 @@
 #include <gtest/gtest.h>
 
 #include "update/setup_folders.h"
+#include "update/stop_signal.h"
 #include "update/update_carry.h"
+#include "update/update_cleanup.h"
 #include "update/update_folders.h"
 #include "utils/asset_locator.h"
 #include "utils/sha256.h"
@@ -20,8 +22,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <optional>
+#include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -84,7 +90,7 @@ protected:
     fs::path m_outer;
     fs::path m_app;
     fs::path m_old;
-    SetupHost m_host{[](const fs::path&) { return false; }, 0ms};
+    SetupHost m_host{[](const fs::path&) { return false; }, 0ms, [] {}};
 
     void SetUp() override
     {
@@ -181,7 +187,7 @@ TEST_F(SetupFoldersTest, AnUpgradeKeepsTheUsersFiles)
     EXPECT_FALSE(exists(m_app));
     EXPECT_TRUE(isMarked());
     copyVersion(m_app, "2");
-    ASSERT_EQ(carryBack(m_outer), SetupExit::Done);
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
 
     EXPECT_EQ(read(m_app / "vestige.exe"), "program 2");
     EXPECT_EQ(read(m_app / HEBREW_NAME), "my chair");
@@ -203,7 +209,7 @@ TEST_F(SetupFoldersTest, AVersionSetAsideEarlierIsKeptAndCarriedToo)
     EXPECT_EQ(read(m_outer / "app.old-kept-3/vestige.exe"), "program 1")
         << "a higher number is a newer folder";
     copyVersion(m_app, "3");
-    ASSERT_EQ(carryBack(m_outer), SetupExit::Done);
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(read(m_app / "assets/prefabs/old lamp.json"), "my lamp");
 }
 
@@ -233,7 +239,7 @@ TEST_F(SetupFoldersTest, AFileThatCannotBeCopiedStaysInTheOldFolder)
         {
             GTEST_SKIP() << "this account reads every file";
         }
-        EXPECT_EQ(carryBack(m_outer), SetupExit::Failed);
+        EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Failed);
     }
     EXPECT_FALSE(isMarked());
     EXPECT_EQ(read(m_old / HEBREW_NAME), "my chair");
@@ -280,7 +286,7 @@ TEST_F(SetupFoldersTest, GoingBackAfterARefusalChangesNothing_INV6)
     copyVersion(m_app, "2");
     copyVersion(m_old, "1");
     const auto before = contentsOf(m_outer);
-    write(m_outer / SET_ASIDE_MARKER_NAME, "from a power cut");
+    ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
 
     m_host.runsFrom = [](const fs::path&) { return true; };
     EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Running);
@@ -291,13 +297,79 @@ TEST_F(SetupFoldersTest, GoingBackAfterARefusalChangesNothing_INV6)
 TEST_F(SetupFoldersTest, GoingBackAfterACutOffRunGivesTheOlderVersion_INV6)
 {
     copyVersion(m_app, "2");
+    fs::remove(m_app / "assets/textures/wood.png");  // not copied yet
     copyVersion(m_old, "1");
-    write(m_outer / SET_ASIDE_MARKER_NAME, "from a power cut");
+    ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
     EXPECT_EQ(read(m_outer / "app.old-kept-1/vestige.exe"), "program 2");
+}
+
+// Cut off before carry, then the user started the new version and worked on.
+TEST_F(SetupFoldersTest, AWholeAppIsTheNewestVersionWhateverTheMarkSays)
+{
+    copyVersion(m_old, "1");
+    write(m_old / HEBREW_NAME, "my older chair");
+    copyVersion(m_app, "2");
+    write(m_app / HEBREW_NAME, "my chair");
+    ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
+
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_old / "vestige.exe"), "program 2");
+    copyVersion(m_app, "3");
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / HEBREW_NAME), "my chair");
+    EXPECT_EQ(read(m_app / "your-files-from-1" / HEBREW_NAME), "my older chair");
+}
+
+TEST_F(SetupFoldersTest, GoingBackTwiceKeepsTheEarlierVersion)
+{
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    const auto before = contentsOf(m_outer);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+
+    // The first run brings app.old back and is cut off before the mark goes.
+    m_host.beforeChange = [this]
+    {
+        if (exists(m_app / HEBREW_NAME))
+        {
+            throw std::runtime_error("cut off");
+        }
+    };
+    EXPECT_THROW(goBack(m_outer, m_host), std::runtime_error);
+    m_host.beforeChange = [] {};
+    EXPECT_TRUE(isMarked());
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(isMarked());
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+    expectUserFiles(m_app);
+    EXPECT_FALSE(exists(m_old));
+}
+
+TEST_F(SetupFoldersTest, GoingBackKeepsAnAppThatHoldsTheUsersFiles)
+{
+    copyVersion(m_app, "1");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    addUserFiles(m_app);
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+    expectUserFiles(m_outer / "app.old-kept-1");
+}
+
+TEST_F(SetupFoldersTest, GoingBackDoesNotTouchAnAppInUse)
+{
+    copyVersion(m_app, "1");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    m_host.runsFrom = [this](const fs::path& folder) { return folder == m_app; };
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Running);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 2");
+    EXPECT_TRUE(isMarked());
 }
 
 TEST_F(SetupFoldersTest, WithoutTheMarkGoingBackChangesNothing_INV6)
@@ -335,11 +407,293 @@ TEST_F(SetupFoldersTest, ACutOffRunIsTakenUpAgain)
     EXPECT_FALSE(exists(m_app));
     EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
     copyVersion(m_app, "2");
-    ASSERT_EQ(carryBack(m_outer), SetupExit::Done);
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(read(m_app / "vestige.exe"), "program 2");
     EXPECT_EQ(read(m_app / "assets/prefabs/table.json"), "shipped table");
     EXPECT_EQ(read(m_app / HEBREW_NAME), "my chair");
     EXPECT_EQ(read(m_app / "assets/prefabs/extra.json"), "copied before the power went");
+}
+
+// Cut off, refused, run again: the refusal deletes the mark, and the half-made
+// copy holds nothing that names Vestige. Only `app.old` beside it does.
+class RefusedAfterACutOffRunTest : public SetupFoldersTest
+{
+protected:
+    void SetUp() override
+    {
+        SetupFoldersTest::SetUp();
+        copyVersion(m_app, "1");
+        addUserFiles(m_app);
+        ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+        write(m_app / "assets/textures/wood.png", "shipped wood");  // cut off here
+
+        SetupHost inUse = m_host;
+        inUse.runsFrom = [](const fs::path&) { return true; };
+        ASSERT_EQ(setAside(m_outer, inUse), SetupExit::Running);
+        ASSERT_FALSE(isMarked());
+    }
+};
+
+TEST_F(RefusedAfterACutOffRunTest, GoingBackChangesNothing_INV6)
+{
+    const auto before = contentsOf(m_outer);
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
+TEST_F(RefusedAfterACutOffRunTest, TheNextRunInstalls)
+{
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_TRUE(isMarked());
+    EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
+    EXPECT_EQ(read(m_outer / "app.old-kept-1/assets/textures/wood.png"), "shipped wood");
+    copyVersion(m_app, "2");
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 2");
+    EXPECT_EQ(read(m_app / HEBREW_NAME), "my chair");
+}
+
+TEST_F(RefusedAfterACutOffRunTest, TheNextRunCanGoBackToTheWholeVersion)
+{
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    ASSERT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+    expectUserFiles(m_app);
+}
+
+TEST_F(RefusedAfterACutOffRunTest, AnUninstallLeavesOnlyTheUsersFiles)
+{
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesLeft);
+    expectUserFiles(m_app);
+    EXPECT_FALSE(exists(m_app / "vestige.exe"));
+    EXPECT_FALSE(exists(m_app / "your-files-from-1"));
+    EXPECT_FALSE(exists(m_old));
+    EXPECT_FALSE(exists(m_outer / "app.old-kept-1"));
+}
+
+// Cut off before the first file, so `app` is empty.
+TEST_F(RefusedAfterACutOffRunTest, AnEmptyAppIsHalfMadeToo)
+{
+    fs::remove_all(m_app);
+    fs::create_directories(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    ASSERT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+}
+
+TEST_F(SetupFoldersTest, AVersionKeptEarlierMarksAHalfMadeAppToo)
+{
+    copyVersion(m_outer / "app.old-kept-1", "1");
+    write(m_app / "assets/textures/wood.png", "shipped wood");
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_TRUE(isMarked());
+}
+
+// A first install has no app.old beside the half-made copy to tell whose it is.
+TEST_F(SetupFoldersTest, ACutOffFirstInstallCanBeRunAgainAfterARefusal)
+{
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    write(m_app / "assets/textures/wood.png", "shipped wood");  // cut off here
+    SetupHost inUse = m_host;
+    inUse.runsFrom = [](const fs::path&) { return true; };
+    ASSERT_EQ(setAside(m_outer, inUse), SetupExit::Running);
+    EXPECT_FALSE(isMarked());
+
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "1");
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(exists(m_app)) << "a cut-off copy is no version to go back to";
+
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "1");
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(exists(m_outer));
+}
+
+// ------------------------------------------------------------ a power cut anywhere
+
+/// Stops a job before its nth change to the disk, runs another job, and checks
+/// that no file of the user's is gone.
+class PowerCutTest : public SetupFoldersTest
+{
+protected:
+    struct PowerCut {};
+    using Job = std::function<void()>;
+
+    /// Version 1 in `app` and an older one in `app.old`, each with own files.
+    void startOver(bool isFirstInstall)
+    {
+        fs::remove_all(m_outer);
+        m_mine.clear();
+        if (isFirstInstall)
+        {
+            return;
+        }
+        copyVersion(m_old, "0");
+        write(m_old / "assets/prefabs/lamp.json", "my lamp");
+        copyVersion(m_app, "1");
+        addUserFiles(m_app);
+        m_mine = {"my lamp", "my chair", "my wood"};
+    }
+    /// What an installer copies, one file at a time.
+    void copyFiles()
+    {
+        const fs::path source = m_root / "version 2";
+        copyVersion(source, "2");
+        for (const auto& [relative, content] : contentsOf(source))
+        {
+            if (content != "(folder)")
+            {
+                m_host.beforeChange();
+                write(m_app / relative, content);
+            }
+        }
+    }
+    void expectNothingLost(const std::string& what)
+    {
+        std::set<std::string> found;
+        if (exists(m_outer))
+        {
+            for (const auto& [path, content] : contentsOf(m_outer))
+            {
+                found.insert(content);
+            }
+        }
+        for (const std::string& content : m_mine)
+        {
+            EXPECT_EQ(found.count(content), 1u) << content << " is gone after " << what;
+        }
+    }
+    void install()
+    {
+        ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+        copyFiles();
+        ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    }
+    void failToInstall()
+    {
+        ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+        copyFiles();
+        ASSERT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    }
+    void uninstall()
+    {
+        ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+        const SetupExit result = removeInstall(m_outer, m_host);
+        ASSERT_TRUE(result == SetupExit::Done || result == SetupExit::FilesLeft)
+            << static_cast<int>(result);
+        EXPECT_FALSE(exists(m_app / "vestige.exe"));
+        EXPECT_FALSE(exists(m_old));
+    }
+
+    std::set<std::string> m_mine;  ///< The content of each file of the user's.
+};
+
+TEST_F(PowerCutTest, NoFileOfTheUsersIsLostWhereverItHappens)
+{
+    const std::map<std::string, Job> cutJobs = {
+        {"install", [this] { install(); }},
+        {"failed install", [this] { failToInstall(); }},
+        {"uninstall", [this] { uninstall(); }}};
+    const auto refuse = [this]
+    {
+        SetupHost inUse = m_host;
+        inUse.runsFrom = [](const fs::path&) { return true; };
+        EXPECT_EQ(setAside(m_outer, inUse), SetupExit::Running);
+    };
+    const std::map<std::string, Job> nextJobs = {
+        {"install", [this] { install(); }},
+        {"uninstall", [this] { uninstall(); }},
+        {"failed install", [this] { failToInstall(); }},
+        {"go-back twice",
+         [this]
+         {
+             goBack(m_outer, m_host);
+             goBack(m_outer, m_host);
+         }},
+        {"carry", [this] { carryBack(m_outer, m_host); }},
+        {"remove", [this] { removeInstall(m_outer, m_host); }},
+        {"a refusal, go-back, install",
+         [this, refuse]
+         {
+             refuse();
+             goBack(m_outer, m_host);
+             install();
+         }},
+        {"starting Vestige, go-back",
+         [this]
+         {
+             StopSignal stop;
+             cleanupAfterUpdate(InstallKind::WindowsZip, m_app, stop, 0ms);
+             expectNothingLost("starting Vestige");
+             goBack(m_outer, m_host);
+         }}};
+
+#ifdef _WIN32
+    constexpr int STRIDE = 3;  // a minute otherwise; the jobs between them stop at every step
+#else
+    constexpr int STRIDE = 1;
+#endif
+    int firstStep = 0;
+    for (const bool isFirstInstall : {false, true})
+    {
+        for (const auto& [cutName, cutJob] : cutJobs)
+        {
+            for (const auto& [nextName, nextJob] : nextJobs)
+            {
+                bool wasCut = true;
+                for (int step = firstStep++ % STRIDE; wasCut; step += STRIDE)
+                {
+                    startOver(isFirstInstall);
+                    const std::string what = cutName + " cut before change " + std::to_string(step)
+                                           + ", then " + nextName;
+                    int left = step;
+                    m_host.beforeChange = [&left]
+                    {
+                        if (left-- == 0)
+                        {
+                            throw PowerCut();
+                        }
+                    };
+                    try
+                    {
+                        cutJob();
+                        wasCut = false;
+                    }
+                    catch (const PowerCut&)
+                    {
+                    }
+                    m_host.beforeChange = [] {};
+                    expectNothingLost(what);
+                    if (isCompleteInstall(m_app))
+                    {
+                        // The user starts what is there and works on.
+                        write(m_app / "assets/prefabs/new.json", "my newest file");
+                        m_mine.insert("my newest file");
+                    }
+                    nextJob();
+                    expectNothingLost(what);
+                    // Whatever happened, the next install works.
+                    install();
+                    expectNothingLost(what + ", then install");
+                    EXPECT_EQ(read(m_app / "vestige.exe"), "program 2") << what;
+                    if (!isFirstInstall)
+                    {
+                        EXPECT_EQ(read(m_app / HEBREW_NAME), "my chair") << what;
+                        EXPECT_EQ(read(m_app / "assets/prefabs/lamp.json"), "my lamp") << what;
+                    }
+                    if (HasFailure())
+                    {
+                        FAIL() << what;
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------ refusals
@@ -373,7 +727,7 @@ TEST_F(SetupFoldersTest, AnEmptyAppOrOneWithoutAManifestIsVestiges_INV14)
     fs::create_directories(m_app);
     EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
-    EXPECT_TRUE(exists(m_app));
+    EXPECT_FALSE(exists(m_app)) << "an empty folder is no version";
 
     write(m_app / "vestige.exe", "an old version");
     EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Done);
@@ -403,20 +757,136 @@ TEST_F(SetupFoldersTest, ARunningProgramInAppIsFound)
     std::thread running([&command]() { EXPECT_EQ(std::system(command.c_str()), 0); });
 #endif
     const auto end = std::chrono::steady_clock::now() + 4s;
-    while (!anyProcessRunsFrom(m_app) && std::chrono::steady_clock::now() < end)
+    while (anyProcessRunsFrom(m_app) != true && std::chrono::steady_clock::now() < end)
     {
         std::this_thread::sleep_for(20ms);
     }
     copyVersion(m_outer / "app.old", "0");
-    EXPECT_FALSE(anyProcessRunsFrom(m_old));
+    EXPECT_EQ(anyProcessRunsFrom(m_old), false);
     const auto before = contentsOf(m_outer);
     EXPECT_EQ(runSetupVerb("set-aside", m_outer), SetupExit::Running);
     EXPECT_EQ(contentsOf(m_outer), before);
+    // Renamed under it, a program is still found, by its old name on Windows.
+    fs::rename(m_app, m_outer / "moved");
+    EXPECT_TRUE(anyProcessRunsFrom(m_app) == true
+                || anyProcessRunsFrom(m_outer / "moved") == true);
     running.join();
-    EXPECT_FALSE(anyProcessRunsFrom(m_app));
+    EXPECT_EQ(anyProcessRunsFrom(m_app), false);
+    EXPECT_EQ(anyProcessRunsFrom(m_outer / "moved"), false);
+}
+
+TEST_F(SetupFoldersTest, WhatRunsUnknownIsAFailureNotAPermission)
+{
+    copyVersion(m_app, "1");
+    const auto before = contentsOf(m_outer);
+    m_host.runsFrom = [](const fs::path&) { return std::nullopt; };
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Failed);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
+TEST_F(SetupFoldersTest, ThePreviousVersionRunningRefusesToo)
+{
+    copyVersion(m_app, "2");
+    copyVersion(m_old, "1");
+    const auto before = contentsOf(m_outer);
+    m_host.runsFrom = [this](const fs::path& folder) { return folder == m_old; };
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Running);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
+TEST_F(SetupFoldersTest, AProgramStartedDuringTheRenameUndoesIt)
+{
+    copyVersion(m_app, "2");
+    copyVersion(m_old, "1");
+    const auto before = contentsOf(m_outer);
+    m_host.runsFrom = [this](const fs::path& folder) { return folder == m_app && !exists(m_app); };
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Running);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
+TEST_F(SetupFoldersTest, AnUpdateInProgressRefuses)
+{
+    copyVersion(m_app, "1");
+    write(m_outer / "app.update-0.2.0/vestige/vestige.exe", "program 2");
+    const auto before = contentsOf(m_outer);
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Running);
+    EXPECT_EQ(contentsOf(m_outer), before);
+    fs::last_write_time(m_outer / "app.update-0.2.0", fs::file_time_type::clock::now() - 1h);
+    EXPECT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+}
+
+TEST_F(SetupFoldersTest, AnotherProgramsOldFolderIsLeftAlone_INV14)
+{
+    for (const char* name : {"app.old", "app.old-kept-1"})
+    {
+        copyVersion(m_app, "1");
+        write(m_outer / name / "letters.txt", "not Vestige's");
+        const auto before = contentsOf(m_outer);
+        EXPECT_EQ(setAside(m_outer, m_host), SetupExit::NotVestige) << name;
+        EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done) << name;
+        EXPECT_EQ(contentsOf(m_outer), before) << name;
+        fs::remove_all(m_outer);
+    }
+}
+
+TEST_F(SetupFoldersTest, NoVerbTouchesAnotherProgramsFolders_INV14)
+{
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "1");
+    write(m_outer / "app.old-kept-1/letters.txt", "not Vestige's");
+    write(m_outer / "app.old-done-1/letters.txt", "not Vestige's");
+    write(m_outer / "app.update-notes.txt", "a file, not a folder");
+    EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(exists(m_app / "letters.txt"));
+    ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
+    fs::rename(m_app, m_old);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Done);
+    EXPECT_TRUE(exists(m_outer / "app.old-kept-1/letters.txt"));
+    EXPECT_TRUE(exists(m_outer / "app.old-done-1/letters.txt"));
+    EXPECT_TRUE(exists(m_outer / "app.update-notes.txt"));
+    EXPECT_FALSE(exists(m_old));
 }
 
 #ifdef _WIN32
+// Windows opens no path of 260 characters or more here, and "app.old" is longer
+// than "app". The file cannot be copied then, but it must not be lost.
+TEST_F(SetupFoldersTest, AFileWhosePathGrowsTooLongIsNotLost)
+{
+    copyVersion(m_app, "1");
+    const std::size_t room = 258 - (m_app / "assets/prefabs/").native().size();
+    const fs::path relative = fs::path("assets/prefabs") / std::wstring(room, L'x');
+    write(m_app / relative, "my long name");
+    ASSERT_EQ(read(m_app / relative), "my long name");
+
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    const fs::path inOld = L"\\\\?\\" + (m_old / relative).make_preferred().native();
+    const SetupExit carried = carryBack(m_outer, m_host);
+    EXPECT_TRUE(read(m_app / relative) == "my long name" || carried == SetupExit::Failed);
+    EXPECT_EQ(read(inOld), "my long name");
+
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesNotCopied);
+    std::error_code ec;
+    fs::remove(L"\\\\?\\" + (m_outer / "app.old-kept-1" / relative).make_preferred().native(), ec);
+    EXPECT_FALSE(ec);
+}
+
+// A virus scanner reads the new file for a moment.
+TEST_F(SetupFoldersTest, AMarkHeldOpenForAMomentIsStillDeleted)
+{
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "1");
+    m_host.patience = 5s;
+    const HANDLE mark = ::CreateFileW((m_outer / SET_ASIDE_MARKER_NAME).c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(mark, INVALID_HANDLE_VALUE);
+    std::thread closing([mark] { std::this_thread::sleep_for(300ms); ::CloseHandle(mark); });
+    EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(isMarked());
+    closing.join();
+}
+
 TEST_F(SetupFoldersTest, AnOpenFileInAppRefusesAndPutsTheOlderFolderBack)
 {
     copyVersion(m_app, "2");
@@ -439,6 +909,9 @@ TEST_F(SetupFoldersTest, ARelativePathOrAnUnknownVerbTouchesNothing)
         EXPECT_EQ(runSetupVerb(verb, fs::path(), m_host), SetupExit::Failed) << verb;
     }
     EXPECT_FALSE(exists(relative));
+    // What a caller's "X\" --quiet turns into.
+    EXPECT_EQ(runSetupVerb("set-aside", m_outer.native() + fs::path("\" --quiet").native(), m_host),
+              SetupExit::Failed);
     EXPECT_EQ(runSetupVerb("delete", m_outer, m_host), SetupExit::Failed);
     EXPECT_FALSE(exists(m_outer));
 }
@@ -449,6 +922,7 @@ TEST_F(SetupFoldersTest, AnUninstallWithoutUserFilesLeavesNothing)
 {
     copyVersion(m_app, "1");
     write(m_outer / "app.update-2/half.zip", "a cut-off update");
+    fs::last_write_time(m_outer / "app.update-2", fs::file_time_type::clock::now() - 1h);
     write(m_outer / "app.old-done-4/vestige.exe", "a delete cut short");
 
     ASSERT_EQ(runSetupVerb("set-aside", m_outer, m_host), SetupExit::Done);
@@ -463,7 +937,7 @@ TEST_F(SetupFoldersTest, AnUninstallLeavesTheUsersFilesForTheNextInstall)
     const std::string manifest = read(m_app / RELEASE_MANIFEST_NAME);
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    EXPECT_EQ(removeInstall(m_outer), SetupExit::FilesLeft);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesLeft);
     EXPECT_EQ(contentsOf(m_outer),
               (std::map<fs::path, std::string>{
                   {"app", "(folder)"},
@@ -476,7 +950,7 @@ TEST_F(SetupFoldersTest, AnUninstallLeavesTheUsersFilesForTheNextInstall)
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     copyVersion(m_app, "2");
-    ASSERT_EQ(carryBack(m_outer), SetupExit::Done);
+    ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(read(m_app / HEBREW_NAME), "my chair");
     EXPECT_EQ(read(m_app / "your-files-from-1/assets/textures/wood.png"), "my wood");
 }
@@ -492,7 +966,7 @@ TEST_F(SetupFoldersTest, AnUninstallKeepsAFolderItCouldNotCopyFrom)
         {
             GTEST_SKIP() << "this account reads every file";
         }
-        EXPECT_EQ(removeInstall(m_outer), SetupExit::FilesNotCopied);
+        EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesNotCopied);
     }
     EXPECT_EQ(read(m_old / HEBREW_NAME), "my chair");
     EXPECT_EQ(read(m_app / "assets/textures/wood.png"), "my wood");
@@ -509,7 +983,7 @@ TEST_F(SetupFoldersTest, AnUninstallComparesAHalfMadeCopyWithAWholeOne)
     write(m_app / "assets/textures/wood.png", "shipped wood");
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     ASSERT_TRUE(exists(m_outer / "app.old-kept-1"));
-    EXPECT_EQ(removeInstall(m_outer), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Done);
     EXPECT_FALSE(exists(m_outer));
 }
 
@@ -518,7 +992,7 @@ TEST_F(SetupFoldersTest, RemovingWithoutSettingAsideChangesNothing)
     copyVersion(m_app, "2");
     copyVersion(m_old, "1");
     const auto before = contentsOf(m_outer);
-    EXPECT_EQ(removeInstall(m_outer), SetupExit::Failed);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed);
     EXPECT_EQ(contentsOf(m_outer), before);
 }
 
@@ -531,7 +1005,7 @@ TEST_F(SetupFoldersTest, ALinkInAppIsMovedNeverFollowed)
     linkFolder(m_app / "assets/linked", m_root / "library");
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    EXPECT_EQ(removeInstall(m_outer), SetupExit::FilesLeft);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesLeft);
     EXPECT_FALSE(exists(m_old));
     EXPECT_FALSE(isRealFolder(m_app / "assets/linked"));
     EXPECT_EQ(read(m_app / "assets/linked/big.glb"), "the user's own library");
@@ -540,6 +1014,31 @@ TEST_F(SetupFoldersTest, ALinkInAppIsMovedNeverFollowed)
     linkFolder(m_app / "linked", m_root / "library");
     EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
+}
+
+// Its place in the new version is taken by something else.
+TEST_F(SetupFoldersTest, ALinkThatCannotBeMadeAgainIsNotForgotten)
+{
+    write(m_root / "library/big.glb", "the user's own library");
+    copyVersion(m_app, "1");
+    linkFolder(m_app / "linked", m_root / "library");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    write(m_app / "linked", "a file of the new version");
+    EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Failed);
+    EXPECT_TRUE(exists(m_old / "linked"));
+}
+
+TEST_F(SetupFoldersTest, ALinkIsMadeAgainInTheNewVersion)
+{
+    write(m_root / "library/big.glb", "the user's own library");
+    copyVersion(m_app, "1");
+    linkFolder(m_app / "linked", m_root / "library");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(isRealFolder(m_app / "linked"));
+    EXPECT_EQ(read(m_app / "linked/big.glb"), "the user's own library");
 }
 
 TEST_F(SetupFoldersTest, AMarkThatIsALinkIsNotWrittenThrough)

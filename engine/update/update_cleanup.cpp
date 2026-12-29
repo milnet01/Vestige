@@ -27,6 +27,15 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     {
         return;
     }
+    // The Windows installers' mark (setup_folders.h). They put Vestige in `app`.
+    const fs::path outer = installDir.parent_path();
+    const bool isMarked =
+        installDir.filename() == "app" && readSetAsideMark(outer) != SetAsideMark::None;
+    if (isMarked && !isCompleteInstall(installDir))
+    {
+        Logger::warning("Setup was cut off; run it again to finish installing Vestige");
+        return;
+    }
     deleteDoneFolders(installDir, stop);
 
     std::vector<std::pair<fs::path, CarryPlan>> carried;
@@ -57,6 +66,10 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     }
     std::error_code ec;
     fs::remove_all(tempDir, ec);
+    if (isMarked && !stop.requested())
+    {
+        clearSetAsideMark(outer, std::chrono::seconds(1));
+    }
 
     if (carried.empty() || !stop.waitFor(watchTime))
     {
@@ -64,7 +77,10 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     }
     for (const auto& [oldDir, plan] : carried)
     {
-        carryLinks(plan, oldDir, installDir);
+        if (!carryLinks(plan, oldDir, installDir))
+        {
+            continue;  // carryLinks has logged it; the next start tries again
+        }
         if (!renameToDone(oldDir, installDir))
         {
             Logger::warning("Update: the previous version's folder is in use; the next start"

@@ -63,5 +63,11 @@ std::filesystem::path getConfigFile(const std::string& filename);
 /// started in.
 std::filesystem::path getRunFilesDir(std::string_view packageStamp);
 
+/// @brief `<runFilesDir>/logs` as text for Logger::openLogFile(). Just `logs`,
+///        in the folder the program was started in, for a name Windows cannot
+///        give as text (its older versions know only one language's letters):
+///        std::filesystem throws there, and logging must not stop the start.
+std::string getLogDir(const std::filesystem::path& runFilesDir);
+
 } // namespace ConfigPath
 } // namespace Vestige

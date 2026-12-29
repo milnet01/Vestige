@@ -279,7 +279,7 @@ Engine::~Engine()
 
 bool Engine::initialize(const EngineConfig& config)
 {
-    Logger::openLogFile((ConfigPath::getRunFilesDir(VESTIGE_PACKAGE) / "logs").string());
+    Logger::openLogFile(ConfigPath::getLogDir(ConfigPath::getRunFilesDir(VESTIGE_PACKAGE)));
     Logger::info(std::string("=== Vestige Engine v") + VESTIGE_ENGINE_VERSION + " ===");
     Logger::info("Initializing engine...");
 

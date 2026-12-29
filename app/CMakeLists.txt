@@ -32,7 +32,9 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
-        ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp)
+        ${CMAKE_SOURCE_DIR}/engine/utils/atomic_write.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp
+        ${CMAKE_SOURCE_DIR}/cmake/utf8_code_page.manifest)
     target_include_directories(vestige-setup-helper PRIVATE ${CMAKE_SOURCE_DIR}/engine)
     set_target_properties(vestige-setup-helper PROPERTIES
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
