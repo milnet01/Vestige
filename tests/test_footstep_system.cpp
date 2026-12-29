@@ -86,10 +86,11 @@ TEST(StrideAccumulator, CadenceTracksDistanceWithoutDrift)
 {
     // At constant speed, step count must match total distance / stride to
     // within one step — the carried remainder keeps cadence from drifting as
-    // the per-frame overshoot would otherwise accumulate or be discarded.
+    // the per-frame overshoot would otherwise accumulate or be discarded. At
+    // 0.3 m a frame and 1.39 m a stride, discarding it would cost nine steps.
     constexpr float speed = 3.0f;
-    constexpr float seconds = 10.0f;
-    constexpr float dt = 1.0f / 120.0f;
+    constexpr float seconds = 60.0f;
+    constexpr float dt = 0.1f;
     const int steps = countSteps(speed, seconds, dt);
     const float ideal = (speed * seconds) / strideLengthMeters(speed);
     EXPECT_NEAR(static_cast<float>(steps), ideal, 1.0f);

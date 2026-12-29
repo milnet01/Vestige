@@ -137,9 +137,18 @@ TEST(ScenePlayback, LeavingPlayStopsSoundsAndRearmsAutoPlay_EditSilence)
     rig.audio.update(1.0f / 60.0f);
     ASSERT_TRUE(rig.playing());
 
+    // The sources themselves: the tracker forgets the first and never knew the
+    // second. It loops so that it cannot end by itself during the test.
+    AudioEngine& audio = rig.audio.getAudioEngine();
+    const unsigned int autoPlayed = rig.audio.activeSources().at(rig.entityId).source;
+    const unsigned int untracked = audio.playSound2D(
+        rig.wav.string(), 1.0f, AudioBus::Sfx, SoundPriority::Normal, /*loop*/ true);
+    ASSERT_TRUE(audio.isSourcePlaying(untracked));
+
     announce(rig.engine, false);
     EXPECT_FALSE(rig.tracked()) << "the start tracker kept the stopped source";
-    EXPECT_FALSE(rig.playing());
+    EXPECT_FALSE(audio.isSourcePlaying(autoPlayed));
+    EXPECT_FALSE(audio.isSourcePlaying(untracked)) << "a sound no entity owns played on";
     rig.audio.update(1.0f / 60.0f);
     EXPECT_FALSE(rig.tracked());
 
