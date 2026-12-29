@@ -453,14 +453,15 @@ TEST_F(TerrainShadowCastTest, OnlyGroundSteeperThanTheSunIsDrawnIntoTheShadowMap
     const glm::vec3 lowSun = m_data.directionalLight.direction;
     const glm::vec3 setSun(lowSun.x, 0.1f, 0.0f);  // shining up from below the horizon
 
-    shapeGround([](float, float) { return 20.0f; });
+    shapeGround([](float, float) { return 0.0f; });
     EXPECT_TRUE(nodes(lowSun).empty()) << "a flat map shades nothing";
     EXPECT_FALSE(nodes(setSun).empty()) << "a set sun is behind the ground";
 
     // One 45 degree ridge along x = 30, on ground that rises more gently than
     // the 20 degree sun.
     shapeGround([](float x, float)
-                { return 0.2f * x * 0.5f + 5.0f * std::max(0.0f, 1.0f - std::abs(x - 30.0f) / 5.0f); });
+                { return 0.1f * (x - 256.0f)
+                         + 5.0f * std::max(0.0f, 1.0f - std::abs(x - 30.0f) / 5.0f); });
     const auto selected = nodes(lowSun);
     EXPECT_FALSE(selected.empty());
     for (const TerrainDrawNode& node : selected)
@@ -469,4 +470,58 @@ TEST_F(TerrainShadowCastTest, OnlyGroundSteeperThanTheSunIsDrawnIntoTheShadowMap
     }
     EXPECT_TRUE(nodes(glm::normalize(glm::vec3(0.1f, -1.0f, 0.0f))).empty())
         << "no ground is steeper than a sun overhead";
+}
+
+// Ground beyond the map lies at y = 0, so a plateau's cut edge shades it.
+TEST_F(TerrainShadowCastTest, APlateauShadesTheGroundBeyondTheMap_1630)
+{
+    constexpr float TOP = 20.0f;
+    shapeGround([](float, float) { return TOP; });
+    const glm::mat4 everything = glm::ortho(-1000.0f, 1000.0f, -1000.0f, 1000.0f, -1000.0f, 1000.0f)
+                               * glm::lookAt(glm::vec3(128.0f, 100.0f, 128.0f), glm::vec3(128.0f, 0.0f, 128.0f),
+                                             glm::vec3(0.0f, 0.0f, 1.0f));
+    const float climb = std::tan(glm::radians(20.0f));
+    const float end = m_terrain.getWorldWidth();
+    const glm::vec2 suns[] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.6f, -0.8f}};
+    for (const glm::vec2& travel : suns)
+    {
+        std::vector<TerrainDrawNode> selected;
+        m_terrain.selectShadowNodes(glm::vec3(128.0f, 25.0f, 128.0f), everything,
+                                    glm::vec3(travel.x, -climb, travel.y), selected);
+        int throughTheTop = 0;
+        for (float x = -60.0f; x <= end + 60.0f; x += 7.0f)
+        {
+            for (float z = -60.0f; z <= end + 60.0f; z += 7.0f)
+            {
+                const auto isOnMap = [end](const glm::vec2& at)
+                { return at.x >= 0.0f && at.x <= end && at.y >= 0.0f && at.y <= end; };
+                if (isOnMap(glm::vec2(x, z)))
+                {
+                    continue;
+                }
+                // Where a ray from the ground out here to the sun passes the top's height.
+                const glm::vec2 top = glm::vec2(x, z) - travel * (TOP / climb);
+                if (!isOnMap(top))
+                {
+                    continue;
+                }
+                ++throughTheTop;
+                const bool isDrawn = std::any_of(selected.begin(), selected.end(),
+                    [&top](const TerrainDrawNode& node)
+                    {
+                        const glm::vec2 from(node.worldOffset);
+                        return top.x >= from.x && top.x <= from.x + node.scale
+                            && top.y >= from.y && top.y <= from.y + node.scale;
+                    });
+                EXPECT_TRUE(isDrawn) << "no shadow at " << x << ", " << z;
+            }
+        }
+        EXPECT_GT(throughTheTop, 50);
+        float area = 0.0f;
+        for (const TerrainDrawNode& node : selected)
+        {
+            area += node.scale * node.scale;
+        }
+        EXPECT_LT(area, 0.75f * end * end) << "the middle of the plateau is drawn too";
+    }
 }

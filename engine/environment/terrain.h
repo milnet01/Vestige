@@ -233,7 +233,9 @@ public:
     ///        between the sun and the cascade, are among them. Nodes nowhere
     ///        as steep as the sunlight are left out: the sun's rays climb away
     ///        from them faster than their ground does, so they cannot shade
-    ///        anything on or above the ground.
+    ///        anything on or above the ground. Kept all the same is ground near
+    ///        the map's edge that is high enough to shade the lower ground
+    ///        beyond, which lies at y = 0 as in groundHeightAt().
     /// @param lightSpaceMatrix The cascade's light-space view-projection.
     /// @param lightDirection The way the sunlight travels.
     void selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lightSpaceMatrix,
@@ -394,13 +396,24 @@ private:
     /// Sets a leaf node's height range and steepest slope by reading every texel it covers.
     void scanNodeHeights(CDLODNode& node) const;
 
+    /// The sun's rays, for telling which ground can cast a shadow.
+    struct SunRays
+    {
+        float climb;       ///< Rise over run towards the sun; negative below the horizon.
+        glm::vec2 travel;  ///< The way the light travels over x and z, length 1 or 0.
+    };
+
+    /// @brief Whether @a node can shade anything on or above the ground, on the
+    ///        map or beyond its edge.
+    bool canCastShadow(const CDLODNode& node, const SunRays& sun) const;
+
     /// @brief Recursive CDLOD node selection.
-    /// @param minSlope Nodes whose steepest slope is below this are left out.
+    /// @param sun Given for a shadow map: nodes that cannot cast are left out.
     void selectNode(int nodeIdx, const glm::vec3& cameraPos,
                     const FrustumPlanes& frustum,
                     std::vector<TerrainDrawNode>& outNodes,
                     float lodRangeScale,
-                    float minSlope) const;
+                    const SunRays* sun) const;
 
     /// @brief Converts world XZ to heightmap texel coordinates (fractional).
     void worldToTexel(float worldX, float worldZ, float& tx, float& tz) const;

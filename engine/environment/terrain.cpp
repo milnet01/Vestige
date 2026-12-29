@@ -332,7 +332,7 @@ void Terrain::selectNodes(const Camera& camera, float aspectRatio,
                         * camera.getViewMatrix();
     FrustumPlanes frustum = extractFrustumPlanes(cullingVP);
 
-    selectNode(m_rootNode, camera.getPosition(), frustum, outNodes, lodRangeScale, 0.0f);
+    selectNode(m_rootNode, camera.getPosition(), frustum, outNodes, lodRangeScale, nullptr);
 }
 
 void Terrain::selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lightSpaceMatrix,
@@ -349,24 +349,55 @@ void Terrain::selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lig
     sides[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
     sides[5] = sides[4];
 
+    const glm::vec2 travel(lightDirection.x, lightDirection.z);
+    const float across = glm::length(travel);
+    const SunRays sun = across > 0.0f
+        ? SunRays{-lightDirection.y / across, travel / across}
+        : SunRays{std::numeric_limits<float>::max(), glm::vec2(0.0f)};
+    selectNode(m_rootNode, cameraPos, sides, outNodes, 1.0f, &sun);
+}
+
+bool Terrain::canCastShadow(const CDLODNode& node, const SunRays& sun) const
+{
     // Walk from any point on or above the ground towards the sun. The first
     // ground met rises to meet the ray from below, so it climbs at least as fast
     // as the ray: gentler nodes are never what is met first. This holds for a
-    // sun above the horizon only; below it, no node is left out.
-    const float across = glm::length(glm::vec2(lightDirection.x, lightDirection.z));
-    const float sunSlope = across > 0.0f ? -lightDirection.y / across
-                                         : std::numeric_limits<float>::max();
-    selectNode(m_rootNode, cameraPos, sides, outNodes, 1.0f, sunSlope);
+    // sun above the horizon only; below it, every node counts.
+    if (node.maxSlope >= sun.climb)
+    {
+        return true;
+    }
+
+    // A ray from beyond the map can also come in under the ground's cut edge and
+    // leave through gentle ground. It starts no lower than the ground out there,
+    // so by this node it has climbed at least from that height, over the way
+    // from the edge.
+    constexpr float HEIGHT_BEYOND_THE_MAP = 0.0f;  // as groundHeightAt()
+    float fromEdge = std::numeric_limits<float>::max();
+    const glm::vec2 mapStart(m_config.origin.x, m_config.origin.z);
+    const glm::vec2 mapEnd = mapStart + glm::vec2(getWorldWidth(), getWorldDepth());
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        const float speed = std::abs(sun.travel[axis]);
+        if (speed > 0.0f)
+        {
+            const float gap = sun.travel[axis] > 0.0f
+                ? mapEnd[axis] - (node.center[axis] + node.size)
+                : (node.center[axis] - node.size) - mapStart[axis];
+            fromEdge = std::min(fromEdge, std::max(gap, 0.0f) / speed);
+        }
+    }
+    return (node.maxHeight - HEIGHT_BEYOND_THE_MAP) / sun.climb > fromEdge;
 }
 
 void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
                          const FrustumPlanes& frustum,
                          std::vector<TerrainDrawNode>& outNodes,
                          float lodRangeScale,
-                         float minSlope) const
+                         const SunRays* sun) const
 {
     const CDLODNode& node = m_nodes[static_cast<size_t>(nodeIdx)];
-    if (node.maxSlope < minSlope)
+    if (sun != nullptr && !canCastShadow(node, *sun))
     {
         return;
     }
@@ -418,7 +449,7 @@ void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
         {
             if (node.children[i] >= 0)
             {
-                selectNode(node.children[i], cameraPos, frustum, outNodes, lodRangeScale, minSlope);
+                selectNode(node.children[i], cameraPos, frustum, outNodes, lodRangeScale, sun);
             }
         }
         return;
