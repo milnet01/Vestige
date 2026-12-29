@@ -8,6 +8,7 @@
 #include "editor/editor.h"
 #include "gl_test_fixture.h"
 #include "resource/resource_manager.h"
+#include "scene/entity.h"
 #include "scene/scene.h"
 
 #include <GLFW/glfw3.h>
@@ -122,6 +123,44 @@ TEST_F(EditorFrameGlTest, AModifiedLetterIsNotThePlainShortcut_1571)
     }
     pressG();
     EXPECT_NE(m_editor.isGridVisible(), isShown) << "plain G no longer works";
+}
+
+// Ctrl+H and the like are not H, which hides what is selected.
+TEST_F(EditorFrameGlTest, AModifiedHLeavesTheSelectionShown_1571)
+{
+    Scene scene("Hall");
+    const Entity* lamp = scene.createEntity("Lamp");
+    m_editor.getSelection().select(lamp->getId());
+    const auto frames = [&](int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            m_editor.prepareFrame();
+            m_editor.drawPanels(nullptr, &scene, nullptr, nullptr, nullptr);
+            m_editor.endFrame();
+        }
+    };
+    frames(3);
+    ImGui::SetWindowFocus("Viewport");
+    frames(2);
+    const auto pressH = [&]()
+    {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_H, true);
+        frames(2);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_H, false);
+        frames(2);
+    };
+    for (const ImGuiKey modifier : {ImGuiMod_Ctrl, ImGuiMod_Shift, ImGuiMod_Alt})
+    {
+        ImGui::GetIO().AddKeyEvent(modifier, true);
+        frames(2);
+        pressH();
+        ImGui::GetIO().AddKeyEvent(modifier, false);
+        frames(2);
+        EXPECT_TRUE(lamp->isVisible()) << ImGui::GetKeyName(modifier);
+    }
+    pressH();
+    EXPECT_FALSE(lamp->isVisible()) << "plain H no longer works";
 }
 
 // A minimised window draws nothing, for as long as it stays so.
