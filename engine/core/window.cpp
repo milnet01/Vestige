@@ -309,7 +309,8 @@ void Window::restoreWindowState()
     }
 
     // Apply size first
-    glfwSetWindowSize(m_handle, state->width, state->height);
+    const glm::ivec2 size = sizeToRestore(*state, monitorRects());
+    glfwSetWindowSize(m_handle, size.x, size.y);
     m_restoredState = state;
 
     // Restore the position when the title bar would land on a connected

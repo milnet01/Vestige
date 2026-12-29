@@ -3116,11 +3116,12 @@ void Engine::shutdown()
     m_sceneEnvironmentReset.reset();
 
     // Save window position/size before destroying anything. A size asked for
-    // with --window-size was for this run only.
-    if (m_window && !m_isWindowSizeFromCommandLine)
+    // with --window-size was for this run only. Without a settings editor the
+    // start failed before the settings were read, and the file has to stay as
+    // it is: it records the settings' size beside the window's.
+    if (m_window && m_settingsEditor && !m_isWindowSizeFromCommandLine)
     {
-        const DisplaySettings& display =
-            (m_settingsEditor ? m_settingsEditor->applied() : m_settings).display;
+        const DisplaySettings& display = m_settingsEditor->applied().display;
         m_window->saveWindowState(display.windowWidth, display.windowHeight);
     }
 

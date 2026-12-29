@@ -12,6 +12,7 @@ Usage: missing_scene_fails_unattended.py VESTIGE_BINARY ASSET_DIR WORK_DIR
 Needs a display (ctest runs under xvfb-run in CI).
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -36,6 +37,13 @@ def main() -> int:
     with open(broken, "w", encoding="utf-8") as f:
         f.write("not a scene")
 
+    # The run stops before it reads the settings, so it must not record their size.
+    window = os.path.join(config, "window.json")
+    saved = json.dumps({"width": 1000, "height": 700, "x": 10, "y": 40, "maximized": False,
+                        "settingsWidth": 1600, "settingsHeight": 900})
+    with open(window, "w", encoding="utf-8") as f:
+        f.write(saved)
+
     env = dict(os.environ)
     env["VESTIGE_CONFIG_DIR"] = config
     env["XDG_CONFIG_HOME"] = config
@@ -52,7 +60,11 @@ def main() -> int:
                   " Console ends:")
             print(console[-4000:])
             return 1
-        print(f"{os.path.basename(scene)}: exit code 1")
+        with open(window, encoding="utf-8") as f:
+            if f.read() != saved:
+                print(f"FAIL: {scene}: the run that failed changed the saved window size")
+                return 1
+        print(f"{os.path.basename(scene)}: exit code 1, the window's size kept")
     print("PASS: both runs failed")
     return 0
 

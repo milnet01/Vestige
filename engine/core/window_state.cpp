@@ -91,22 +91,40 @@ bool titleBarOnAMonitor(const WindowState& state, const std::vector<MonitorRect>
     return false;
 }
 
+static bool fitsAMonitor(const WindowState& state, const std::vector<MonitorRect>& monitors)
+{
+    return std::any_of(monitors.begin(), monitors.end(),
+        [&state](const MonitorRect& m) { return state.width <= m.width && state.height <= m.height; });
+}
+
 bool keepsSavedSize(const WindowState& state, int settingsWidth, int settingsHeight,
                     const std::vector<MonitorRect>& monitors)
 {
-    const bool fitsAMonitor = std::any_of(monitors.begin(), monitors.end(),
-        [&state](const MonitorRect& m) { return state.width <= m.width && state.height <= m.height; });
-    if (!fitsAMonitor)
+    const bool hasSettingsSize = state.settingsWidth > 0 && state.settingsHeight > 0;
+    if (hasSettingsSize
+        && (state.settingsWidth != settingsWidth || state.settingsHeight != settingsHeight))
     {
         return false;
     }
-    if (state.settingsWidth > 0 && state.settingsHeight > 0)
+    if (state.maximized)
     {
-        return state.settingsWidth == settingsWidth && state.settingsHeight == settingsHeight;
+        return true;
+    }
+    if (!fitsAMonitor(state, monitors))
+    {
+        return false;
     }
     const bool coversAMonitor = std::any_of(monitors.begin(), monitors.end(),
         [&state](const MonitorRect& m) { return state.width == m.width && state.height == m.height; });
-    return state.maximized || !coversAMonitor;
+    return hasSettingsSize || !coversAMonitor;
+}
+
+glm::ivec2 sizeToRestore(const WindowState& state, const std::vector<MonitorRect>& monitors)
+{
+    const bool takesSettingsSize = !fitsAMonitor(state, monitors)
+        && state.settingsWidth > 0 && state.settingsHeight > 0;
+    return takesSettingsSize ? glm::ivec2(state.settingsWidth, state.settingsHeight)
+                             : glm::ivec2(state.width, state.height);
 }
 
 std::string windowStateText(const WindowState& state)

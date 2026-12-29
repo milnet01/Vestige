@@ -226,7 +226,7 @@ void          SettingsEditor::revert();
 
 **Shutdown (`Engine::shutdown`):**
 
-1. Save window state (position + size, with the size the settings hold; in fullscreen, those of the window before it). A `--window-size` run saves none.
+1. Save window state (position + size, with the size the settings hold; in fullscreen, those of the window before it). A `--window-size` run saves none, nor does a start that failed before the settings were read.
 2. `SystemRegistry::shutdownAll()` then `clear()` — explicitly destroys system instances **while** GL / Window / Renderer are still alive.
 3. Reset engine-owned `unique_ptr` members in reverse construction order.
 4. `EventBus::clearAll()`.

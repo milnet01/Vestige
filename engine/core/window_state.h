@@ -7,6 +7,8 @@
 ///        as plain rectangles.
 #pragma once
 
+#include <glm/vec2.hpp>
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -59,14 +61,20 @@ bool titleBarOnAMonitor(const WindowState& state, const std::vector<MonitorRect>
 /// @brief True when the window opens at the size in @p state, false when it
 ///        takes the settings' size, @p settingsWidth by @p settingsHeight.
 ///
-/// The saved size does not count when it fits none of @p monitors (saved on a
-/// screen that is gone), or when the settings hold another size than they did
-/// when it was written: somebody changed them while the engine was closed. A
+/// The saved size does not count when the settings hold another size than they
+/// did when it was written: somebody changed them while the engine was closed.
+/// Nor does it when it fits none of @p monitors (saved on a screen that is
+/// gone), unless the window was maximised: it is again, whatever the screen
+/// (see sizeToRestore() for the size underneath). A
 /// file without the settings' size counts as unchanged, except that a size
 /// covering a whole monitor and not marked maximised is ignored: older
 /// versions wrote that when they were closed in fullscreen.
 bool keepsSavedSize(const WindowState& state, int settingsWidth, int settingsHeight,
                     const std::vector<MonitorRect>& monitors);
+
+/// @brief The size to give the window at start: the one in @p state, or the
+///        settings' size saved with it when that fits none of @p monitors.
+glm::ivec2 sizeToRestore(const WindowState& state, const std::vector<MonitorRect>& monitors);
 
 /// @brief @p state as the text of window.json.
 std::string windowStateText(const WindowState& state);

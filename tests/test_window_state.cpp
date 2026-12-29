@@ -71,6 +71,14 @@ TEST(WindowState, TheSavedSizeStandsUnlessItNoLongerApplies_1560)
     tooBig.height = 2160;
     EXPECT_FALSE(keepsSavedSize(tooBig, 1600, 900, monitors)) << "its monitor is gone";
     EXPECT_FALSE(keepsSavedSize(saved, 1600, 900, {}));
+    EXPECT_EQ(sizeToRestore(saved, monitors), glm::ivec2(1000, 700));
+
+    WindowState maximised = tooBig;  // on a 4K monitor, unplugged since
+    maximised.maximized = true;
+    EXPECT_TRUE(keepsSavedSize(maximised, 1600, 900, monitors)) << "it came back un-maximised";
+    EXPECT_EQ(sizeToRestore(maximised, monitors), glm::ivec2(1600, 900))
+        << "the size it goes back to is off the screen";
+    EXPECT_FALSE(keepsSavedSize(maximised, 1280, 720, monitors)) << "the settings changed since";
 
     WindowState older;  // a file without the settings' size
     older.width = 1000;
