@@ -620,7 +620,10 @@ TEST_F(GpuClothResetSemantics, ResetBeforeInitIsNoOp)
     GpuClothSimulator sim;
     ASSERT_FALSE(sim.isInitialized());
 
-    EXPECT_NO_THROW(sim.reset());
+    while (glGetError() != GL_NO_ERROR) {}  // an earlier test's
+    sim.reset();
+    EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR))
+        << "reset() wrote to buffers that were never made";
 
     // Still uninitialised — reset() must not have flipped the flag.
     EXPECT_FALSE(sim.isInitialized());

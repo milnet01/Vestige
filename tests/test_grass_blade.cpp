@@ -9,13 +9,25 @@
 /// generator. These tests pin the STATIC blade contract the GLSL must also honour:
 /// the strip endpoints sit on the curve (row 0 = root/P0, tip = P2), the width tapers
 /// monotonically to ~0 at the tip, the base pair spans the seed width, and the tip is a
-/// single point. No GL context — pure math, like the terrain_material_blend parity tests.
+/// single point. The last test draws a blade with the shader itself and compares
+/// every vertex.
 
 #include "environment/grass_blade.h"
+#include "environment/grass_clump.h"
+#include "gl_test_fixture.h"
+#include "lsan_guard.h"
+#include "shader_parity_helpers.h"
+
+#include <glad/gl.h>
 
 #include <gtest/gtest.h>
 
 #include <glm/geometric.hpp>
+#include <glm/mat4x4.hpp>
+
+#include <array>
+#include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -122,4 +134,110 @@ TEST(GrassBlade, RowsAscendFromBaseToTip_G1)
         EXPECT_GT(y, prevY);  // upward Bézier with a positive-height P1
         prevY = y;
     }
+}
+
+class GrassBladeShaderTest : public Vestige::Test::GLTestFixture
+{
+protected:
+    /// Links grass.vert.glsl alone, keeping the v_worldPos of every vertex.
+    static GLuint linkGenerator()
+    {
+        const std::string source = Vestige::Test::readShaderFile("grass.vert.glsl");
+        const char* text = source.c_str();
+        const GLuint shader = glCreateShader(GL_VERTEX_SHADER);
+        glShaderSource(shader, 1, &text, nullptr);
+        glCompileShader(shader);
+        const GLuint program = glCreateProgram();
+        glAttachShader(program, shader);
+        const char* kept = "v_worldPos";
+        glTransformFeedbackVaryings(program, 1, &kept, GL_INTERLEAVED_ATTRIBS);
+        glLinkProgram(program);
+        glDeleteShader(shader);
+        GLint isLinked = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &isLinked);
+        EXPECT_EQ(isLinked, GL_TRUE);
+        return program;
+    }
+
+    template <typename T>
+    static GLuint bufferOf(const std::vector<T>& data)
+    {
+        GLuint buffer = 0;
+        glCreateBuffers(1, &buffer);
+        glNamedBufferStorage(buffer, static_cast<GLsizeiptr>(data.size() * sizeof(T)), data.data(),
+                             0);
+        return buffer;
+    }
+};
+
+// A blade close by, in still air and outside any tussock, is the bare generator.
+TEST_F(GrassBladeShaderTest, TheShadersBladeIsTheCpuBlade)
+{
+    const GLuint program = linkGenerator();
+    const auto at = [program](const char* name) { return glGetUniformLocation(program, name); };
+    const glm::mat4 identity(1.0f);
+    glProgramUniformMatrix4fv(program, at("u_viewProjection"), 1, GL_FALSE, &identity[0][0]);
+    glProgramUniformMatrix4fv(program, at("u_view"), 1, GL_FALSE, &identity[0][0]);
+    glProgramUniform1i(program, at("u_segments"), N);
+    glProgramUniform1ui(program, at("u_baseOffset"), 1u);
+    glProgramUniform1f(program, at("u_clumpStrength"), 0.0f);
+    glProgramUniform3f(program, at("u_cameraPos"), 0.0f, 1.0f, 0.0f);
+    glProgramUniform1f(program, at("u_chunkCount"), 1.0f);
+    glProgramUniform1f(program, at("u_lodNearMid"), 20.0f);
+    glProgramUniform1f(program, at("u_lodMidFar"), 40.0f);
+    glProgramUniform1f(program, at("u_lodBandWidth"), 5.0f);
+    glProgramUniform1f(program, at("u_lodNearFrac"), 1.0f);
+    glProgramUniform1f(program, at("u_lodMidFrac"), 0.5f);
+    glProgramUniform1f(program, at("u_lodFarFrac"), 0.2f);
+    glProgramUniform1f(program, at("u_lodCullDist"), 80.0f);
+    glProgramUniform1f(program, at("u_lodRankBand"), 0.1f);
+    glProgramUniform1f(program, at("u_pixelAngle"), 0.0f);
+    glProgramUniform1f(program, at("u_time"), 3.0f);
+    glProgramUniform2f(program, at("u_windDir"), 1.0f, 0.0f);
+    glProgramUniform1f(program, at("u_windStrength"), 0.0f);
+
+    constexpr int VERTICES = 2 * N + 1;
+    const GrassBlade seed = makeSeed();
+    const GLuint blades = bufferOf(std::vector<GrassBlade>{GrassBlade{}, seed});
+    const GLuint clumps = bufferOf(std::vector<GrassClumpGpu>(2));
+    const GLuint captured = bufferOf(std::vector<float>(VERTICES * 3, -1.0f));
+    GLuint vao = 0;
+    glCreateVertexArrays(1, &vao);
+
+    glUseProgram(program);
+    glBindVertexArray(vao);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, blades);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, clumps);
+    glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, captured);
+    glEnable(GL_RASTERIZER_DISCARD);
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;  // llvmpipe JIT
+        glBeginTransformFeedback(GL_POINTS);
+        glDrawArrays(GL_POINTS, 0, VERTICES);
+        glEndTransformFeedback();
+    }
+    glDisable(GL_RASTERIZER_DISCARD);
+    std::array<float, VERTICES * 3> drawn{};
+    glGetNamedBufferSubData(captured, 0, static_cast<GLsizeiptr>(sizeof(drawn)), drawn.data());
+
+    for (int v = 0; v < VERTICES; ++v)
+    {
+        SCOPED_TRACE(v);
+        const size_t i = static_cast<size_t>(v) * 3;
+        const int row = v / 2;  // the odd one out, the tip, is row N
+        const int side = v % 2 == 0 ? -1 : 1;
+        expectVec3Near(glm::vec3(drawn[i], drawn[i + 1], drawn[i + 2]),
+                       grassBladeVertex(seed, row, side, N));
+    }
+
+    glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, 0);
+    glBindVertexArray(0);
+    glUseProgram(0);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(1, &captured);
+    glDeleteBuffers(1, &clumps);
+    glDeleteBuffers(1, &blades);
+    glDeleteProgram(program);
 }

@@ -159,8 +159,8 @@ TEST(InstanceBatchTest, MixedItemsProduceCorrectBatchCount)
 // These two tests pin the batch size against MIN_INSTANCE_BATCH_SIZE — the
 // constant the draw loop consults to choose the instanced vs non-instanced
 // path (renderer.cpp: `count >= MIN_INSTANCE_BATCH_SIZE`). The path itself
-// needs a GL context to exercise, so the closest test-only proxy is the
-// size-vs-threshold comparison against the live constant: if either the
+// needs a GL context: test_renderer_frame_inputs.cpp draws a scene through it.
+// Here the sizes are compared with the live constant: if either the
 // batch size or the threshold value drifts, these fail. (Asserting against a
 // bare literal `2` would silently pass if the constant changed.)
 TEST(InstanceBatchTest, SingleInstanceBelowThreshold)

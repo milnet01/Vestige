@@ -17,6 +17,7 @@
 #include "lsan_guard.h"
 
 #include <glad/gl.h>
+#include <glm/glm.hpp>
 
 #include <cstddef>
 #include <string>
@@ -49,6 +50,27 @@ struct FloatTexture
     ~FloatTexture() { glDeleteTextures(1, &id); }
     FloatTexture(const FloatTexture&) = delete;
     FloatTexture& operator=(const FloatTexture&) = delete;
+    void bind(GLuint unit) const { glBindTextureUnit(unit, id); }
+};
+
+/// @brief A four-channel float texture (GL_RGBA32F), nearest-filtered and
+///        clamped, filled row by row from the bottom row up.
+struct RgbaTexture
+{
+    GLuint id = 0;
+    RgbaTexture(int width, int height, const std::vector<glm::vec4>& texels)
+    {
+        glCreateTextures(GL_TEXTURE_2D, 1, &id);
+        glTextureStorage2D(id, 1, GL_RGBA32F, width, height);
+        glTextureSubImage2D(id, 0, 0, 0, width, height, GL_RGBA, GL_FLOAT, texels.data());
+        glTextureParameteri(id, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(id, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTextureParameteri(id, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(id, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    ~RgbaTexture() { glDeleteTextures(1, &id); }
+    RgbaTexture(const RgbaTexture&) = delete;
+    RgbaTexture& operator=(const RgbaTexture&) = delete;
     void bind(GLuint unit) const { glBindTextureUnit(unit, id); }
 };
 

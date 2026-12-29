@@ -125,13 +125,12 @@ TEST(MemoryTrackerGpu, GpuStatsDefaultToZero)
 TEST(MemoryTrackerGpu, UpdateDoesNotCrash)
 {
     MemoryTracker tracker;
-    // update() reads from sysfs (may or may not exist). The contract under
-    // test is observability — sysfs is read once or not at all on a given
-    // host. Three samples (first read, repeat read, idempotency check) cover
-    // it; 120 reads was just sysfs spam.
-    EXPECT_NO_THROW(tracker.update());
-    EXPECT_NO_THROW(tracker.update());
-    EXPECT_NO_THROW(tracker.update());
+    // Only every GPU_UPDATE_INTERVALth update reads video memory. Twice that
+    // many read it a first time and again, whether or not the host reports any.
+    for (int i = 0; i < 2 * MemoryTracker::GPU_UPDATE_INTERVAL; ++i)
+    {
+        ASSERT_NO_THROW(tracker.update()) << "update " << i;
+    }
 }
 
 // =============================================================================

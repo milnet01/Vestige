@@ -11,10 +11,11 @@
 /// face, so every probe in the SH grid captured the same picture and the
 /// "probe lighting" was one colour everywhere.
 ///
-/// No test here can build a Renderer (it needs a window and a GL context with
-/// the whole asset set), so this reads the source: every `u_view` uniform must
-/// be set from `m_lastView`. `m_lastView` equals the camera's view whenever
-/// there is no override, so nothing legitimate is ruled out.
+/// Most of those paths need a scene of their own to be drawn, so this reads the
+/// source: every `u_view` uniform must be set from `m_lastView`. `m_lastView`
+/// equals the camera's view whenever there is no override, so nothing
+/// legitimate is ruled out. That the override decides what is drawn is tested
+/// on a real frame, in test_renderer_frame_inputs.cpp.
 
 #include <gtest/gtest.h>
 

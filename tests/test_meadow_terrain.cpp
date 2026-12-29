@@ -174,6 +174,29 @@ TEST(ScatterProps, RespectsRegionExclusionDistanceAndRanges)
     }
 }
 
+// Above, no point can leave the region. Here a point moves up to a whole cell
+// from its cell's middle, so about a quarter of the outer ones do on each side.
+TEST(ScatterProps, PointsMovedOutOfTheRegionAreDropped)
+{
+    ScatterParams p = makeScatter();
+    p.regionMin = {-60.0f, -60.0f};
+    p.regionMax = {60.0f, 60.0f};  // ten cells of twelve metres each way
+    p.jitter = 2.0f;
+    p.minDist = 0.0f;
+    p.exclusionRadius = 0.0f;
+    const auto pts = scatterProps(99u, p);
+
+    EXPECT_GT(pts.size(), 50u);
+    EXPECT_LT(pts.size(), 100u) << "control: no point left the region";
+    for (const auto& pt : pts)
+    {
+        EXPECT_GE(pt.x, p.regionMin.x);
+        EXPECT_LE(pt.x, p.regionMax.x);
+        EXPECT_GE(pt.z, p.regionMin.y);
+        EXPECT_LE(pt.z, p.regionMax.y);
+    }
+}
+
 TEST(ScatterProps, DegenerateParamsYieldNoPoints)
 {
     ScatterParams p = makeScatter();

@@ -368,6 +368,12 @@ TEST(ClothSimulator, SphereCollisionPushesParticlesOut)
         float dist = glm::length(pos[i] - center);
         EXPECT_GE(dist, radius - 0.05f) << "Particle " << i << " inside sphere";
     }
+    // Cloth that fell through is outside the sphere too. The four in the middle
+    // of the 4 x 4 grid started over the sphere: it holds them up.
+    for (const uint32_t i : {5u, 6u, 9u, 10u})
+    {
+        EXPECT_GT(pos[i].y, center.y) << "Particle " << i << " fell through the sphere";
+    }
 }
 
 TEST(ClothSimulator, ClearSphereColliders)
@@ -466,17 +472,23 @@ TEST(ClothSimulator, ZeroWindStrengthHasNoEffect)
     cfg.gravity = glm::vec3(0.0f);
     sim.initialize(cfg);
 
-    sim.setWind(glm::vec3(1, 0, 0), 0.0f);
+    // Straight through the flat cloth, the way a wind would move it most.
+    sim.setWind(glm::vec3(0, 1, 0), 0.0f);
 
-    const glm::vec3* before = sim.getPositions();
-    glm::vec3 p0 = before[0];
+    const std::vector<glm::vec3> before(sim.getPositions(),
+                                        sim.getPositions() + sim.getParticleCount());
 
-    sim.simulate(1.0f / 60.0f);
+    // Every wind starts with up to five seconds of calm, then blows for at least one and a half.
+    for (int i = 0; i < 6 * 60; ++i)
+    {
+        sim.simulate(1.0f / 60.0f);
+    }
 
     // With no gravity and no wind, positions shouldn't change
-    EXPECT_NEAR(sim.getPositions()[0].x, p0.x, 0.001f);
-    EXPECT_NEAR(sim.getPositions()[0].y, p0.y, 0.001f);
-    EXPECT_NEAR(sim.getPositions()[0].z, p0.z, 0.001f);
+    for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
+    {
+        EXPECT_LT(glm::distance(sim.getPositions()[i], before[i]), 0.001f) << "Particle " << i;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -874,10 +886,11 @@ TEST(ClothSimulator, CylinderColliderPushesParticlesOut)
     cfg.gravity = glm::vec3(0, -9.81f, 0);
     sim.initialize(cfg);
 
-    // Place a large cylinder at origin
-    glm::vec3 base(0.0f, -5.0f, 0.0f);
+    // Place a large cylinder at origin, deeper than the cloth can fall in the
+    // two seconds below (20 m)
+    glm::vec3 base(0.0f, -50.0f, 0.0f);
     float radius = 2.0f;
-    float height = 10.0f;
+    float height = 60.0f;
     sim.addCylinderCollider(base, radius, height);
 
     // Simulate 120 frames — gravity pulls cloth down and it drapes around cylinder
@@ -889,6 +902,7 @@ TEST(ClothSimulator, CylinderColliderPushesParticlesOut)
     // All non-pinned particles within the cylinder's Y range should be pushed
     // outside its radius in the XZ plane
     const glm::vec3* pos = sim.getPositions();
+    int checked = 0;
     for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
     {
         if (sim.isParticlePinned(i))
@@ -903,10 +917,12 @@ TEST(ClothSimulator, CylinderColliderPushesParticlesOut)
         // Only check particles that are within the cylinder's height range
         if (pos[i].y >= base.y && pos[i].y <= base.y + height)
         {
+            ++checked;
             EXPECT_GE(distXZ, radius - 0.05f)
                 << "Particle " << i << " inside cylinder at XZ dist=" << distXZ;
         }
     }
+    EXPECT_EQ(checked, 16) << "some of the cloth is not beside the cylinder";
 }
 
 // ---------------------------------------------------------------------------

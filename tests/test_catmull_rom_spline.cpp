@@ -119,6 +119,21 @@ TEST(CatmullRomSplineTest, ThreePointsPassesThroughControlPoints)
     EXPECT_NEAR(end.z, 0.0f, 0.01f);
 }
 
+// Half way along the first piece of the same three points, worked out by hand.
+// Straight lines between the points pass every other test here and give 2.5, 2.5.
+TEST(CatmullRomSplineTest, ThreePointsBendBetweenControlPoints)
+{
+    CatmullRomSpline spline;
+    spline.addPoint(glm::vec3(0.0f, 0.0f, 0.0f));
+    spline.addPoint(glm::vec3(5.0f, 0.0f, 5.0f));
+    spline.addPoint(glm::vec3(10.0f, 0.0f, 0.0f));
+
+    const glm::vec3 at = spline.evaluate(0.5f);
+    EXPECT_NEAR(at.x, 2.1875f, 1e-4f);
+    EXPECT_NEAR(at.y, 0.0f, 1e-4f);
+    EXPECT_NEAR(at.z, 2.8125f, 1e-4f);
+}
+
 TEST(CatmullRomSplineTest, ThreePointsSmoothBetweenSegments)
 {
     CatmullRomSpline spline;

@@ -29,22 +29,6 @@ namespace Vestige::Test
 namespace
 {
 
-// Copies one file-scope `const float <name> = ...;` declaration verbatim out of
-// the shader, so the tuning value under test is the shader's own. Empty string +
-// ADD_FAILURE if the declaration is missing.
-std::string extractGlslConstFloat(const std::string& src, const std::string& name)
-{
-    const std::string decl = "const float " + name;
-    const size_t start = src.find(decl);
-    const size_t end = (start == std::string::npos) ? std::string::npos : src.find(';', start);
-    if (end == std::string::npos)
-    {
-        ADD_FAILURE() << "no file-scope '" << decl << " ...;' in scene.frag.glsl";
-        return {};
-    }
-    return src.substr(start, end - start + 1) + "\n";
-}
-
 // The four file-scope consts the helpers reference (design §10.2), read from
 // scene.frag.glsl and prepended so the extracted helper compiles standalone. The
 // CPU mirror in subsurface_math.h holds its own copies, so a shader constant that
@@ -130,24 +114,28 @@ TEST_F(SubsurfaceParityTest, BackScatterMatchesCpuAcrossViewAndThickness)
     ASSERT_TRUE(prog.valid());
 
     const glm::vec3 N(0.0f, 0.0f, 1.0f);
-    const glm::vec3 L(0.0f, 0.0f, 1.0f);
+    const glm::vec3 ahead(0.0f, 0.0f, 1.0f);
+    // The distortion bends the light towards N, which shows only when L is not along N.
+    const glm::vec3 slanted = glm::normalize(glm::vec3(0.6f, 0.0f, 0.8f));
     const glm::vec3 color(0.8f, 0.5f, 0.45f);
     const glm::vec3 radiance(1.2f, 1.1f, 1.0f);
 
-    struct Case { glm::vec3 V; float thickness; const char* name; };
+    struct Case { glm::vec3 V; glm::vec3 L; float thickness; const char* name; };
     const Case cases[] = {
-        {{0.0f, 0.0f, -1.0f}, 0.0f, "backlit-thin"},
-        {{0.0f, 0.0f, -1.0f}, 0.5f, "backlit-medium"},
-        {{0.0f, 0.0f, -1.0f}, 1.0f, "backlit-opaque"},
-        {{0.0f, 0.0f,  1.0f}, 0.0f, "front-lit"},
-        {{0.7f, 0.0f, -0.7f}, 0.2f, "oblique-back"},
+        {{0.0f, 0.0f, -1.0f}, ahead, 0.0f, "backlit-thin"},
+        {{0.0f, 0.0f, -1.0f}, ahead, 0.5f, "backlit-medium"},
+        {{0.0f, 0.0f, -1.0f}, ahead, 1.0f, "backlit-opaque"},
+        {{0.0f, 0.0f,  1.0f}, ahead, 0.0f, "front-lit"},
+        {{0.7f, 0.0f, -0.7f}, ahead, 0.2f, "oblique-back"},
+        {{0.0f, 0.0f, -1.0f}, slanted, 0.0f, "slanted light, seen along N"},
+        {{-0.9f, 0.0f, -0.4f}, slanted, 0.0f, "slanted light, seen from its far side"},
     };
     for (const auto& c : cases)
     {
-        glm::vec4 gpu = prog.run({{"u_V", glm::normalize(c.V)}, {"u_L", L}, {"u_N", N},
+        glm::vec4 gpu = prog.run({{"u_V", glm::normalize(c.V)}, {"u_L", c.L}, {"u_N", N},
                                   {"u_strength", 0.9f}, {"u_thickness", c.thickness},
                                   {"u_color", color}, {"u_radiance", radiance}});
-        glm::vec3 cpu = sssBackScatter(glm::normalize(c.V), L, N, 0.9f, c.thickness, color, radiance);
+        glm::vec3 cpu = sssBackScatter(glm::normalize(c.V), c.L, N, 0.9f, c.thickness, color, radiance);
         EXPECT_NEAR(gpu.r, cpu.x, 1e-5f) << c.name << ".r";
         EXPECT_NEAR(gpu.g, cpu.y, 1e-5f) << c.name << ".g";
         EXPECT_NEAR(gpu.b, cpu.z, 1e-5f) << c.name << ".b";

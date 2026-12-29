@@ -7,8 +7,8 @@
 /// EnvironmentMap's capture and irradiance passes and LightProbe's irradiance
 /// pass all draw the capture cube once per cubemap face through
 /// runIblFacePass. A test shader writes each pixel's view direction, so a
-/// face drawn with the wrong view, a face skipped, or a viewport smaller than
-/// the target all show up in the read-back. An incomplete target must
+/// face drawn with the wrong view, rolled or mirrored, a face skipped, or a
+/// viewport smaller than the target all show up in the read-back. An incomplete target must
 /// report failure.
 #include "gl_test_fixture.h"
 #include "renderer/ibl_prefilter.h"
@@ -138,14 +138,23 @@ std::vector<float> readFace(GLuint cubemap, int face)
     return texels;
 }
 
+/// The direction a sampler reads a face's texel for: the GL specification's
+/// table of cube faces, whose rows run downwards on the four side faces.
+glm::vec3 directionOfTexel(int face, int column, int row)
+{
+    const float s = (static_cast<float>(column) + 0.5f) / static_cast<float>(kRes) * 2.0f - 1.0f;
+    const float t = (static_cast<float>(row) + 0.5f) / static_cast<float>(kRes) * 2.0f - 1.0f;
+    const std::array<glm::vec3, 6> directions = {{
+        {1.0f, -t, -s}, {-1.0f, -t, s}, {s, 1.0f, t}, {s, -1.0f, -t}, {s, -t, 1.0f}, {-s, -t, -1.0f},
+    }};
+    return glm::normalize(directions[static_cast<size_t>(face)]);
+}
+
 } // namespace
 
-TEST_F(IblFacePassTest, EveryFaceIsCoveredAndLooksAlongItsAxis)
+TEST_F(IblFacePassTest, EveryTexelOfEveryFaceLooksWhereASamplerReadsIt)
 {
     // GL cubemap face order: +X, -X, +Y, -Y, +Z, -Z.
-    const std::array<glm::vec3, 6> axes = {{
-        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
-    }};
     const GLuint target = makeCubemap(GL_RGBA16F);
 
     ASSERT_TRUE(runIblFacePass(params(target)));
@@ -153,15 +162,14 @@ TEST_F(IblFacePassTest, EveryFaceIsCoveredAndLooksAlongItsAxis)
     for (int face = 0; face < 6; ++face)
     {
         const auto texels = readFace(target, face);
-        glm::vec3 sum(0.0f);
-        for (size_t i = 0; i < texels.size(); i += 4)
+        for (int texel = 0; texel < kRes * kRes; ++texel)
         {
-            ASSERT_EQ(texels[i + 3], 1.0f) << "face " << face << " texel " << i / 4 << " not drawn";
-            sum += glm::vec3(texels[i], texels[i + 1], texels[i + 2]);
+            const size_t i = static_cast<size_t>(texel) * 4;
+            ASSERT_EQ(texels[i + 3], 1.0f) << "face " << face << " texel " << texel << " not drawn";
+            const glm::vec3 drawn(texels[i], texels[i + 1], texels[i + 2]);
+            ASSERT_LT(glm::distance(drawn, directionOfTexel(face, texel % kRes, texel / kRes)), 0.01f)
+                << "face " << face << " texel " << texel;
         }
-        // The average view direction over a face points along its axis.
-        EXPECT_GT(glm::dot(glm::normalize(sum), axes[static_cast<size_t>(face)]), 0.99f)
-            << "face " << face;
     }
     glDeleteTextures(1, &target);
 }

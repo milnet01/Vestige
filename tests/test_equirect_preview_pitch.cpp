@@ -213,16 +213,19 @@ TEST_F(EquirectPreviewPitchTest, ZeroPitchShowsTheMapUnchanged)
 }
 
 // Yaw still turns the panorama: the centre pixel looks about 11 degrees east
-// of the map's middle, and a 45 degree yaw moves it into the third column.
+// of the map's middle, in the third column, and a quarter turn moves it on by one.
 TEST_F(EquirectPreviewPitchTest, YawTurnsThePanorama)
 {
     GLuint prog = linkPreviewProgram();
     ASSERT_NE(prog, 0u);
-    const auto img = renderPreview(prog, kPi / 4.0f, 0.0f);
+    const auto still = renderPreview(prog, 0.0f, 0.0f);
+    const auto turned = renderPreview(prog, kPi / 2.0f, 0.0f);
     glDeleteProgram(prog);
-    ASSERT_EQ(img.size(), static_cast<size_t>(kTarget) * kTarget);
+    ASSERT_EQ(still.size(), static_cast<size_t>(kTarget) * kTarget);
+    ASSERT_EQ(turned.size(), still.size());
 
-    EXPECT_EQ(texelIndexFrom(pixelAt(img, kTarget / 2, kTarget / 2).r), 3);
+    EXPECT_EQ(texelIndexFrom(pixelAt(still, kTarget / 2, kTarget / 2).r), 3);
+    EXPECT_EQ(texelIndexFrom(pixelAt(turned, kTarget / 2, kTarget / 2).r), 4);
 }
 
 }  // namespace Vestige::Test

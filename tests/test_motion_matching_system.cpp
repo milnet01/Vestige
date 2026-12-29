@@ -351,12 +351,13 @@ TEST_F(MotionMatchingSystemTest, ItWalksUnderAnyParent)
         const glm::vec3 way = figure->getWorldPosition() - from;
         const glm::vec3 facing = facingOf(*figure);
         EXPECT_NEAR(walker->getGroundSpeed(), 1.2f, 0.1f);
-        if (c.turnPerFrame == 0.0f)
-        {
-            EXPECT_NEAR(glm::length(glm::vec2(way.x, way.z)), 1.2f * 3.0f, 0.6f);
-            EXPECT_GT(glm::dot(glm::normalize(glm::vec2(way.x, way.z)), wish), 0.95f);
-            EXPECT_GT(glm::dot(glm::normalize(glm::vec2(facing.x, facing.z)), wish), 0.999f);
-        }
+        EXPECT_NEAR(glm::length(glm::vec2(way.x, way.z)), 1.2f * 3.0f, 0.6f);
+        const float wayAhead = glm::dot(glm::normalize(glm::vec2(way.x, way.z)), wish);
+        const float facingAhead = glm::dot(glm::normalize(glm::vec2(facing.x, facing.z)), wish);
+        // Under a turning parent it steers back all the time, a little late.
+        const bool isCarried = c.turnPerFrame != 0.0f;
+        EXPECT_GT(wayAhead, isCarried ? 0.9f : 0.95f);
+        EXPECT_GT(facingAhead, isCarried ? 0.99f : 0.999f);
         EXPECT_NEAR(glm::length(glm::vec3(figure->getWorldMatrix()[1])),
                     c.scale.y * c.parentScale.y, 1e-3f);
         m_scene->removeEntity(parent->getId());

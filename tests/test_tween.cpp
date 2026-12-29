@@ -93,13 +93,12 @@ TEST(TweenTest, QuatUsesSlerp)
     glm::quat to = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 1, 0));
 
     auto tween = Tween::quatTween(&value, from, to, 1.0f);
-    tween.update(0.5f);
+    // A quarter of the way: half way, a straight blend gives the same turn.
+    tween.update(0.25f);
 
-    // At 50%, should be ~45 degrees around Y
-    glm::quat expected = glm::slerp(from, to, 0.5f);
-    EXPECT_NEAR(glm::dot(value, expected), 1.0f, 0.01f);
-    // Result should be normalized
-    EXPECT_NEAR(glm::length(value), 1.0f, 0.001f);
+    // Around Y, a quarter of 90 degrees. A normalised straight blend gives 21.6.
+    EXPECT_NEAR(glm::degrees(2.0f * std::atan2(value.y, value.w)), 22.5f, 0.01f);
+    EXPECT_NEAR(glm::length(value), 1.0f, 1e-5f);
 }
 
 // ---------------------------------------------------------------------------
@@ -445,8 +444,11 @@ TEST(TweenManagerTest, RemovesFinishedTweens)
     mgr.add(Tween::floatTween(&value, 0.0f, 10.0f, 1.0f));
     EXPECT_EQ(mgr.activeTweenCount(), 1u);
 
+    EXPECT_EQ(mgr.storedTweenCount(), 1u);
+
     mgr.update(1.1f);
     EXPECT_EQ(mgr.activeTweenCount(), 0u);
+    EXPECT_EQ(mgr.storedTweenCount(), 0u) << "the finished tween is still kept";
 }
 
 TEST(TweenManagerTest, CancelTargetRemovesSpecificTweens)

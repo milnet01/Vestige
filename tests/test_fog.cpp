@@ -395,8 +395,10 @@ TEST(Fog, SunInscatterNegativeExponentTreatedAsZero)
     SunInscatterParams s = defaultSun();
     s.exponent = -5.0f;
     // pow(cos, 0) = 1 everywhere in the forward hemisphere — defensive
-    // handling of bad input.
-    const glm::vec3 view(0.0f, 0.0f, -1.0f);
+    // handling of bad input. 60° off the sun: looking into it, any power is 1.
+    const glm::vec3 view(std::sin(60.0f * 3.14159265f / 180.0f),
+                         0.0f,
+                         -std::cos(60.0f * 3.14159265f / 180.0f));
     const glm::vec3 sunDir(0.0f, 0.0f, 1.0f);
     const float lobe = computeSunInscatterLobe(s, view, sunDir, 100.0f);
     EXPECT_NEAR(lobe, 1.0f, kEps);

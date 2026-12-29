@@ -329,6 +329,28 @@ TEST_F(PhysicsConstraintTest, BreakableConstraint)
     EXPECT_FALSE(pc->isEnabled());
 }
 
+// Any break force at all makes a joint breakable, not broken: a strong one holds
+// where the weak one above gives way.
+TEST_F(PhysicsConstraintTest, StrongBreakableConstraintHolds)
+{
+    ConstraintHandle handle = world.addFixedConstraint(bodyA, bodyB);
+    PhysicsConstraint* pc = world.getConstraint(handle);
+    ASSERT_NE(pc, nullptr);
+    pc->setBreakForce(1.0e6f);
+
+    for (int i = 0; i < 60; ++i)
+    {
+        world.update(1.0f / 60.0f);
+        world.checkBreakableConstraints(1.0f / 60.0f);
+    }
+
+    pc = world.getConstraint(handle);
+    ASSERT_NE(pc, nullptr);
+    EXPECT_TRUE(pc->isEnabled());
+    EXPECT_NEAR(glm::distance(world.getBodyPosition(bodyA), world.getBodyPosition(bodyB)),
+                2.0f, 0.05f);
+}
+
 TEST_F(PhysicsConstraintTest, UnbreakableConstraintStaysEnabled)
 {
     ConstraintHandle handle = world.addFixedConstraint(bodyA, bodyB);

@@ -26,11 +26,11 @@
 namespace Vestige::Test
 {
 
-/// @brief Tagged uniform value: float / int / uint / vec2 / vec3 / vec4.
+/// @brief Tagged uniform value: float / int / uint / vec2 / vec3 / vec4 / mat4.
 ///        Avoids forcing every test to specialise a template.
 using UniformValue = std::variant<
     float, int, unsigned int,
-    glm::vec2, glm::vec3, glm::vec4>;
+    glm::vec2, glm::vec3, glm::vec4, glm::mat4>;
 
 using UniformTable = std::unordered_map<std::string, UniformValue>;
 
@@ -96,5 +96,16 @@ std::string readShaderFile(const std::string& basename);
 /// is more expensive than just re-parsing.
 std::string extractGlslFunction(const std::string& src,
                                  const std::string& fnName);
+
+/// @brief Copies one file-scope `const float <name> = ...;` declaration
+///        verbatim out of a GLSL source string, so a test that needs it beside
+///        an extracted function runs with the shader's own value. Empty string +
+///        `ADD_FAILURE` if the declaration is missing.
+std::string extractGlslConstFloat(const std::string& src, const std::string& name);
+
+/// @brief @p src with the declaration `in <type> <name>;` made a uniform, so a
+///        test can give a whole fragment shader the value its vertex shader
+///        would. `ADD_FAILURE` if the declaration is missing.
+std::string withInputAsUniform(std::string src, const std::string& type, const std::string& name);
 
 }  // namespace Vestige::Test

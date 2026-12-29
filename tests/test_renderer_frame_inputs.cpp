@@ -239,6 +239,49 @@ private:
     static inline std::vector<int> s_hasProbe;
 };
 
+/// While alive, counts the indexed draws of many instances at once and of one thing.
+class ScopedIndexedDrawWatch
+{
+public:
+    ScopedIndexedDrawWatch()
+    {
+        s_real = glad_glDrawElements;
+        s_realInstanced = glad_glDrawElementsInstanced;
+        s_single = 0;
+        s_instanceCounts.clear();
+        glad_glDrawElements = draw;
+        glad_glDrawElementsInstanced = drawInstanced;
+    }
+    ~ScopedIndexedDrawWatch()
+    {
+        glad_glDrawElements = s_real;
+        glad_glDrawElementsInstanced = s_realInstanced;
+    }
+    ScopedIndexedDrawWatch(const ScopedIndexedDrawWatch&) = delete;
+    ScopedIndexedDrawWatch& operator=(const ScopedIndexedDrawWatch&) = delete;
+
+    static int single() { return s_single; }
+    static const std::vector<int>& instanceCounts() { return s_instanceCounts; }
+
+private:
+    static void GLAD_API_PTR draw(GLenum mode, GLsizei count, GLenum type, const void* indices)
+    {
+        ++s_single;
+        s_real(mode, count, type, indices);
+    }
+    static void GLAD_API_PTR drawInstanced(GLenum mode, GLsizei count, GLenum type,
+                                           const void* indices, GLsizei instances)
+    {
+        s_instanceCounts.push_back(instances);
+        s_realInstanced(mode, count, type, indices, instances);
+    }
+
+    static inline PFNGLDRAWELEMENTSPROC s_real = nullptr;
+    static inline PFNGLDRAWELEMENTSINSTANCEDPROC s_realInstanced = nullptr;
+    static inline int s_single = 0;
+    static inline std::vector<int> s_instanceCounts;
+};
+
 /// A lit cube at the origin, seen from eight metres.
 class RendererFrameInputsTest : public GLTestFixture
 {
@@ -385,6 +428,72 @@ TEST_F(RendererFrameInputsTest, AReflectionPassLeavesTheEyeTheFogIsMeasuredFrom_
     m_renderer->endFrame(1.0f / 60.0f);
 
     EXPECT_EQ(vec3Uniform("u_fogCameraWorldPos"), m_camera.getPosition());
+}
+
+// 3D_E-0735: a probe's capture is drawn from the probe, not from the camera.
+TEST_F(RendererFrameInputsTest, AViewOverrideDecidesWhatIsDrawn_1724)
+{
+    const Camera lookingAway(glm::vec3(0.0f, 0.0f, 8.0f), 90.0f, 0.0f);
+    for (int frame = 0; frame < Renderer::WARMUP_FRAMES; ++frame)
+    {
+        drawFrame(lookingAway);  // nothing is culled in the first frames
+    }
+    ASSERT_FALSE(m_renderer->isWarmingUp());
+    drawMainPass(lookingAway);  // sets the depth range the passes share
+
+    GLuint colour = 0;
+    glCreateTextures(GL_TEXTURE_2D, 1, &colour);
+    glTextureStorage2D(colour, 1, GL_RGBA16F, kRes, kRes);
+    GLuint depth = 0;
+    glCreateTextures(GL_TEXTURE_2D, 1, &depth);
+    glTextureStorage2D(depth, 1, GL_DEPTH_COMPONENT32F, kRes, kRes);
+    GLuint fbo = 0;
+    glCreateFramebuffers(1, &fbo);
+    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colour, 0);
+    glNamedFramebufferTexture(fbo, GL_DEPTH_ATTACHMENT, depth, 0);
+    ASSERT_EQ(glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER),
+              static_cast<GLenum>(GL_FRAMEBUFFER_COMPLETE));
+
+    const auto depthDrawn = [&](const glm::mat4& view, const glm::mat4& projection)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, kRes, kRes);
+        glDepthMask(GL_TRUE);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        m_renderer->renderScene(m_data, lookingAway, 1.0f, kNoClip, true, view, projection);
+        return centreDepth(depth);
+    };
+    EXPECT_EQ(depthDrawn(glm::mat4(0.0f), glm::mat4(0.0f)), 0.0f)
+        << "control: the camera looks away from the cube";
+    EXPECT_GT(depthDrawn(m_camera.getViewMatrix(), m_camera.getProjectionMatrix(1.0f)), 0.0f)
+        << "the override looks at the cube, and it was not drawn";
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &depth);
+    glDeleteTextures(1, &colour);
+}
+
+// Two alike are drawn as one instanced draw, one alone is not.
+TEST_F(RendererFrameInputsTest, TwoAlikeThingsAreDrawnAtOnce_1724)
+{
+    drawMainPass(m_camera);
+    {
+        const ScopedIndexedDrawWatch watch;
+        drawGeometryOnly(m_camera);
+        EXPECT_EQ(watch.single(), 1);
+        EXPECT_TRUE(watch.instanceCounts().empty());
+    }
+    SceneRenderData::RenderItem second = m_data.renderItems[0];
+    second.worldMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(1.5f, 0.0f, 0.0f));
+    second.entityId = 2;
+    m_data.renderItems.push_back(second);
+    {
+        const ScopedIndexedDrawWatch watch;
+        drawGeometryOnly(m_camera);
+        EXPECT_EQ(watch.single(), 0);
+        EXPECT_EQ(watch.instanceCounts(), std::vector<int>{2});
+    }
 }
 
 TEST_F(RendererFrameInputsTest, AGeometryOnlyPassDoesNotReadTheMainViewsBounceLight_1608)

@@ -252,6 +252,8 @@ TEST(EnvironmentForces, WindForceProportionalToArea)
     glm::vec3 force1 = env.getWindForce(pos, 1.0f, normal);
     glm::vec3 force2 = env.getWindForce(pos, 2.0f, normal);
 
+    // The wind blows along the normal: about 1.4 N on a square metre at 5 m/s.
+    EXPECT_GT(force1.x, 0.5f);
     // Force should scale linearly with area
     EXPECT_NEAR(glm::length(force2), glm::length(force1) * 2.0f, 0.001f);
 }

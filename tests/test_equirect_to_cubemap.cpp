@@ -12,6 +12,7 @@
 #include "lsan_guard.h"
 #include "test_helpers.h"
 
+#include "core/logger.h"
 #include "renderer/equirect_to_cubemap.h"
 #include "renderer/skybox.h"
 
@@ -95,6 +96,43 @@ std::vector<float> readCubemap(GLuint cubemap, int& faceSize)
     return texels;
 }
 
+/// While alive, remembers the cubemap the last compute shader run wrote.
+class ScopedConversionWatch
+{
+public:
+    ScopedConversionWatch()
+    {
+        s_real = glad_glDispatchCompute;
+        s_cubemap = 0;
+        glad_glDispatchCompute = dispatch;
+        Logger::clearEntries();
+    }
+    ~ScopedConversionWatch() { glad_glDispatchCompute = s_real; }
+    ScopedConversionWatch(const ScopedConversionWatch&) = delete;
+    ScopedConversionWatch& operator=(const ScopedConversionWatch&) = delete;
+
+    /// Checks that @p sky shows what the compute shader wrote. Without this the
+    /// tests below pass on the CPU's picture: the sky falls back to it.
+    static void expectShownBy(const Skybox& sky)
+    {
+        EXPECT_NE(s_cubemap, 0) << "no compute shader ran";
+        EXPECT_EQ(static_cast<GLuint>(s_cubemap), sky.getTextureId())
+            << "the sky shows another cubemap than the one the graphics card made";
+        // A cubemap that was given up may leave its name to the CPU's.
+        EXPECT_EQ(Testing::countWarningsContaining("GPU sky conversion failed"), 0u);
+    }
+
+private:
+    static void GLAD_API_PTR dispatch(GLuint x, GLuint y, GLuint z)
+    {
+        glGetIntegeri_v(GL_IMAGE_BINDING_NAME, 0, &s_cubemap);
+        s_real(x, y, z);
+    }
+
+    static inline PFNGLDISPATCHCOMPUTEPROC s_real = nullptr;
+    static inline GLint s_cubemap = 0;
+};
+
 /// Largest difference between the CPU and GPU cubemaps of one image,
 /// relative to the larger of 1 and the CPU value.
 float worstRelativeDifference(const std::string& path, const EquirectToCubemap& converter)
@@ -102,7 +140,11 @@ float worstRelativeDifference(const std::string& path, const EquirectToCubemap& 
     Skybox cpu;
     Skybox gpu;
     EXPECT_TRUE(cpu.loadEquirectangular(path));
-    EXPECT_TRUE(gpu.loadEquirectangular(path, &converter));
+    {
+        const ScopedConversionWatch watch;
+        EXPECT_TRUE(gpu.loadEquirectangular(path, &converter));
+        watch.expectShownBy(gpu);
+    }
 
     int cpuSize = 0;
     int gpuSize = 0;
@@ -191,7 +233,11 @@ TEST_F(EquirectToCubemapTest, GpuClampsTheSunToTheHalfFloatRange)
     ScopedLeakCheckDisable noLeakTracking;  // llvmpipe JIT
     const std::string path = writeHdrSky(64, 32, true);
     Skybox gpu;
-    ASSERT_TRUE(gpu.loadEquirectangular(path, &m_converter));
+    {
+        const ScopedConversionWatch watch;
+        ASSERT_TRUE(gpu.loadEquirectangular(path, &m_converter));
+        watch.expectShownBy(gpu);
+    }
     std::filesystem::remove(path);
 
     int faceSize = 0;
