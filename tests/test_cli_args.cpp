@@ -85,6 +85,25 @@ TEST(CliArgs, MaterialAndBiblicalAreIndependentFlags)
     EXPECT_TRUE(r.config.biblicalDemo);
 }
 
+// --- --street-demo (3D_E-1843) ----------------------------------------------
+
+TEST(CliArgs, StreetDemoTakesTheNumberOfPeople_1843)
+{
+    EXPECT_FALSE(run({}).config.streetDemoPeople);
+    EXPECT_EQ(run({"--street-demo"}).config.streetDemoPeople,
+              Vestige::EngineConfig::DEFAULT_STREET_PEOPLE);
+    EXPECT_EQ(run({"--street-demo=0"}).config.streetDemoPeople, 0);
+    EXPECT_EQ(run({"--street-demo=40"}).config.streetDemoPeople, 40);
+    for (const char* bad : {"--street-demo=", "--street-demo=-1", "--street-demo=201",
+                            "--street-demo=4x", "--street-demo= 4",
+                            "--street-demo=99999999999999"})
+    {
+        const auto r = run({bad});
+        EXPECT_FALSE(r.ok) << bad;
+        EXPECT_EQ(r.exitCode, 2) << bad;
+    }
+}
+
 // --- --profile-log ----------------------------------------------------------
 
 TEST(CliArgs, ProfileLogBareUsesNonEmptySentinel)
