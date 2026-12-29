@@ -12,6 +12,7 @@
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
 #include "renderer/camera.h"
+#include "renderer/dynamic_mesh.h"
 #include "renderer/light_probe_manager.h"
 #include "renderer/material.h"
 #include "renderer/mesh.h"
@@ -176,6 +177,34 @@ private:
     static inline int s_draws = 0;
     static inline float s_depthRead = -1.0f;
     static inline GLint s_target = -1;
+};
+
+/// While alive, lists the irradiance cube every indexed draw had for its probe.
+class ScopedProbeDrawWatch
+{
+public:
+    ScopedProbeDrawWatch()
+    {
+        s_real = glad_glDrawElements;
+        s_probes.clear();
+        glad_glDrawElements = draw;
+    }
+    ~ScopedProbeDrawWatch() { glad_glDrawElements = s_real; }
+    ScopedProbeDrawWatch(const ScopedProbeDrawWatch&) = delete;
+    ScopedProbeDrawWatch& operator=(const ScopedProbeDrawWatch&) = delete;
+
+    static const std::vector<int>& probes() { return s_probes; }
+
+private:
+    static void GLAD_API_PTR draw(GLenum mode, GLsizei count, GLenum type, const void* indices)
+    {
+        // u_probeIrradianceMap is unit 10.
+        s_probes.push_back(boundTexture(10, GL_TEXTURE_BINDING_CUBE_MAP));
+        s_real(mode, count, type, indices);
+    }
+
+    static inline PFNGLDRAWELEMENTSPROC s_real = nullptr;
+    static inline std::vector<int> s_probes;
 };
 
 /// A lit cube at the origin, seen from eight metres.
@@ -476,4 +505,56 @@ TEST_F(RendererFrameInputsTest, ASecondBakeStartsWithATextureOnEverySampler_1652
         EXPECT_NE(boundTexture(SHProbeGrid::FIRST_TEXTURE_UNIT + i, GL_TEXTURE_BINDING_3D), 0)
             << "unit " << SHProbeGrid::FIRST_TEXTURE_UNIT + i;
     }
+}
+
+TEST_F(RendererFrameInputsTest, EveryDrawnItemGetsTheProbeThatCoversIt_1610)
+{
+    LightProbeManager* probes = m_renderer->getLightProbeManager();
+    const glm::vec3 left(-8.0f, 0.0f, 0.0f);
+    const glm::vec3 right(8.0f, 0.0f, 0.0f);
+    GLuint surroundings = 0;
+    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &surroundings);
+    glTextureStorage2D(surroundings, 1, GL_RGBA16F, 4, 4);
+    for (const glm::vec3& place : {left, right})
+    {
+        const int probe = probes->addProbe(place, AABB{place - 4.0f, place + 4.0f});
+        probes->generateProbe(probe, surroundings);
+        ASSERT_TRUE(probes->getProbe(probe)->isReady());
+    }
+    glDeleteTextures(1, &surroundings);
+
+    m_data.hasDirectionalLight = false;  // no shadow draws among those watched
+    const auto itemAt = [&](const glm::vec3& place)
+    {
+        SceneRenderData::RenderItem item = m_data.renderItems[0];
+        item.worldMatrix = glm::translate(glm::mat4(1.0f), place);
+        item.worldBounds = AABB{place - 0.5f, place + 0.5f};
+        return item;
+    };
+    m_data.renderItems = {itemAt(right)};
+    DynamicMesh cloth;
+    std::vector<Vertex> corners(3);
+    corners[1].position = glm::vec3(1.0f, 0.0f, 0.0f);
+    corners[2].position = glm::vec3(0.0f, 1.0f, 0.0f);
+    cloth.create(corners, {0, 1, 2});
+    SceneRenderData::ClothRenderItem clothItem{};
+    clothItem.mesh = &cloth;
+    clothItem.material = &m_material;
+    clothItem.worldMatrix = glm::translate(glm::mat4(1.0f), left);
+    clothItem.worldBounds = AABB{left, left + 1.0f};
+    m_data.clothItems.push_back(clothItem);
+    // Drawn back to front: the left one, the right one, then one with no probe.
+    m_data.transparentItems = {itemAt(right), itemAt(left - glm::vec3(0.0f, 0.0f, 2.0f)),
+                               itemAt(glm::vec3(0.0f, 0.0f, 3.0f))};
+
+    const ScopedProbeDrawWatch watch;
+    drawMainPass(Camera(glm::vec3(0.0f, 0.0f, 30.0f), -90.0f, 0.0f));
+    const std::vector<int> bound = watch.probes();
+    ASSERT_EQ(bound.size(), 5u) << "an opaque item, a cloth and three transparent items";
+    ASSERT_NE(bound[0], bound[1]) << "the cloth kept the opaque item's probe";
+    EXPECT_EQ(bound[2], bound[1]) << "the left transparent item";
+    EXPECT_EQ(bound[3], bound[0]) << "the right transparent item";
+    EXPECT_NE(bound[4], bound[0]) << "no probe covers the last item";
+    EXPECT_NE(bound[4], bound[1]) << "no probe covers the last item";
+    EXPECT_EQ(intUniform("u_hasProbe"), 0);
 }

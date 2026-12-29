@@ -721,6 +721,10 @@ private:
     /// @brief The ambient light where nothing baked or from the sky reaches:
     ///        the sun's, or AMBIENT_WITHOUT_SUN.
     glm::vec3 sceneAmbient() const;
+    /// @brief Gives the scene shader the light probe that covers a drawn item,
+    ///        or none. Every draw needs its own call: the shader otherwise
+    ///        keeps the last one's probe.
+    void applyLightProbeAt(const glm::vec3& position);
     /// @brief Binds an empty texture to each unit the SH probe grid samples.
     void bindSHGridFallbacks();
     /// @brief Binds what screen_quad.frag.glsl's scene-effects stage reads:

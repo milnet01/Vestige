@@ -3753,25 +3753,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
 
             // Light probe assignment: use first entity position to determine probe for entire batch.
             // Indoor/outdoor meshes use different materials → different batches → correct probe per batch.
-            if (m_lightProbeManager && m_lightProbeManager->getProbeCount() > 0)
-            {
-                glm::vec3 batchPos = glm::vec3(batch.modelMatrices[0][3]);
-                auto assignment = m_lightProbeManager->assignProbe(batchPos);
-                if (assignment.probe && assignment.weight > 0.0f)
-                {
-                    assignment.probe->bindIrradiance(10);
-                    assignment.probe->bindPrefilter(11);
-                    m_sceneShader.setBool("u_hasProbe", true);
-                    m_sceneShader.setFloat("u_probeWeight", assignment.weight);
-                }
-                else
-                {
-                    glBindTextureUnit(10, m_fallbackCubemap);
-                    glBindTextureUnit(11, m_fallbackCubemap);
-                    m_sceneShader.setBool("u_hasProbe", false);
-                    m_sceneShader.setFloat("u_probeWeight", 0.0f);
-                }
-            }
+            applyLightProbeAt(glm::vec3(batch.modelMatrices[0][3]));
 
             if (count >= MIN_INSTANCE_BATCH_SIZE && m_instanceBuffer)
             {
@@ -3870,6 +3852,8 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         m_sceneShader.setBool("u_hasBones", false);
         m_sceneShader.setInt("u_morphActiveCount", 0);
 
+        // The middle of the cloth: its matrix need not follow it.
+        applyLightProbeAt(clothItem.worldBounds.getCenter());
         uploadMaterialUniforms(*clothItem.material);
 
         bool doubleSided = clothItem.material->isDoubleSided();
@@ -3974,6 +3958,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
             const float* mw = (item.morphWeights && !item.morphWeights->empty())
                               ? item.morphWeights->data() : nullptr;
             int mwc = mw ? static_cast<int>(item.morphWeights->size()) : 0;
+            applyLightProbeAt(glm::vec3(item.worldMatrix[3]));
             drawMesh(*item.mesh, item.worldMatrix, *item.material, camera, aspectRatio,
                      item.boneMatrices, mw, mwc);
         }
@@ -4639,6 +4624,28 @@ static const std::array<SpotLightNames, MAX_SPOT_LIGHTS>& getSpotLightNames()
 glm::vec3 Renderer::sceneAmbient() const
 {
     return m_hasDirectionalLight ? m_directionalLight.ambient : glm::vec3(AMBIENT_WITHOUT_SUN);
+}
+
+void Renderer::applyLightProbeAt(const glm::vec3& position)
+{
+    if (!m_lightProbeManager || m_lightProbeManager->getProbeCount() == 0)
+    {
+        return;
+    }
+    const ProbeAssignment assignment = m_lightProbeManager->assignProbe(position);
+    const bool hasProbe = assignment.probe != nullptr && assignment.weight > 0.0f;
+    if (hasProbe)
+    {
+        assignment.probe->bindIrradiance(10);
+        assignment.probe->bindPrefilter(11);
+    }
+    else
+    {
+        glBindTextureUnit(10, m_fallbackCubemap);
+        glBindTextureUnit(11, m_fallbackCubemap);
+    }
+    m_sceneShader.setBool("u_hasProbe", hasProbe);
+    m_sceneShader.setFloat("u_probeWeight", hasProbe ? assignment.weight : 0.0f);
 }
 
 void Renderer::uploadLightUniforms(const Camera& camera)
