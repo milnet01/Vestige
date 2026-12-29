@@ -475,7 +475,7 @@ TEST_F(TerrainShadowCastTest, OnlyGroundSteeperThanTheSunIsDrawnIntoTheShadowMap
 // Ground beyond the map lies at y = 0, so a plateau's cut edge shades it.
 TEST_F(TerrainShadowCastTest, APlateauShadesTheGroundBeyondTheMap_1630)
 {
-    constexpr float TOP = 20.0f;
+    static constexpr float TOP = 20.0f;
     shapeGround([](float, float) { return TOP; });
     const glm::mat4 everything = glm::ortho(-1000.0f, 1000.0f, -1000.0f, 1000.0f, -1000.0f, 1000.0f)
                                * glm::lookAt(glm::vec3(128.0f, 100.0f, 128.0f), glm::vec3(128.0f, 0.0f, 128.0f),
