@@ -2014,7 +2014,9 @@ TEST(PhysicsTemplates, AerodynamicDragIsTheEnginesWindForce_1702)
     EXPECT_NE(def.source.find("EnvironmentForces::getWindForce"), std::string::npos) << def.source;
 
     EnvironmentForces wind;
+    wind.setGustsEnabled(false);
     wind.setWindStrength(8.0f);
+    wind.update(0.1f);
     const glm::vec3 position(3.0f, 1.0f, -2.0f);
     const glm::vec3 normal = glm::normalize(wind.getWindVelocity(position));
     const float area = 2.5f;
