@@ -363,6 +363,13 @@ private:
     std::string               m_pysrCsv;              ///< Private temp CSV of the run in flight; deleted when it ends.
     int                       m_pysrNiterations = 40;
     int                       m_pysrMaxComplexity = 20;
+
+    /// @brief Shows the output of a finished run: its equations, or in
+    ///        ``m_pysrError`` why there are none.
+    void takePySRResult(const CapturedDriverOutput& result);
+    /// @brief Sorts the equations by a column of the leaderboard. One whose
+    ///        value is not a number goes last.
+    void sortPySREquations(int column, bool ascending);
     void runPySR();
 
     /// @brief W2c — parse a PySR equation string and register it as a

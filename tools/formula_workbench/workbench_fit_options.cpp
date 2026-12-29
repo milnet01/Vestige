@@ -97,7 +97,8 @@ std::string describeHeldInputs(const std::vector<HeldInput>& inputs)
 
 std::vector<DataPoint> sampleReferenceFormula(const FormulaLibrary& library,
                                               const std::string& referenceFormula,
-                                              const std::map<std::string, InputSweep>& sweeps)
+                                              const std::map<std::string, InputSweep>& sweeps,
+                                              std::string* cutShort)
 {
     if (library.findByName(referenceFormula) == nullptr)
     {
@@ -107,7 +108,7 @@ std::vector<DataPoint> sampleReferenceFormula(const FormulaLibrary& library,
     sampling.formula_name = referenceFormula;
     sampling.reference_formula = referenceFormula;
     sampling.input_sweep = sweeps;
-    return synthesizeDataset(sampling, library);
+    return synthesizeDataset(sampling, library, cutShort);
 }
 
 }  // namespace Vestige

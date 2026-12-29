@@ -96,6 +96,17 @@ struct WorkbenchTestAccess
             points.emplace_back(workbench.m_curveX[i], workbench.m_curveY[i]);
         return points;
     }
+    void takePySRResult(const CapturedDriverOutput& result) { workbench.takePySRResult(result); }
+    const std::string& pysrError() const { return workbench.m_pysrError; }
+    /// The complexities of the discovered equations, sorted by a column.
+    std::vector<int> pysrOrder(int column, bool ascending)
+    {
+        workbench.sortPySREquations(column, ascending);
+        std::vector<int> order;
+        for (const auto& equation : workbench.m_pysrEquations)
+            order.push_back(equation.complexity);
+        return order;
+    }
     const std::string& curveHeldInputs() const { return workbench.m_curveHeldInputs; }
     /// Samples the curve of @a formula with @a count values of each input.
     void sampleReference(const std::string& formula, int count)
@@ -940,4 +951,43 @@ TEST_F(WorkbenchActions, TheCurveIsDrawnThroughDataTakenAtOneMoment_1708)
     for (const auto& [x, y] : m_bench.curve())
         EXPECT_NEAR(y, wave(x), 1e-3f) << "x = " << x;
     EXPECT_EQ(m_bench.curveHeldInputs(), "t = 2");
+}
+
+TEST_F(WorkbenchActions, AReferenceCurveWithTooManySamplesIsRefusedAndTheDataStay_1709)
+{
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.sampleReference("beer_lambert", 20000);
+    EXPECT_EQ(m_bench.data().size(), 20u);
+    EXPECT_NE(m_bench.status().find("Lower Sample Count"), std::string::npos) << m_bench.status();
+    m_bench.sampleReference("beer_lambert", 400);  // 400 * 400 pairs
+    EXPECT_EQ(m_bench.data().size(), 20u);
+    m_bench.sampleReference("beer_lambert", 6);
+    EXPECT_EQ(m_bench.data().size(), 36u) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, PySREquationsWithoutANumberAreListedLast_1709)
+{
+    CapturedDriverOutput run;
+    run.exit_code = 0;
+    run.stdout_text = R"(```json
+{ "equations": [
+  { "complexity": 1, "loss": null, "score": null, "equation": "log(x)" },
+  { "complexity": 3, "loss": 0.5, "score": 1.25, "equation": "x * 2.0" },
+  { "complexity": 5, "loss": 0.1, "score": 0.25, "equation": "x * 2.1" } ] }
+```)";
+    m_bench.takePySRResult(run);
+    EXPECT_EQ(m_bench.pysrError(), "");
+    EXPECT_EQ(m_bench.pysrOrder(1, true), (std::vector<int>{5, 3, 1}));
+    EXPECT_EQ(m_bench.pysrOrder(1, false), (std::vector<int>{3, 5, 1}));
+    EXPECT_EQ(m_bench.pysrOrder(2, true), (std::vector<int>{5, 3, 1}));
+}
+
+TEST_F(WorkbenchActions, PySRResultsThatCannotBeReadAreReported_1709)
+{
+    CapturedDriverOutput run;
+    run.exit_code = 0;
+    run.stdout_text = "```json\n{ \"equations\": [ { \"loss\": NaN } ] }\n```\n";
+    m_bench.takePySRResult(run);
+    EXPECT_NE(m_bench.pysrError().find("could not be read"), std::string::npos) << m_bench.pysrError();
 }

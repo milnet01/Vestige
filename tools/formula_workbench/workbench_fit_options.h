@@ -72,9 +72,10 @@ std::string describeHeldInputs(const std::vector<HeldInput>& inputs);
 /// @brief Samples the curve of @p referenceFormula (library defaults for its
 ///        coefficients) over @p sweeps, a min/max/step or min/max/count range per
 ///        input, so another formula can be fitted to it. Empty when the library
-///        lacks the formula.
+///        lacks the formula. @p cutShort is as in synthesizeDataset.
 std::vector<DataPoint> sampleReferenceFormula(const FormulaLibrary& library,
                                               const std::string& referenceFormula,
-                                              const std::map<std::string, InputSweep>& sweeps);
+                                              const std::map<std::string, InputSweep>& sweeps,
+                                              std::string* cutShort = nullptr);
 
 }  // namespace Vestige

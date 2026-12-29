@@ -1992,14 +1992,22 @@ void Workbench::sampleReferenceCurve()
     }
 
     std::vector<DataPoint> samples;
+    std::string cutShort;
     try
     {
-        samples = sampleReferenceFormula(m_library, m_referenceFormula, sweeps);
+        samples = sampleReferenceFormula(m_library, m_referenceFormula, sweeps, &cutShort);
     }
     catch (const std::exception& e)
     {
         m_statusMessage = std::string("Could not sample the reference curve: ") + e.what();
         m_statusTimer = 4.0f;
+        return;
+    }
+    if (!cutShort.empty())
+    {
+        m_statusMessage = "Nothing was sampled: " + cutShort
+                        + ". Lower Sample Count or raise an input's Step.";
+        m_statusTimer = 6.0f;
         return;
     }
     if (samples.empty())
@@ -2849,6 +2857,14 @@ void Workbench::renderSuggestionsPanel()
 namespace
 {
 
+// The driver writes null for a number that is not finite.
+float readPySRNumber(const nlohmann::json& equation, const char* key)
+{
+    const auto it = equation.find(key);
+    return it != equation.end() && it->is_number() ? it->get<float>()
+                                                   : std::numeric_limits<float>::quiet_NaN();
+}
+
 // Extract the {"equations": [...]}-shaped JSON from the last ```json
 // fence in the driver's stdout. Returns nullopt when the fence isn't
 // present (run cancelled before completion, or driver errored).
@@ -2880,8 +2896,8 @@ std::optional<std::vector<Workbench::PySREquation>> parsePySRJsonTail(
         {
             Workbench::PySREquation row;
             row.complexity = eq.value("complexity", 0);
-            row.loss       = eq.value("loss", 0.0f);
-            row.score      = eq.value("score", 0.0f);
+            row.loss       = readPySRNumber(eq, "loss");
+            row.score      = readPySRNumber(eq, "score");
             row.equation   = eq.value("equation", std::string{});
             out.push_back(std::move(row));
         }
@@ -2890,14 +2906,68 @@ std::optional<std::vector<Workbench::PySREquation>> parsePySRJsonTail(
     catch (const nlohmann::json::exception&)
     {
         // Driver emitted something that looked like JSON but wasn't
-        // parseable (truncated stream, NaN/inf literals, etc.).
-        // Falling through keeps the raw stream visible so the user
-        // can still diagnose — the table just stays empty.
+        // parseable (a truncated stream, say). The caller says so; the raw
+        // stream stays visible so the user can still diagnose.
         return std::nullopt;
     }
 }
 
+// Orders two numbers of the leaderboard. A NaN goes last either way, so
+// std::sort gets the strict order it needs.
+bool numberRanksBefore(float a, float b, bool ascending)
+{
+    if (std::isnan(a) || std::isnan(b))
+        return !std::isnan(a) && std::isnan(b);
+    return ascending ? a < b : a > b;
+}
+
 } // namespace
+
+void Workbench::sortPySREquations(int column, bool ascending)
+{
+    std::sort(m_pysrEquations.begin(), m_pysrEquations.end(),
+              [column, ascending](const PySREquation& a, const PySREquation& b)
+              {
+                  switch (column)
+                  {
+                      case 0:
+                          return ascending ? a.complexity < b.complexity
+                                           : a.complexity > b.complexity;
+                      case 1:
+                          return numberRanksBefore(a.loss, b.loss, ascending);
+                      case 2:
+                          return numberRanksBefore(a.score, b.score, ascending);
+                      default:
+                          return ascending ? a.equation < b.equation
+                                           : a.equation > b.equation;
+                  }
+              });
+}
+
+void Workbench::takePySRResult(const CapturedDriverOutput& result)
+{
+    // Make sure any final chunk emitted between the last drain
+    // and Done lands in the panel. The result's stdout_text holds
+    // the COMPLETE stream, including what was already drained, so
+    // it replaces the panel text when longer rather than being
+    // appended to it.
+    if (result.stdout_text.size() > m_pysrStreamingOutput.size())
+        m_pysrStreamingOutput = result.stdout_text;
+
+    if (const std::string failure = pysrFailureMessage(result); !failure.empty())
+        m_pysrError = failure;
+
+    if (auto parsed = parsePySRJsonTail(m_pysrStreamingOutput))
+    {
+        m_pysrEquations = std::move(*parsed);
+        m_hasUnusedPysrResult = !m_pysrEquations.empty();
+    }
+    else if (m_pysrError.empty())
+    {
+        m_pysrError = "The run finished, but its list of equations could not be read. "
+                      "The raw output below shows what PySR found.";
+    }
+}
 
 void Workbench::runPySR()
 {
@@ -3047,24 +3117,7 @@ void Workbench::renderPySRPanel()
     {
         const auto result = m_pysrJob.takeResult();
         removeTempCsv(m_pysrCsv);
-        // Make sure any final chunk emitted between the last drain
-        // and Done lands in the panel. The result's stdout_text holds
-        // the COMPLETE stream, including what was already drained, so
-        // it replaces the panel text when longer rather than being
-        // appended to it.
-        if (result.stdout_text.size() > m_pysrStreamingOutput.size())
-            m_pysrStreamingOutput = result.stdout_text;
-
-        if (const std::string failure = pysrFailureMessage(result); !failure.empty())
-        {
-            m_pysrError = failure;
-        }
-
-        if (auto parsed = parsePySRJsonTail(m_pysrStreamingOutput))
-        {
-            m_pysrEquations = std::move(*parsed);
-            m_hasUnusedPysrResult = !m_pysrEquations.empty();
-        }
+        takePySRResult(result);
     }
 
     ImGui::TextWrapped(
@@ -3169,22 +3222,8 @@ void Workbench::renderPySRPanel()
                 if (sortSpecs->SpecsDirty && sortSpecs->SpecsCount > 0)
                 {
                     const auto& s = sortSpecs->Specs[0];
-                    std::sort(m_pysrEquations.begin(), m_pysrEquations.end(),
-                        [&](const PySREquation& a, const PySREquation& b) {
-                            const bool asc =
-                                (s.SortDirection == ImGuiSortDirection_Ascending);
-                            switch (s.ColumnIndex)
-                            {
-                                case 0: return asc ? a.complexity < b.complexity
-                                                   : a.complexity > b.complexity;
-                                case 1: return asc ? a.loss < b.loss
-                                                   : a.loss > b.loss;
-                                case 2: return asc ? a.score < b.score
-                                                   : a.score > b.score;
-                                default: return asc ? a.equation < b.equation
-                                                    : a.equation > b.equation;
-                            }
-                        });
+                    sortPySREquations(s.ColumnIndex,
+                                      s.SortDirection == ImGuiSortDirection_Ascending);
                     sortSpecs->SpecsDirty = false;
                 }
             }

@@ -162,6 +162,11 @@ loadCsvDataset(const std::string& path, std::string& errorOut, size_t* skippedRo
         errorOut = "CSV file is empty.";
         return std::nullopt;
     }
+    // A spreadsheet may write a UTF-8 byte-order mark first; it is no part of
+    // the first column's name.
+    static constexpr char UTF8_MARK[] = "\xEF\xBB\xBF";
+    if (headerLine.rfind(UTF8_MARK, 0) == 0)
+        headerLine.erase(0, sizeof(UTF8_MARK) - 1);
 
     std::vector<std::string> headers = splitCsvLine(headerLine);
     for (auto& h : headers) trim(h);

@@ -725,6 +725,11 @@ if(Python3_FOUND)
                 ${CMAKE_SOURCE_DIR}/tools/formula_workbench/tests/test_dataset_csv.py
     )
     add_test(
+        NAME WorkbenchPysrDriver
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_SOURCE_DIR}/tools/formula_workbench/tests/test_pysr_driver.py
+    )
+    add_test(
         NAME WorkbenchLlmRankDisclosure
         COMMAND Python3::Interpreter -I
                 ${CMAKE_SOURCE_DIR}/tools/formula_workbench/tests/test_llm_rank_disclosure.py

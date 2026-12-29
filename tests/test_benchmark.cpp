@@ -183,6 +183,18 @@ TEST(BenchmarkCsv, ParsesHeaderAndRows)
 
 // 3D_E-0863: the header decides the columns. A row with extra cells
 // takes its observed value from the header's last column, not the row's.
+TEST(BenchmarkCsv, AByteOrderMarkIsNoPartOfTheFirstName_1709)
+{
+    const Testing::ScopedTempDir dir("csv_mark");
+    const auto csv = dir.path() / "excel.csv";
+    std::ofstream(csv, std::ios::binary) << "\xEF\xBB\xBF" "depth,seen\r\n1,0.5\r\n";
+    std::string error;
+    const auto data = loadCsvDataset(csv.string(), error);
+    ASSERT_TRUE(data) << error;
+    ASSERT_EQ(data->size(), 1u);
+    EXPECT_EQ(data->front().variables.count("depth"), 1u);
+}
+
 TEST(BenchmarkCsv, ExtraCellsUseHeaderColumns)
 {
     const auto path = writeTempCsv("bench_extra.csv",
