@@ -32,7 +32,10 @@ repair, change of version or uninstall deletes a file the user made or changed.
 ## 3. Scope decisions (agreed with the user)
 
 By the user, 2026-12-29: Windows gets both an `.exe` and an `.msi`, each with an
-install wizard "with all the relevant options that go with that".
+install wizard "with all the relevant options that go with that". Also by the
+user, 2026-12-29: the `.exe` is finished first, and the `.msi` is made with WiX
+7.0.1 built from its own source, in a copy this project keeps and maintains, so
+that WiX's fee agreement does not apply (§4.8).
 
 Decided here:
 
@@ -218,9 +221,9 @@ Behaviour:
 ### 4.4 The .msi
 
 WiX Toolset, source `packaging/windows/vestige.wxs`, `Scope="perUser"`.
-Written for WiX 5.0.2, whose compiler accepts that scope and whose UI extension
-holds `WixUI_FeatureTree` (both read in the v5.0.2 source, 2026-12-29). Which
-version to pin is §13's question.
+Built with WiX 7.0.1 (§4.8). That the compiler accepts that scope and the UI
+extension holds `WixUI_FeatureTree` was read in the v5.0.2 source, 2026-12-29;
+check both in 7.0.1.
 
 `scripts/write_msi_files.py <staged folder> <out.wxs>` writes the file list, one
 component per folder: a stable GUID (`uuid5` of the folder's path), a `HKCU`
@@ -283,7 +286,8 @@ commit action, and whether the "Vestige is running" message shows in an upgrade,
 where the old package's `set-aside` is the one that refuses. Not known either: whether
 Windows Installer runs `go-back` after a power cut, once the computer is on
 again; and whether both packages' `go-back` run in a failed upgrade, and in which
-order. `go-back` is safe to run twice. Probe all of these first.
+order. `go-back` is safe to run twice. Probe all of these first, and repeat the measured ones: they were made with
+WiX 5.0.2, not with the 7.0.1 build that is used.
 
 ### 4.5 Updates
 
@@ -356,9 +360,21 @@ In `release.yml`'s Windows job, after the zip and from the same staged folder:
 4. Attach both and their `.sig` files to the draft.
 
 The job's `fail_on_unmatched_files: true` then keeps a release without either
-installer private. The WiX packages are downloaded by exact version and checked
-by sha256, like the AppImage tools. The installers carry no Windows code
+installer private. The installers carry no Windows code
 signature, so SmartScreen warns, for each new release again.
+
+**WiX is built from source.** Read in the v7.0.1 source and its `OSMFEULA.txt`,
+2026-12-29:
+
+- Binaries one compiles oneself need no agreement (`OSMFEULA.txt`, section 4).
+- The source still checks for the agreement, in
+  `src/internal/targets/CheckLicenseAcceptance.targets` and in
+  `RequiresEulaAcceptance` in
+  `src/wix/WixToolset.Core/CommandLine/CommandLine.cs`. Our copy takes that check
+  out.
+- The build needs Visual Studio with C++, and .NET, on Windows: GitHub's runner.
+- WiX's licence, MS-RL, asks in section 3(A) that the source and licence of any
+  WiX file that ends up in our `.msi` are offered.
 
 ## 5. Invariants
 
@@ -559,7 +575,6 @@ Each test is seen to fail first.
   installers; the "missing `vcruntime140.dll`" note goes).
 - `RELEASING.md`: what the Windows job builds and signs; the manual checks.
 - `THIRD_PARTY_NOTICES.md`: the Microsoft C++ runtime, Inno Setup, WiX.
-- `DEPENDENCY_STANDARDS.md`: only if WiX 5.0.2 is chosen (§13).
 - `docs/specs/3D_E-0729-self-update.md` §4.6: `WindowsMsi`, and `DisplayVersion`.
 - `SECURITY.md`: the installers are not code-signed and have `.sig` files.
 - `CHANGELOG.md`. `release.yml`'s header comment.
@@ -570,22 +585,14 @@ Rows live in `../reviews/3D_E-S0803-windows-installers-loop-log.md`.
 
 ## 13. Open questions
 
-- **For the user: which WiX version?** WiX 7.0.1 is the newest (2026-10-26). To
-  build with it one must accept its maintenance-fee agreement; projects earning
-  under US$10,000 a year owe nothing but must still accept
-  (https://docs.firegiant.com/wix/osmf/faq/, opened 2026-12-29). The same page
-  says the fee started with v6, so 5.0.2 (2024-10-05) needs no agreement.
-  Recommended: 7.0.1 if the user is content to accept, since each major version
-  gets security updates for only 22 months (same page); otherwise 5.0.2. Pinning
-  5.0.2 needs its reason written at the pin, and `DEPENDENCY_STANDARDS.md` §2,
-  which allows two reasons and neither is a licence, needs a third. The design
-  was tried on 5.0.2 only; with 7.0.1, repeat §4.4's probe first.
+- **Does the source build of WiX fetch ready-made WiX binaries?** Check before
+  building the `.msi`; §4.8 rests on using only what we compiled.
 
 ## 14. Resource cost
 
 Two more downloads per release, each about the size of the zip (103 MB for
 0.1.79). An installed copy takes about 121 MB; an upgrade needs that twice until
-the next start. New build tools, not shipped: Inno Setup and WiX. New shipped
+the next start. New build tools: Inno Setup, and our copy of WiX, which we maintain. New shipped
 files: the C++ runtime DLLs, and the helper inside the installers.
 Nothing is added to the running program but one registry write per start.
 
