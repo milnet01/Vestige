@@ -6,6 +6,7 @@
 #pragma once
 
 #include "editor/commands/editor_command.h"
+#include "scene/camera_component.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 
@@ -19,7 +20,8 @@ namespace Vestige
 ///
 /// Uses ownership transfer: the removed Entity subtree is held as a
 /// unique_ptr while "deleted". On undo, the same object (same ID) is
-/// re-inserted at its original sibling position.
+/// re-inserted at its original sibling position. A camera in it that was the
+/// scene's active one is active again.
 class DeleteEntityCommand : public EditorCommand
 {
 public:
@@ -55,6 +57,8 @@ public:
         m_parentId = parent->getId();
         m_siblingIndex = findSiblingIndex(parent, entity);
 
+        m_activeCameraId = activeCameraIdIn(*entity);
+
         m_scene.unregisterEntityRecursive(entity);
         m_ownedEntity = parent->removeChild(entity);
     }
@@ -84,6 +88,10 @@ public:
 
         Entity* ptr = parent->insertChild(std::move(m_ownedEntity), m_siblingIndex);
         m_scene.registerEntityRecursive(ptr);
+        if (Entity* cameraEntity = m_scene.findEntityById(m_activeCameraId))
+        {
+            m_scene.setActiveCamera(cameraEntity->getComponent<CameraComponent>());
+        }
     }
 
     std::string getDescription() const override
@@ -94,6 +102,22 @@ public:
     uint32_t getEntityId() const { return m_entityId; }
 
 private:
+    /// The entity that carries the scene's active camera, when it is @a entity
+    /// or below it; 0 otherwise.
+    uint32_t activeCameraIdIn(const Entity& entity) const
+    {
+        const CameraComponent* camera = m_scene.getActiveCamera();
+        const Entity* owner = camera ? camera->getOwner() : nullptr;
+        for (const Entity* e = owner; e; e = e->getParent())
+        {
+            if (e == &entity)
+            {
+                return owner->getId();
+            }
+        }
+        return 0;
+    }
+
     static size_t findSiblingIndex(const Entity* parent, const Entity* child)
     {
         const auto& children = parent->getChildren();
@@ -111,6 +135,7 @@ private:
     uint32_t m_entityId = 0;
     uint32_t m_parentId = 0;
     size_t m_siblingIndex = 0;
+    uint32_t m_activeCameraId = 0;  ///< Its entity, when the deletion took the active camera.
     std::string m_entityName;
     std::unique_ptr<Entity> m_ownedEntity;
 };

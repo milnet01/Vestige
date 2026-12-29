@@ -16,6 +16,7 @@
 #include "editor/commands/clear_foliage_command.h"
 #include "environment/foliage_manager.h"
 #include <vector>
+#include "scene/camera_component.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 
@@ -425,6 +426,36 @@ TEST(CommandHistoryTest, DeleteEntityCommandUndoRestoresEntity)
     EXPECT_FLOAT_EQ(restored->transform.position.y, 20.0f);
     EXPECT_FLOAT_EQ(restored->transform.position.z, 30.0f);
     EXPECT_EQ(scene.getRoot()->getChildren().size(), 1u);
+}
+
+// Saving after the undo must not lose which camera Play starts at.
+TEST(CommandHistoryTest, UndoingADeleteMakesTheCameraActiveAgain_1579)
+{
+    Scene scene("Test");
+    Entity* mast = scene.createEntity("Mast");
+    Entity* cameraEntity = mast->addChild(std::make_unique<Entity>("Camera"));
+    auto* camera = cameraEntity->addComponent<CameraComponent>();
+    Entity* other = scene.createEntity("Other");
+    auto* otherCamera = other->addComponent<CameraComponent>();
+    scene.rebuildEntityIndex();
+    scene.setActiveCamera(camera);
+
+    CommandHistory history;
+    for (const uint32_t id : {cameraEntity->getId(), mast->getId()})
+    {
+        history.execute(std::make_unique<DeleteEntityCommand>(scene, id));
+        EXPECT_EQ(scene.getActiveCamera(), nullptr);
+        history.undo();
+        EXPECT_EQ(scene.getActiveCamera(), camera);
+        history.redo();
+        history.undo();
+        EXPECT_EQ(scene.getActiveCamera(), camera) << "after a redo";
+    }
+
+    scene.setActiveCamera(otherCamera);
+    history.execute(std::make_unique<DeleteEntityCommand>(scene, mast->getId()));
+    history.undo();
+    EXPECT_EQ(scene.getActiveCamera(), otherCamera) << "this camera was not the active one";
 }
 
 TEST(CommandHistoryTest, DeleteEntityPreservesSiblingOrder)
