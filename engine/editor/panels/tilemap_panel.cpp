@@ -10,6 +10,8 @@
 #include "editor/dialog_layout.h"
 #include "editor/panels/edit_tracker.h"
 #include "editor/selection.h"
+#include "editor/tools/brush_tool.h"
+#include "renderer/debug_draw.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "scene/tilemap_component.h"
@@ -17,6 +19,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <utility>
@@ -60,6 +64,39 @@ void addLayer(Scene& scene, std::uint32_t entityId, std::size_t layerCount,
     }
 }
 
+/// Outlines the cells from (col, row), @a cols wide and @a rows high.
+void outlineCells(const glm::vec3& origin, float tileSize, int col, int row, int cols, int rows,
+                  const glm::vec3& color)
+{
+    const glm::vec3 low = origin + tileSize * glm::vec3(col, row, 0.0f);
+    const glm::vec3 right = tileSize * glm::vec3(cols, 0.0f, 0.0f);
+    const glm::vec3 up = tileSize * glm::vec3(0.0f, rows, 0.0f);
+    DebugDraw::line(low, low + right, color);
+    DebugDraw::line(low + right, low + right + up, color);
+    DebugDraw::line(low + right + up, low + up, color);
+    DebugDraw::line(low + up, low, color);
+}
+
+/// The cell of a tilemap under a ray, which may lie outside its layers. Empty
+/// when the ray never meets the map, which stands in the XY plane.
+std::optional<glm::ivec2> cellUnderRay(const Ray& ray, const glm::vec3& origin, float tileSize)
+{
+    if (!(tileSize > 0.0f) || std::abs(ray.direction.z) < 1e-6f)
+    {
+        return std::nullopt;
+    }
+    const float distance = (origin.z - ray.origin.z) / ray.direction.z;
+    if (distance < 0.0f)
+    {
+        return std::nullopt;
+    }
+    const glm::vec2 cell =
+        glm::floor(glm::vec2(ray.origin + distance * ray.direction - origin) / tileSize);
+    // Far beyond any layer, and still safe to turn into whole numbers.
+    const glm::vec2 limit(2.0f * TilemapPanel::MAX_LAYER_DIMENSION);
+    return glm::ivec2(glm::clamp(cell, -limit, limit));
+}
+
 } // namespace
 
 int TilemapPanel::clampLayerDimension(int cells)
@@ -85,6 +122,96 @@ bool TilemapPanel::eraseCell(TilemapComponent& tilemap, int col, int row)
     }
     tilemap.layers[m_activeLayer].set(col, row, 0);
     return true;
+}
+
+void TilemapPanel::paintInStroke(TilemapLayer& layer, int col, int row)
+{
+    if (col < 0 || row < 0 || col >= layer.width || row >= layer.height
+        || layer.get(col, row) == m_activeTileId)
+    {
+        return;
+    }
+    m_stroke->before.push_back({col, row, layer.get(col, row)});
+    m_stroke->after.push_back({col, row, m_activeTileId});
+    layer.set(col, row, m_activeTileId);
+}
+
+void TilemapPanel::endStroke(Scene& scene, CommandHistory& history)
+{
+    Stroke stroke = std::move(*m_stroke);
+    m_stroke.reset();
+    if (stroke.scene != &scene || stroke.after.empty())
+    {
+        return;
+    }
+    // The tile may have been changed from the keyboard in mid-stroke, so a cell
+    // can be listed twice; undo must then end on the oldest.
+    std::reverse(stroke.before.begin(), stroke.before.end());
+    history.execute(std::make_unique<ComponentPropertyCommand<std::vector<Cell>>>(
+        std::move(stroke.before), std::move(stroke.after), "Paint tiles",
+        [&scene, entityId = stroke.entityId, index = stroke.layerIndex](
+            const std::vector<Cell>& cells)
+        {
+            TilemapComponent* target = findTilemap(scene, entityId);
+            if (!target || index >= target->layers.size())
+            {
+                return;
+            }
+            for (const Cell& cell : cells)
+            {
+                target->layers[index].set(cell.col, cell.row, cell.tile);
+            }
+        }));
+}
+
+void TilemapPanel::processPaint(const Ray& ray, bool isHeld, Scene& scene,
+                                const Selection& selection, CommandHistory& history)
+{
+    const std::uint32_t entityId = selection.getPrimaryId();
+    TilemapComponent* tilemap = isReadyToPaint() ? findTilemap(scene, entityId) : nullptr;
+    const bool canPaint = tilemap && m_activeLayer < tilemap->layers.size();
+    if (m_stroke
+        && (!isHeld || !canPaint || m_stroke->scene != &scene || m_stroke->entityId != entityId
+            || m_stroke->layerIndex != m_activeLayer))
+    {
+        endStroke(scene, history);
+    }
+    if (!canPaint)
+    {
+        return;
+    }
+
+    TilemapLayer& layer = tilemap->layers[m_activeLayer];
+    const glm::vec3 origin = scene.findEntityById(entityId)->getWorldPosition();
+    const float tileSize = tilemap->tileWorldSize;
+    outlineCells(origin, tileSize, 0, 0, layer.width, layer.height, glm::vec3(0.0f, 1.0f, 1.0f));
+    const auto cell = cellUnderRay(ray, origin, tileSize);
+    if (!cell)
+    {
+        return;
+    }
+    outlineCells(origin, tileSize, cell->x, cell->y, 1, 1, glm::vec3(1.0f, 1.0f, 0.0f));
+    if (!isHeld)
+    {
+        return;
+    }
+
+    if (!m_stroke)
+    {
+        m_stroke = Stroke{&scene, entityId, m_activeLayer, cell->x, cell->y, {}, {}};
+    }
+    // A fast drag jumps over cells between two frames: fill the line between.
+    const int fromCol = m_stroke->lastCol;
+    const int fromRow = m_stroke->lastRow;
+    const int steps = std::max(std::abs(cell->x - fromCol), std::abs(cell->y - fromRow));
+    for (int i = 0; i <= steps; ++i)
+    {
+        const float t = steps > 0 ? static_cast<float>(i) / static_cast<float>(steps) : 1.0f;
+        const glm::ivec2 at(glm::round(glm::mix(glm::vec2(fromCol, fromRow), glm::vec2(*cell), t)));
+        paintInStroke(layer, at.x, at.y);
+    }
+    m_stroke->lastCol = cell->x;
+    m_stroke->lastRow = cell->y;
 }
 
 bool TilemapPanel::drawLayerSize(const Scene& scene, TilemapComponent& tilemap,
@@ -141,8 +268,10 @@ void TilemapPanel::recordResize(Scene& scene, CommandHistory* history)
 
 void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* history)
 {
+    m_hasLayerToPaint = false;
     if (!m_visible)
     {
+        m_isPainting = false;
         return;
     }
     if (!beginPanel("Tilemap", &m_visible))
@@ -200,6 +329,10 @@ void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* hist
     // --- Tile palette ---
     ImGui::Separator();
     ImGui::Text("Tile palette");
+    if (ImGui::Selectable("Erase", m_activeTileId == kEmptyTile))
+    {
+        m_activeTileId = kEmptyTile;
+    }
     for (std::size_t i = 1; i < tilemap->tileDefs.size(); ++i)
     {
         ImGui::PushID(static_cast<int>(i));
@@ -215,11 +348,21 @@ void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* hist
 
     m_heldField.endEntity(entityId);
 
-    // --- Brush hint ---
+    // --- Brush ---
     ImGui::Separator();
-    ImGui::TextDisabled("Click on a cell in the viewport to paint; "
-                        "right-click to erase. Brush logic wired from "
-                        "the viewport in Phase 9F-6.");
+    m_hasLayerToPaint = m_activeLayer < tilemap->layers.size();
+    ImGui::BeginDisabled(!m_hasLayerToPaint);
+    ImGui::Checkbox("Paint in the viewport", &m_isPainting);
+    ImGui::EndDisabled();
+    if (!m_hasLayerToPaint)
+    {
+        ImGui::TextDisabled("Add a layer and pick it above to paint.");
+    }
+    else if (m_isPainting)
+    {
+        ImGui::TextWrapped("Click or drag inside the blue outline to paint the chosen tile. "
+                           "Esc stops painting.");
+    }
 
     ImGui::End();
 }

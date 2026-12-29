@@ -24,11 +24,13 @@
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "scene/scene.h"
+#include "scene/tilemap_component.h"
 #include "utils/procedural_mesh.h"
 
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -419,6 +421,76 @@ TEST_F(EditorToolPickTest, TheFirstClickPicksTheWallUnderIt_1666)
     m_editor.getCutoutTool().applyOpening(m_scene, m_editor.getCommandHistory());
     EXPECT_EQ(right->getName(), "Wall with Door");
     EXPECT_NE(m_scene.findEntity("Left"), nullptr);
+}
+
+// --- 3D_E-1361 ---
+
+TEST_F(EditorViewportToolsTest, ADragPaintsTilesAsOneUndoStep_1361)
+{
+    Entity* map = m_scene.createEntity("Map");
+    map->transform.position = glm::vec3(-4.0f, 1.0f, -1.0f);
+    m_scene.update(0.0f);
+    auto* tilemap = map->addComponent<TilemapComponent>();
+    tilemap->addLayer("Ground", 8, 4);
+    tilemap->tileDefs.resize(3);
+    m_editor.getSelection().select(map->getId());
+
+    TilemapPanel& panel = m_editor.getTilemapPanel();
+    panel.setVisible(true);
+    m_afterRender = [&]()
+    { panel.draw(&m_scene, &m_editor.getSelection(), &m_editor.getCommandHistory()); };
+    const auto cell = [this](int col, int row)
+    { return onScreen(glm::vec3(-3.5f + static_cast<float>(col), 1.5f + static_cast<float>(row), -1.0f)); };
+    const auto painted = [tilemap]()
+    {
+        const auto& tiles = tilemap->layers[0].tiles;
+        return tiles.size() - static_cast<size_t>(std::count(tiles.begin(), tiles.end(), kEmptyTile));
+    };
+
+    panel.setActiveTileId(2);
+    frame();
+    ImGui::SetWindowPos("Tilemap", ImVec2(410.0f, 0.0f));  // off the viewport
+    ImGui::SetWindowSize("Tilemap", ImVec2(280.0f, 390.0f));
+    frame();
+    press(cell(1, 1));
+    release();
+    EXPECT_EQ(painted(), 0u) << "the brush is off, so a click only selects";
+    m_editor.getSelection().select(map->getId());
+
+    panel.setPainting(true);
+    frame();
+    frame();
+    press(cell(1, 1));
+    moveTo(cell(6, 1));  // in one jump, as a fast hand does
+    frame();
+    release();
+    for (int col = 1; col <= 6; ++col)
+    {
+        EXPECT_EQ(tilemap->layers[0].get(col, 1), 2) << "column " << col;
+    }
+    EXPECT_EQ(painted(), 6u);
+    EXPECT_EQ(m_editor.getSelection().getPrimaryId(), map->getId()) << "painting also selected";
+    CommandHistory& history = m_editor.getCommandHistory();
+    EXPECT_EQ(history.getCommands().size(), 1u);
+    EXPECT_TRUE(history.isDirty());
+
+    panel.setActiveTileId(kEmptyTile);  // the palette's Erase
+    press(cell(3, 1));
+    release();
+    EXPECT_EQ(painted(), 5u);
+    history.undo();
+    EXPECT_EQ(tilemap->layers[0].get(3, 1), 2);
+    history.undo();
+    EXPECT_EQ(painted(), 0u);
+    history.redo();
+    EXPECT_EQ(painted(), 6u);
+
+    // Outside the map nothing happens, and Escape puts the brush away.
+    press(onScreen(glm::vec3(-6.0f, 2.0f, -1.0f)));
+    release();
+    EXPECT_EQ(painted(), 6u);
+    EXPECT_TRUE(m_editor.cancelPlacementTool());
+    EXPECT_FALSE(panel.isPainting());
 }
 
 TEST_F(EditorToolPickTest, TheRulerReadsAWallsHeight_1666)

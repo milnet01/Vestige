@@ -7,8 +7,9 @@
 ///
 /// Phase-9F-6 scope:
 ///   - layer list (pick active layer, add/remove)
-///   - tile palette (pick active tile id from tileDefs)
-///   - grid paint: click a cell to stamp, right-click to erase
+///   - tile palette (pick active tile id from tileDefs, or Erase)
+///   - viewport paint: with "Paint in the viewport" on, a click or a drag
+///     sets the cells under the cursor; one stroke is one undo step
 ///   - simple resize knob for the active layer
 /// Auto-tiling and multi-tile brushes are Phase 18 polish.
 #pragma once
@@ -19,11 +20,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace Vestige
 {
 
 class CommandHistory;
+struct Ray;
 class Scene;
 class Selection;
 
@@ -54,6 +57,22 @@ public:
     /// @brief Erases a single cell on the active layer.
     bool eraseCell(TilemapComponent& tilemap, int col, int row);
 
+    /// @brief Whether the brush is on. Closing the panel turns it off.
+    bool isPainting() const { return m_visible && m_isPainting; }
+    void setPainting(bool isOn) { m_isPainting = isOn; }
+
+    /// @brief Whether a click in the viewport paints: the brush is on, and the
+    ///        selected entity has a tilemap with a layer to paint.
+    bool isReadyToPaint() const { return isPainting() && m_hasLayerToPaint; }
+
+    /// @brief Runs the brush for one frame, and outlines the layer and the cell
+    ///        under the cursor.
+    /// @param ray From the camera through the mouse cursor.
+    /// @param isHeld Whether the mouse button is down for the tool. Letting go
+    ///        ends the stroke, which becomes one undo step.
+    void processPaint(const Ray& ray, bool isHeld, Scene& scene, const Selection& selection,
+                      CommandHistory& history);
+
     /// Largest width or height the panel's resize fields accept. Bigger
     /// layers are one allocation of width x height cells and can stall
     /// or exhaust memory.
@@ -79,6 +98,35 @@ private:
         TilemapLayer layer;
     };
 
+    /// One cell and what is in it.
+    struct Cell
+    {
+        int col = 0;
+        int row = 0;
+        TileId tile = kEmptyTile;
+    };
+
+    /// The cells painted since the mouse button went down.
+    struct Stroke
+    {
+        const Scene* scene = nullptr;  ///< Only compared, never used.
+        std::uint32_t entityId = 0;
+        std::size_t layerIndex = 0;
+        int lastCol = 0;
+        int lastRow = 0;
+        std::vector<Cell> before;  ///< What each painted cell held.
+        std::vector<Cell> after;   ///< The same cells now.
+    };
+
+    /// @brief Paints one cell with the active tile and notes it in the stroke.
+    void paintInStroke(TilemapLayer& layer, int col, int row);
+
+    /// @brief Ends the stroke, as one undo step if it changed anything.
+    void endStroke(Scene& scene, CommandHistory& history);
+
+    std::optional<Stroke> m_stroke;
+    bool m_isPainting = false;
+    bool m_hasLayerToPaint = false;  ///< As the panel was last drawn.
     std::optional<ResizeStart> m_resizeStart;
     HeldField m_heldField;
     bool m_visible = false;

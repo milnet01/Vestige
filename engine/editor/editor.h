@@ -409,7 +409,8 @@ private:
         CUTOUT,
         ROOF,
         STAIR,
-        PATH
+        PATH,
+        TILE_BRUSH
     };
 
     /// A click that needs the rendered frame to know what it hit.

@@ -29,6 +29,7 @@ bool Editor::isToolOn(EditorTool tool) const
         case EditorTool::ROOF:          return m_roofTool.isActive();
         case EditorTool::STAIR:         return m_stairTool.isActive();
         case EditorTool::PATH:          return m_pathTool.showingPanel();
+        case EditorTool::TILE_BRUSH:    return m_tilemapPanel.isPainting();
     }
     return false;
 }
@@ -53,6 +54,7 @@ void Editor::cancelTool(EditorTool tool)
         case EditorTool::ROOF:          m_roofTool.cancel(); break;
         case EditorTool::STAIR:         m_stairTool.cancel(); break;
         case EditorTool::PATH:          m_pathTool.cancel(); break;
+        case EditorTool::TILE_BRUSH:    m_tilemapPanel.setPainting(false); break;
     }
 }
 
@@ -61,7 +63,8 @@ void Editor::keepOneToolOn()
     constexpr EditorTool ALL_TOOLS[] = {
         EditorTool::PLANT_BRUSH, EditorTool::TERRAIN_BRUSH, EditorTool::RULER,
         EditorTool::WALL, EditorTool::ROOM, EditorTool::CUTOUT,
-        EditorTool::ROOF, EditorTool::STAIR, EditorTool::PATH};
+        EditorTool::ROOF, EditorTool::STAIR, EditorTool::PATH,
+        EditorTool::TILE_BRUSH};
 
     if (!isToolOn(m_activeTool))
     {
@@ -120,6 +123,8 @@ bool Editor::isToolWaitingForClick(const Terrain* shownTerrain) const
             return m_stairTool.getState() == StairTool::State::PLACING;
         case EditorTool::PATH:
             return m_pathTool.isActive();
+        case EditorTool::TILE_BRUSH:
+            return m_tilemapPanel.isReadyToPaint();
     }
     return false;
 }
@@ -175,6 +180,10 @@ void Editor::processTools(const Camera& camera, Scene* scene, Terrain* shownTerr
         {
             m_terrainBrush.processInput(ray, isHeld, deltaTime, *shownTerrain, m_commandHistory);
         }
+        if (scene)
+        {
+            m_tilemapPanel.processPaint(ray, isHeld, *scene, m_selection, m_commandHistory);
+        }
     }
 
     if (scene && m_resourceManager)
@@ -187,7 +196,7 @@ void Editor::processPlacementTool(const Ray& ray, Scene& scene, ResourceManager&
                                   const Terrain* shownTerrain)
 {
     if (m_activeTool == EditorTool::NONE || m_activeTool == EditorTool::PLANT_BRUSH
-        || m_activeTool == EditorTool::TERRAIN_BRUSH)
+        || m_activeTool == EditorTool::TERRAIN_BRUSH || m_activeTool == EditorTool::TILE_BRUSH)
     {
         return;
     }
@@ -253,6 +262,7 @@ void Editor::processPlacementTool(const Ray& ray, Scene& scene, ResourceManager&
         case EditorTool::NONE:
         case EditorTool::PLANT_BRUSH:
         case EditorTool::TERRAIN_BRUSH:
+        case EditorTool::TILE_BRUSH:
             break;
     }
 
