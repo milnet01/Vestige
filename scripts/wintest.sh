@@ -86,7 +86,7 @@ BIN_DIR="$REPO_ROOT/build-msvc/bin"
 
 # Source-tree paths the baked defines point into, plus the source files tests
 # read as text; RUNTIME_ASSETS are what the exe loads relative to its own cwd.
-# Everything else in the repo (the nature models, most textures) is deliberately
+# Everything else in the repo (other nature models, most textures) is deliberately
 # not staged — no test needs it. Add a path here if a test starts needing one.
 SOURCE_DATA=(
     CMakeLists.txt
@@ -103,6 +103,7 @@ SOURCE_DATA=(
     assets/models/RiggedFigure.glb
     assets/models/bonedry_biped.glb
     assets/models/talking_head.glb
+    assets/models/nature/tree_default.glb
     assets/textures/template_2d
     tests/fixtures
     tools/formula_workbench/reference_cases
