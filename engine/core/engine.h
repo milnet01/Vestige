@@ -91,10 +91,10 @@ struct EngineConfig
     /// @brief Every name --isolate-feature accepts. The --help text and the
     /// parser read this list; add a name here and handle it in
     /// Engine::initialize().
-    static constexpr std::array<const char*, 11> ISOLATE_FEATURE_NAMES = {
+    static constexpr std::array<const char*, 12> ISOLATE_FEATURE_NAMES = {
         "motion-overlay", "bloom", "ssao", "ibl", "ibl-diffuse",
         "ibl-specular", "sh-grid", "grass-shadow", "tree-shadow",
-        "foliage-shadow", "terrain-shadow",
+        "foliage-shadow", "terrain-shadow", "scatter",
     };
 
     /// @brief Optional .scene file to load at startup (CLI: --scene PATH).
@@ -531,6 +531,7 @@ private:
     PhysicsCharacterController* m_physicsCharController = nullptr;
     bool m_usePhysicsController = false;  ///< Toggle between AABB and physics controller
     bool m_terrainEnabled = true;         ///< Set false for indoor scenes
+    bool m_drawsScatter = true;           ///< False only under --isolate-feature=scatter
     bool m_terrainCastsShadow = true;     ///< False only under --isolate-feature=terrain-shadow
     bool m_meadowSceneActive = false;     ///< Default meadow scene: finalize terrain+pond post-init (3D_E-0027)
     UISystem* m_uiSystem = nullptr;       ///< Cached pointer for render loop

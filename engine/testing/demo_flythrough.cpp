@@ -6,6 +6,8 @@
 #include "testing/demo_flythrough.h"
 #include "renderer/camera.h"
 
+#include <glm/gtc/constants.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -57,6 +59,21 @@ void DemoFlythrough::addKey(const glm::vec3& eye, const glm::vec3& lookAt)
 {
     m_eyePath.addWaypoint(eye);
     m_lookPath.addWaypoint(lookAt);
+}
+
+void DemoFlythrough::addLoop(const glm::vec2& centre, float radius, const HeightFn& ground)
+{
+    constexpr int KEYS = 12;
+    constexpr float EYE_HEIGHT = 3.5f;
+    const glm::vec3 target(centre.x, ground(centre.x, centre.y) + 1.0f, centre.y);
+    for (int i = 0; i <= KEYS; ++i)
+    {
+        const float angle = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(KEYS);
+        const float x = centre.x + radius * std::sin(angle);
+        const float z = centre.y + radius * std::cos(angle);
+        addKey(glm::vec3(x, ground(x, z) + EYE_HEIGHT, z), target);
+    }
+    setGroundClearance(ground, 0.5f * EYE_HEIGHT);
 }
 
 void DemoFlythrough::setGroundClearance(const HeightFn& height, float clearance)

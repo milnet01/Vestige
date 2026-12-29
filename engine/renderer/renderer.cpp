@@ -3444,6 +3444,10 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     m_culledItems.reserve(renderData.renderItems.size());
     for (const auto& item : renderData.renderItems)
     {
+        if (geometryOnly && item.mainViewOnly)
+        {
+            continue;
+        }
         if (isWarmingUp() || item.worldBounds.getSize() == glm::vec3(0.0f)
             || isAabbInFrustum(item.worldBounds, frustumPlanes))
         {
@@ -4241,7 +4245,8 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
         bool boundOtherShader = false;
         if (m_terrainShadowCaster != nullptr && m_shadowTerrain != nullptr)
         {
-            m_terrainShadowCaster->renderShadow(*m_shadowTerrain, camera, lightSpaceMatrix);
+            m_terrainShadowCaster->renderShadow(*m_shadowTerrain, camera, lightSpaceMatrix,
+                                                m_directionalLight.direction);
             boundOtherShader = true;
         }
 

@@ -235,6 +235,7 @@ add_executable(vestige_tests
     test_brush_tool.cpp
     test_ground_under_cursor.cpp
     test_scatter_palette.cpp
+    test_ground_scene.cpp
     test_editor_viewport_tools.cpp
     test_procedural_mesh.cpp
     test_procedural_mesh_save.cpp
@@ -1058,6 +1059,17 @@ if(Python3_FOUND)
         )
         set_tests_properties(ProcessStillsOnAFullDiskFail PROPERTIES
                              LABELS process TIMEOUT 330)
+        add_test(
+            NAME ProcessGroundReachesTheScreen
+            COMMAND Python3::Interpreter -I
+                    ${CMAKE_CURRENT_SOURCE_DIR}/process/ground_reaches_the_screen.py
+                    $<TARGET_FILE:vestige>
+                    $<TARGET_FILE:vestige_tests>
+                    ${CMAKE_SOURCE_DIR}/assets
+                    ${CMAKE_CURRENT_BINARY_DIR}/process/ground_reaches_the_screen
+        )
+        set_tests_properties(ProcessGroundReachesTheScreen PROPERTIES
+                             SKIP_RETURN_CODE 77 LABELS process TIMEOUT 900)
         # An installed copy loads its libraries, has the asset-install rule and
         # ships no third-party files (3D_E-1049). Does not install the assets.
         add_test(

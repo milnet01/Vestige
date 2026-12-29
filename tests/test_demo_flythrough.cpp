@@ -81,6 +81,25 @@ TEST(DemoFlythroughTest, GroundClearanceLiftsTheEye)
     EXPECT_NEAR(f.poseAt(5.0f).eye.y, 11.5f, 1e-3f);
 }
 
+TEST(DemoFlythroughTest, ALoopCirclesTheMiddleAboveTheGround)
+{
+    const auto ground = [](float x, float) { return 5.0f + 0.1f * x; };
+    DemoFlythrough f;
+    f.addLoop(glm::vec2(10.0f, -20.0f), 20.0f, ground);
+    f.setStartHold(0.0f);
+    EXPECT_GT(f.travelSeconds(), 5.0f);
+    for (float part = 0.0f; part <= 1.0f; part += 0.1f)
+    {
+        const FlythroughPose pose = f.poseAt(part * f.travelSeconds());
+        EXPECT_NEAR(glm::distance(glm::vec2(pose.eye.x, pose.eye.z), glm::vec2(10.0f, -20.0f)),
+                    20.0f, 1.0f) << "at " << part;
+        EXPECT_NEAR(pose.eye.y - ground(pose.eye.x, pose.eye.z), 3.5f, 0.5f) << "at " << part;
+        const glm::vec2 inwards = glm::vec2(10.0f, -20.0f) - glm::vec2(pose.eye.x, pose.eye.z);
+        EXPECT_GT(std::cos(std::atan2(inwards.y, inwards.x) - glm::radians(pose.yaw)), 0.998f)
+            << "at " << part;
+    }
+}
+
 // The distance table must put the eye where the spline's own walk does.
 TEST(DemoFlythroughTest, CurvedPathFollowsTheSplineByDistance)
 {

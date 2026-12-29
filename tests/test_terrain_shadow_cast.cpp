@@ -3,7 +3,9 @@
 
 /// @file test_terrain_shadow_cast.cpp
 /// @brief 3D_E-1630: hills throw shadows, and ground without a hill keeps its
-///        light: it does not shade itself or the grass on it.
+///        light: it does not shade itself or the grass on it, in the main view,
+///        in the water passes and while the camera moves. Ground that cannot
+///        shade anything is not drawn into the shadow map.
 #include "core/event_bus.h"
 #include "environment/grass_config.h"
 #include "environment/terrain.h"
@@ -19,10 +21,12 @@
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -59,12 +63,7 @@ protected:
         m_renderer->initFramebuffers(kRes, kRes, 1);
         ASSERT_TRUE(m_terrainRenderer.init(assetDir()));
 
-        TerrainConfig config;
-        config.width = 257;
-        config.depth = 257;
-        config.gridResolution = 33;
-        config.heightScale = 40.0f;
-        ASSERT_TRUE(m_terrain.initialize(config));
+        ASSERT_TRUE(m_terrain.initialize(groundConfig()));
 
         // A sun 20 degrees above the horizon, shining towards +x.
         m_data.hasDirectionalLight = true;
@@ -92,14 +91,24 @@ protected:
         glDisable(GL_CULL_FACE);
     }
 
-    /// Sets the ground's height, in meters, from a function of world x.
+    static TerrainConfig groundConfig()
+    {
+        TerrainConfig config;
+        config.width = 257;
+        config.depth = 257;
+        config.gridResolution = 33;
+        config.heightScale = 40.0f;
+        return config;
+    }
+
+    /// Sets the ground's height, in meters, from a function of world x and z.
     template <typename HeightAt> void shapeGround(HeightAt heightAt)
     {
         for (int z = 0; z < m_terrain.getDepth(); ++z)
         {
             for (int x = 0; x < m_terrain.getWidth(); ++x)
             {
-                m_terrain.setRawHeight(x, z, heightAt(static_cast<float>(x))
+                m_terrain.setRawHeight(x, z, heightAt(static_cast<float>(x), static_cast<float>(z))
                                                  / m_terrain.getConfig().heightScale);
             }
         }
@@ -108,18 +117,21 @@ protected:
         m_terrain.buildQuadtree();
     }
 
-    /// The lit ground, and the grass on it if a field was built. A fresh shadow
-    /// pass comes first, with or without the terrain in it.
-    Image draw(const Camera& camera, bool terrainCasts)
+    /// Draws @a count frames of the shadow map. Four rebuild every cascade at
+    /// least once.
+    void drawShadowMap(const Camera& camera, bool terrainCasts, int count)
     {
-        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
         m_renderer->setTerrainShadowCaster(terrainCasts ? &m_terrainRenderer : nullptr, &m_terrain);
-        // Four frames rebuild every cascade at least once.
-        for (int frame = 0; frame < 4; ++frame)
+        for (int frame = 0; frame < count; ++frame)
         {
             m_renderer->beginFrame();
             m_renderer->renderScene(m_data, camera, 1.0f);
         }
+    }
+
+    /// What @a drawGround draws into an empty picture.
+    template <typename Draw> Image picture(Draw drawGround)
+    {
         GLint fbo = 0;
         GLint colour = 0;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
@@ -128,18 +140,126 @@ protected:
         const glm::vec4 clear(0.0f);
         glClearNamedFramebufferfv(static_cast<GLuint>(fbo), GL_COLOR, 0, &clear.x);
 
-        const glm::mat4 projection = camera.getProjectionMatrix(1.0f);
-        CascadedShadowMap* shadows = m_renderer->getCascadedShadowMap();
-        m_terrainRenderer.render(m_terrain, camera, 1.0f, projection, m_data, shadows);
-        if (m_grass.hasField())
-        {
-            m_grass.render(projection * camera.getViewMatrix(), camera.getViewMatrix(),
-                           camera.getPosition(), 0.0f, &m_data.directionalLight, shadows);
-        }
+        drawGround();
         Image pixels(static_cast<size_t>(kRes) * kRes);
         glGetTextureImage(static_cast<GLuint>(colour), 0, GL_RGBA, GL_FLOAT,
                           static_cast<GLsizei>(pixels.size() * sizeof(glm::vec4)), pixels.data());
         return pixels;
+    }
+
+    /// The lit ground, and the grass on it if a field was built. A fresh shadow
+    /// pass comes first, with or without the terrain in it.
+    Image draw(const Camera& camera, bool terrainCasts)
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+        drawShadowMap(camera, terrainCasts, 4);
+        return picture([&]()
+        {
+            const glm::mat4 projection = camera.getProjectionMatrix(1.0f);
+            CascadedShadowMap* shadows = m_renderer->getCascadedShadowMap();
+            m_terrainRenderer.render(m_terrain, camera, 1.0f, projection, m_data, shadows);
+            if (m_grass.hasField())
+            {
+                m_grass.render(projection * camera.getViewMatrix(), camera.getViewMatrix(),
+                               camera.getPosition(), 0.0f, &m_data.directionalLight, shadows);
+            }
+        });
+    }
+
+    /// Whether the ground blocks a sun @a degrees up, seen from a point on it.
+    bool isBlocked(const glm::vec3& point, float degrees) const
+    {
+        const float rise = std::tan(glm::radians(degrees));
+        for (float s = 0.5f; s < 60.0f; s += 0.25f)
+        {
+            if (m_terrain.getHeight(point.x - s, point.z) > point.y + 0.05f + s * rise)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Ground whose shading the height map decides without doubt.
+    struct Verdict
+    {
+        int lit = 0;          ///< Pixels the sun reaches, even 6 degrees lower.
+        int falselyDark = 0;  ///< Of those, the ones the picture shows in shadow.
+        int shaded = 0;       ///< Pixels out of the sun, even 4 degrees higher.
+        int falselyLit = 0;
+    };
+
+    /// Checks a picture of the ground against the height map.
+    /// @param open,shadowed The same view without and with shadows.
+    /// @param clipY Ground below this is cut away, as in a reflection.
+    /// @param reach Pixels showing ground farther than this are left out.
+    Verdict judge(const Image& open, const Image& shadowed, const Camera& camera, float clipY,
+                  float reach) const
+    {
+        Verdict verdict;
+        const glm::mat4 toWorld = glm::inverse(camera.getCullingProjectionMatrix(1.0f)
+                                               * camera.getViewMatrix());
+        const glm::vec3 eye = camera.getPosition();
+        for (int y = 1; y < kRes; y += 2)
+        {
+            for (int x = 1; x < kRes; x += 2)
+            {
+                const glm::vec2 ndc = (glm::vec2(x, y) + 0.5f) / static_cast<float>(kRes) * 2.0f - 1.0f;
+                glm::vec4 through = toWorld * glm::vec4(ndc, 0.5f, 1.0f);
+                const glm::vec3 direction = glm::normalize(glm::vec3(through) / through.w - eye);
+                float t = 0.5f;
+                if (eye.y < clipY)
+                {
+                    if (direction.y <= 0.0f)
+                    {
+                        continue;
+                    }
+                    t = (clipY - eye.y) / direction.y;
+                }
+                glm::vec3 at = eye + t * direction;
+                if (t > reach || m_terrain.getHeight(at.x, at.z) > at.y)
+                {
+                    continue;
+                }
+                while (t < reach && m_terrain.getHeight(at.x, at.z) < at.y)
+                {
+                    t += 0.25f;
+                    at = eye + t * direction;
+                }
+                const size_t i = static_cast<size_t>(y) * kRes + static_cast<size_t>(x);
+                const glm::vec3 sun = -m_data.directionalLight.direction;
+                if (t >= reach || open[i].g <= 0.0f
+                    || glm::dot(m_terrain.getNormal(at.x, at.z), sun) < 0.25f)
+                {
+                    continue;
+                }
+                at.y = m_terrain.getHeight(at.x, at.z);
+                const bool isDark = shadowed[i].g < 0.9f * open[i].g;
+                if (!isBlocked(at, 14.0f))
+                {
+                    ++verdict.lit;
+                    verdict.falselyDark += isDark;
+                }
+                else if (isBlocked(at, 24.0f))
+                {
+                    ++verdict.shaded;
+                    verdict.falselyLit += !isDark;
+                }
+            }
+        }
+        return verdict;
+    }
+
+    /// A slope across the light, level beyond 60 m from the middle.
+    static float slopeAt(float slope, float x)
+    {
+        return 20.0f + slope * glm::clamp(x - 128.0f, -60.0f, 60.0f);
+    }
+
+    /// Knolls 7 m high and 20 to 28 m apart, standing on a plain 20 m up.
+    static float hills(float x, float z)
+    {
+        return 20.0f + 7.0f * std::pow(0.5f + 0.5f * std::sin(x * 0.224f) * std::cos(z * 0.224f), 4.0f);
     }
 
     struct Darkened
@@ -173,7 +293,7 @@ protected:
 TEST_F(TerrainShadowCastTest, AHillShadesTheGroundBehindIt_1630)
 {
     // A ridge 12 m high along x = 110. At 20 degrees its shadow is 33 m long.
-    shapeGround([](float x)
+    shapeGround([](float x, float)
                 { return 12.0f * std::max(0.0f, 1.0f - std::abs(x - 110.0f) / 10.0f); });
     // From above, looking down on x = 122 to 142, inside the shadow.
     const Camera inShadow(glm::vec3(132.0f, 14.0f, 128.0f), -90.0f, -89.0f);
@@ -192,9 +312,9 @@ TEST_F(TerrainShadowCastTest, AHillShadesTheGroundBehindIt_1630)
 // it shades itself in stripes, worst under a low sun and in the far cascades.
 TEST_F(TerrainShadowCastTest, OpenGroundDoesNotShadeItself_1630)
 {
-    for (const float slope : {0.0f, 0.1f, -0.2f})
+    for (const float slope : {0.0f, 0.1f, 0.3f, -0.1f, -0.3f})
     {
-        shapeGround([slope](float x) { return 20.0f + slope * (x - 128.0f) * 0.5f; });
+        shapeGround([slope](float x, float) { return slopeAt(slope, x); });
         const float ground = m_terrain.getHeight(128.0f, 250.0f);
         for (const float yaw : {-90.0f, -120.0f})  // across the light, and towards it
         {
@@ -208,12 +328,145 @@ TEST_F(TerrainShadowCastTest, OpenGroundDoesNotShadeItself_1630)
 
 TEST_F(TerrainShadowCastTest, OpenGroundDoesNotShadeItsGrass_1630)
 {
-    shapeGround([](float) { return 20.0f; });
     ASSERT_TRUE(m_grass.init(assetDir()));
-    m_grass.buildField(m_terrain, GrassConfig{});
-    ASSERT_TRUE(m_grass.hasField());
-    const Camera camera(glm::vec3(128.0f, 23.0f, 250.0f), -90.0f, -8.0f);
-    const Darkened result = compare(draw(camera, false), draw(camera, true));
-    EXPECT_GT(result.drawn, kRes * kRes / 3);
-    EXPECT_LT(result.darker, result.drawn / 100);
+    for (const float slope : {0.0f, 0.3f, -0.1f, -0.3f})  // the last lies 3 degrees under the sun
+    {
+        shapeGround([slope](float x, float) { return slopeAt(slope, x); });
+        m_grass.buildField(m_terrain, GrassConfig{});
+        ASSERT_TRUE(m_grass.hasField());
+        const Camera camera(glm::vec3(128.0f, 23.0f, 250.0f), -90.0f, -8.0f);
+        const Darkened result = compare(draw(camera, false), draw(camera, true));
+        EXPECT_GT(result.drawn, kRes * kRes / 3);
+        EXPECT_LT(result.darker, result.drawn / 100) << "slope " << slope;
+    }
+}
+
+// A pond among bumpy hills. The water passes draw the ground once more, for the
+// reflection with a camera under the water, and read the main view's shadow map.
+TEST_F(TerrainShadowCastTest, TheWaterPassesShowNoFalseShadow_1630)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    const glm::vec2 pond(128.0f, 172.0f);
+    shapeGround([pond](float x, float z)
+                {
+                    const float shore = glm::distance(glm::vec2(x, z), pond);
+                    // Rising beyond the pond, so that the ground between the
+                    // knolls is in view.
+                    const float rise = 0.3f * glm::clamp(155.0f - z, 0.0f, 40.0f);
+                    return glm::mix(17.0f, hills(x, z) + rise, glm::smoothstep(10.0f, 24.0f, shore));
+                });
+    constexpr float WATER_Y = 19.0f;
+    const Camera camera(glm::vec3(128.0f, 23.0f, 182.0f), -90.0f, -4.0f);
+    const Camera mirrored(glm::vec3(128.0f, 2.0f * WATER_Y - 23.0f, 182.0f), -90.0f, 4.0f);
+    drawShadowMap(camera, true, 4);
+
+    const auto check = [&](const Camera& view, const glm::vec4& clipPlane, float clipY)
+    {
+        const auto drawn = [&](CascadedShadowMap* shadows)
+        {
+            return picture([&]()
+            {
+                glEnable(GL_CLIP_DISTANCE0);
+                m_terrainRenderer.setReducedDetail(true);
+                m_terrainRenderer.render(m_terrain, view, 1.0f, view.getProjectionMatrix(1.0f),
+                                         m_data, shadows, clipPlane);
+                m_terrainRenderer.setReducedDetail(false);
+                glDisable(GL_CLIP_DISTANCE0);
+            });
+        };
+        const Verdict result = judge(drawn(nullptr), drawn(m_renderer->getCascadedShadowMap()),
+                                     view, clipY, 130.0f);
+        std::cout << "lit " << result.lit << " falsely dark " << result.falselyDark << ", shaded "
+                  << result.shaded << " falsely lit " << result.falselyLit << std::endl;
+        EXPECT_GT(result.lit, 300);
+        EXPECT_LT(result.falselyDark, result.lit / 100) << "false shadow";
+        EXPECT_GT(result.shaded, 10);
+        EXPECT_LT(result.falselyLit, result.shaded / 10) << "real shadow lost";
+    };
+    {
+        SCOPED_TRACE("refraction");
+        check(camera, glm::vec4(0.0f), -1.0f);
+    }
+    {
+        SCOPED_TRACE("reflection");
+        check(mirrored, glm::vec4(0.0f, 1.0f, 0.0f, -WATER_Y + 0.1f), WATER_Y - 0.1f);
+    }
+}
+
+// The far cascades are redrawn every fourth frame, while the ground's detail
+// follows the camera in every frame.
+TEST_F(TerrainShadowCastTest, FarHillsDoNotFlickerUnderAMovingCamera_1630)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    shapeGround([](float x, float z) { return hills(x, z); });
+    const auto cameraAt = [](int frame)
+    {
+        // 0.25 m a frame: 15 m a second.
+        const float step = 0.25f * static_cast<float>(frame);
+        return Camera(glm::vec3(128.0f + step, 31.0f, 240.0f - step), -90.0f, -6.0f);
+    };
+    drawShadowMap(cameraAt(0), true, 4);
+    Verdict sum;
+    int worst = 0;
+    for (int frame = 1; frame <= 8; ++frame)
+    {
+        const Camera camera = cameraAt(frame);
+        drawShadowMap(camera, true, 1);
+        const auto drawn = [&](CascadedShadowMap* shadows)
+        {
+            return picture([&]()
+            {
+                m_terrainRenderer.render(m_terrain, camera, 1.0f, camera.getProjectionMatrix(1.0f),
+                                         m_data, shadows);
+            });
+        };
+        const Verdict result = judge(drawn(nullptr), drawn(m_renderer->getCascadedShadowMap()),
+                                     camera, -1.0f, 140.0f);
+        sum.lit += result.lit;
+        sum.falselyDark += result.falselyDark;
+        sum.shaded += result.shaded;
+        sum.falselyLit += result.falselyLit;
+        worst = std::max(worst, result.falselyDark);
+    }
+    std::cout << "lit " << sum.lit << " falsely dark " << sum.falselyDark << " (worst frame "
+              << worst << "), shaded " << sum.shaded << " falsely lit " << sum.falselyLit
+              << std::endl;
+    EXPECT_GT(sum.lit, 8 * 300);
+    EXPECT_LT(sum.falselyDark, sum.lit / 200) << "false shadow";
+    EXPECT_GT(sum.shaded, 8 * 20);
+    EXPECT_LT(sum.falselyLit, sum.shaded / 10) << "real shadow lost";
+}
+
+TEST_F(TerrainShadowCastTest, OnlyGroundSteeperThanTheSunIsDrawnIntoTheShadowMap_1630)
+{
+    // Covers the whole map, seen from above.
+    const glm::mat4 everything = glm::ortho(-1000.0f, 1000.0f, -1000.0f, 1000.0f, -1000.0f, 1000.0f)
+                               * glm::lookAt(glm::vec3(128.0f, 100.0f, 128.0f), glm::vec3(128.0f, 0.0f, 128.0f),
+                                             glm::vec3(0.0f, 0.0f, 1.0f));
+    const auto nodes = [&](const glm::vec3& lightDirection)
+    {
+        std::vector<TerrainDrawNode> selected;
+        m_terrain.selectShadowNodes(glm::vec3(128.0f, 25.0f, 128.0f), everything, lightDirection,
+                                    selected);
+        return selected;
+    };
+    const glm::vec3 lowSun = m_data.directionalLight.direction;
+    const glm::vec3 setSun(lowSun.x, 0.1f, 0.0f);  // shining up from below the horizon
+
+    shapeGround([](float, float) { return 20.0f; });
+    EXPECT_TRUE(nodes(lowSun).empty()) << "a flat map shades nothing";
+    EXPECT_FALSE(nodes(setSun).empty()) << "a set sun is behind the ground";
+
+    // One 45 degree ridge along x = 30, on ground that rises more gently than
+    // the 20 degree sun.
+    shapeGround([](float x, float)
+                { return 0.2f * x * 0.5f + 5.0f * std::max(0.0f, 1.0f - std::abs(x - 30.0f) / 5.0f); });
+    const auto selected = nodes(lowSun);
+    EXPECT_FALSE(selected.empty());
+    for (const TerrainDrawNode& node : selected)
+    {
+        EXPECT_LT(node.worldOffset.x, 35.0f) << "a gentle slope is drawn";
+    }
+    EXPECT_TRUE(nodes(glm::normalize(glm::vec3(0.1f, -1.0f, 0.0f))).empty())
+        << "no ground is steeper than a sun overhead";
 }

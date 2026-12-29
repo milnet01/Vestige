@@ -92,13 +92,15 @@ public:
                 const glm::vec4& clipPlane = glm::vec4(0.0f));
 
     /// @brief Draws the terrain into one shadow cascade, at the detail render()
-    ///        draws it with.
+    ///        draws it with in the main view.
     /// @param terrain The terrain data source.
     /// @param camera Current camera, for the level of detail.
     /// @param lightSpaceMatrix This cascade's light-space view-projection.
+    /// @param lightDirection The way the sunlight travels.
     void renderShadow(const Terrain& terrain,
                       const Camera& camera,
-                      const glm::mat4& lightSpaceMatrix);
+                      const glm::mat4& lightSpaceMatrix,
+                      const glm::vec3& lightDirection);
 
     /// @brief Sets this frame's caustics for underwater terrain: the
     ///        Renderer's parameters and its caustics texture (not owned).
@@ -110,6 +112,9 @@ public:
 
     /// @brief The terrain shader, for reading back its uniforms.
     const Shader& getTerrainShader() const { return m_terrainShader; }
+
+    /// @brief The shader renderShadow() uses, for reading back its uniforms.
+    const Shader& getShadowShader() const { return m_shadowShader; }
 
     /// @brief Assigns the PBR ground-material set (grass/rock/dirt/sand layers).
     /// An invalid/empty set makes the shader fall back to the flat-colour path.
@@ -133,6 +138,15 @@ public:
 
     /// LOD range multiplier used in reduced-detail mode.
     static constexpr float kReducedDetailLodScale = 0.5f;
+
+    /// How far off the ground its shadow is looked up, in shadow map texels,
+    /// so that the ground does not shade itself.
+    static constexpr float kShadowLift = 3.0f;
+    /// The same in reduced-detail mode. The shadow map holds the ground at full
+    /// detail, so the coarser ground can lie well below it.
+    /// TODO: revisit via Formula Workbench (the least that keeps bumpy hills
+    /// clear in test_terrain_shadow_cast.cpp is 6; doubled for rougher ones).
+    static constexpr float kReducedDetailShadowLift = 12.0f;
 
     /// @brief Gets the number of draw calls from the last frame.
     int getLastDrawCallCount() const { return m_lastDrawCallCount; }

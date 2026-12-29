@@ -75,7 +75,7 @@ CC0 row above, it is a licence condition, not a courtesy.
 
 | Files | Source | License | Attribution required |
 |-------|--------|---------|----------------------|
-| `gameready/plants/{dandelion_01,fern_02,nettle_plant,shrub_02,shrub_03,shrub_sorrel_01,weed_plant_02}*`, `gameready/rocks/{boulder_01,rock_moss_set_01}*`, `gameready/logs/{dead_tree_trunk,tree_stump_01}*` | [Poly Haven](https://polyhaven.com/models) | **CC0 1.0** | None |
+| `gameready/plants/{dandelion_01,fern_02,nettle_plant,shrub_02,shrub_03,shrub_sorrel_01,weed_plant_02}*`, `gameready/rocks/{boulder_01,rock_moss_set_01}*`, `gameready/logs/{dead_tree_trunk,tree_stump_01}*` (the `_lod1` to `_lod3` files are simplified copies made by `tools/asset_prep/make_scatter_lods.py`) | [Poly Haven](https://polyhaven.com/models) | **CC0 1.0** | None |
 
 ---
 

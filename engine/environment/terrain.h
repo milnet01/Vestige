@@ -44,6 +44,7 @@ struct CDLODNode
     float size;                   ///< Half-extent in world units.
     float minHeight;              ///< Minimum height in this node's region.
     float maxHeight;              ///< Maximum height in this node's region.
+    float maxSlope;               ///< Steepest rise over run in this node's region (at most).
     int lodLevel;                 ///< LOD level (0 = finest).
     int children[4] = {-1, -1, -1, -1}; ///< Child node indices (-1 = none).
 };
@@ -229,9 +230,14 @@ public:
 
     /// @brief Selects the nodes that can cast into one shadow cascade, at the
     ///        detail the camera draws them with. Hills behind the camera, or
-    ///        between the sun and the cascade, are among them.
+    ///        between the sun and the cascade, are among them. Nodes nowhere
+    ///        as steep as the sunlight are left out: the sun's rays climb away
+    ///        from them faster than their ground does, so they cannot shade
+    ///        anything on or above the ground.
     /// @param lightSpaceMatrix The cascade's light-space view-projection.
+    /// @param lightDirection The way the sunlight travels.
     void selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lightSpaceMatrix,
+                           const glm::vec3& lightDirection,
                            std::vector<TerrainDrawNode>& outNodes) const;
 
     /// @brief Gets the LOD distance ranges for per-vertex morphing.
@@ -385,14 +391,16 @@ private:
     ///         root is square, so a map that is not leaves part of it empty.
     int buildNode(float cx, float cz, float halfSize, int lodLevel);
 
-    /// Sets a leaf node's height range by reading every texel it covers.
+    /// Sets a leaf node's height range and steepest slope by reading every texel it covers.
     void scanNodeHeights(CDLODNode& node) const;
 
     /// @brief Recursive CDLOD node selection.
+    /// @param minSlope Nodes whose steepest slope is below this are left out.
     void selectNode(int nodeIdx, const glm::vec3& cameraPos,
                     const FrustumPlanes& frustum,
                     std::vector<TerrainDrawNode>& outNodes,
-                    float lodRangeScale) const;
+                    float lodRangeScale,
+                    float minSlope) const;
 
     /// @brief Converts world XZ to heightmap texel coordinates (fractional).
     void worldToTexel(float worldX, float worldZ, float& tx, float& tz) const;

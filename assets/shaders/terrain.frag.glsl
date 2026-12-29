@@ -26,6 +26,7 @@ uniform sampler2DArray u_cascadeShadowMap;
 uniform int u_cascadeCount;
 uniform float u_cascadeSplits[4];
 uniform mat4 u_cascadeLightSpaceMatrices[4];
+uniform float u_shadowLift;  // in shadow map texels
 
 // Triplanar mapping
 uniform bool u_triplanarEnabled;
@@ -98,7 +99,7 @@ float calcTerrainShadow(vec3 normal, vec3 groundNormal, vec3 lightDir)
     float halfWidth = 1.0 / length(vec3(lightSpace[0][0], lightSpace[1][0], lightSpace[2][0]));
     float texelWorldSize = 2.0 * halfWidth / float(textureSize(u_cascadeShadowMap, 0).x);
     float sunSine = length(cross(groundNormal, lightDir));
-    vec3 testPos = v_worldPos + groundNormal * (3.0 * texelWorldSize * sunSine);
+    vec3 testPos = v_worldPos + groundNormal * (u_shadowLift * texelWorldSize * sunSine);
 
     vec4 lightSpacePos = lightSpace * vec4(testPos, 1.0);
     vec3 proj = lightSpacePos.xyz / lightSpacePos.w;

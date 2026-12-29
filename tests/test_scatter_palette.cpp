@@ -125,10 +125,89 @@ TEST_F(ScatterPaletteTest, EveryTypeOfThePanelHasAModelOfASensibleSize_1554)
 TEST_F(ScatterPaletteTest, FarObjectsAreLeftOutBySizeAndUnknownTypesAreDrawn_1554)
 {
     const glm::vec3 spot(4.0f, 0.0f, 4.0f);
-    EXPECT_FALSE(itemsFor(objectAt(spot, 0, 1.0f), spot + glm::vec3(0.0f, 0.0f, 100.0f)).empty());
+    EXPECT_FALSE(itemsFor(objectAt(spot, 0, 1.0f), spot + glm::vec3(0.0f, 0.0f, 90.0f)).empty());
     EXPECT_TRUE(itemsFor(objectAt(spot, 0, 1.0f), spot + glm::vec3(0.0f, 0.0f, 200.0f)).empty());
     EXPECT_FALSE(itemsFor(objectAt(spot, 0, 4.0f), spot + glm::vec3(0.0f, 0.0f, 200.0f)).empty());
     EXPECT_FALSE(itemsFor(objectAt(spot, 99, 1.0f), spot).empty());
+}
+
+TEST_F(ScatterPaletteTest, FarObjectsAreSimplerAndShrinkAwayAtTheEnd_1554)
+{
+    const glm::vec3 spot(4.0f, 0.0f, 4.0f);
+    // The longest side at scale 1 of a small rock, a large rock and debris.
+    const float sizes[] = {0.4f, 1.6f, 1.0f};
+    for (uint32_t type = 0; type < 3; ++type)
+    {
+        SCOPED_TRACE("type " + std::to_string(type));
+        const auto seenFrom = [&](float distanceInSizes)
+        {
+            const auto items = itemsFor(objectAt(spot, type, 1.0f),
+                                        spot + glm::vec3(0.0f, 0.0f, sizes[type] * distanceInSizes));
+            EXPECT_EQ(items.size(), 1u);
+            return items.at(0);
+        };
+        const auto longestSide = [](const SceneRenderData::RenderItem& item)
+        {
+            const glm::vec3 size = item.worldBounds.getSize();
+            return std::max({size.x, size.y, size.z});
+        };
+
+        const auto full = seenFrom(1.0f);
+        uint32_t before = full.mesh->getIndexCount();
+        for (const float distance : {10.0f, 30.0f, 100.0f})
+        {
+            const auto item = seenFrom(distance);
+            EXPECT_LT(item.mesh->getIndexCount(), before / 3) << "at " << distance << " sizes";
+            before = item.mesh->getIndexCount();
+            // The same object: as large, in the same place.
+            EXPECT_NEAR(longestSide(item), longestSide(full), 0.2f * sizes[type]);
+            EXPECT_LT(glm::distance(item.worldBounds.getCenter(), full.worldBounds.getCenter()),
+                      0.15f * sizes[type]);
+            EXPECT_TRUE(item.castsShadow);
+        }
+        EXPECT_FALSE(seenFrom(200.0f).castsShadow) << "shadows end before the picture";
+        float last = longestSide(seenFrom(180.0f));
+        for (const float distance : {200.0f, 220.0f, 240.0f, 249.0f})
+        {
+            const float now = longestSide(seenFrom(distance));
+            EXPECT_LT(now, last) << "at " << distance << " sizes";
+            last = now;
+        }
+        EXPECT_LT(last, 0.05f * longestSide(full)) << "it pops out of sight";
+    }
+}
+
+TEST_F(ScatterPaletteTest, EqualRocksAreOneDrawAndSmallOnesStayOutOfReflections_1554)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    DebugDraw().flush(glm::mat4(1.0f));  // lines an earlier test queued
+    EventBus bus;
+    Renderer renderer(bus);
+    ASSERT_TRUE(renderer.loadShaders(assetDir()));
+    renderer.initFramebuffers(kRes, kRes, 1);
+
+    FoliageManager manager;
+    for (int i = 0; i < 50; ++i)
+    {
+        const float x = 6.0f + 0.08f * static_cast<float>(i);
+        manager.addScatterDirect(0, 0, objectAt(glm::vec3(x, 0.0f, 4.0f), 0, 1.0f));
+        manager.addScatterDirect(0, 0, objectAt(glm::vec3(x, 0.0f, 2.0f), 1, 1.0f));
+    }
+    const Camera camera(glm::vec3(8.0f, 3.0f, 14.0f), -90.0f, -10.0f);
+    SceneRenderData data;
+    m_palette.appendRenderItems(manager.getAllChunks(), camera.getPosition(), data.renderItems);
+    ASSERT_EQ(data.renderItems.size(), 100u);
+
+    renderer.beginFrame();
+    renderer.renderScene(data, camera, 1.0f);
+    EXPECT_EQ(renderer.getCullingStats().culledItems, 100);
+    EXPECT_GE(renderer.getCullingStats().instanceBatches, 2);
+    EXPECT_LE(renderer.getCullingStats().drawCalls, 4) << "each rock is its own draw";
+
+    // As the water passes draw it: the large rocks only.
+    renderer.renderScene(data, camera, 1.0f, glm::vec4(0.0f), true);
+    EXPECT_EQ(renderer.getCullingStats().culledItems, 50);
+    renderer.endFrame(1.0f / 60.0f);
 }
 
 TEST_F(ScatterPaletteTest, APaintedRockAppearsOnScreen_1554)

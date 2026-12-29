@@ -1597,6 +1597,11 @@ bool Engine::initialize(const EngineConfig& config)
             // Keep the manager: the tree caster reads the same chunk store.
             m_renderer->setFoliageShadowCaster(nullptr, m_foliageManager);
         }
+        else if (f == "scatter")
+        {
+            // 3D_E-1554: the painted rocks and debris, in every pass.
+            m_drawsScatter = false;
+        }
         else if (f == "terrain-shadow")
         {
             // 3D_E-1630: the ground's share of the shadow pass. It still
@@ -2035,6 +2040,16 @@ bool Engine::run()
     // Demo fly-through: same full-screen play view, camera driven by the path.
     if (m_demoFlythroughMode)
     {
+        if (m_demoFlythrough.keyCount() == 0 && shownTerrain())
+        {
+            // Only the meadow brings a path of its own.
+            const TerrainConfig& ground = m_terrain->getConfig();
+            const glm::vec2 size(m_terrain->getWorldWidth(), m_terrain->getWorldDepth());
+            m_demoFlythrough.addLoop(
+                glm::vec2(ground.origin.x, ground.origin.z) + 0.5f * size,
+                0.1f * std::min(size.x, size.y),
+                [terrain = m_terrain](float x, float z) { return terrain->getHeight(x, z); });
+        }
         if (m_demoFlythrough.keyCount() < 2)
         {
             Logger::warning("--demo-flythrough: this scene has no fly-through path; ignoring");
@@ -2409,8 +2424,11 @@ bool Engine::run()
                 m_photosensitiveEnabled,
                 m_photosensitiveLimits);
 
-            m_systemRegistry.getSystem<VegetationSystem>()->collectScatter(
-                m_camera->getPosition(), m_renderData);
+            if (m_drawsScatter)
+            {
+                m_systemRegistry.getSystem<VegetationSystem>()->collectScatter(
+                    m_camera->getPosition(), m_renderData);
+            }
 
             syncTerrainShadowCaster();
 

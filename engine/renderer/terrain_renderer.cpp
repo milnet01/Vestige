@@ -231,6 +231,9 @@ void TerrainRenderer::render(const Terrain& terrain,
     // default one, where the others turn directional light off.
     setCascadeShadowUniforms(m_terrainShader, sceneData.hasDirectionalLight ? csm : nullptr);
 
+    m_terrainShader.setFloat("u_shadowLift",
+                             m_reducedDetail ? kReducedDetailShadowLift : kShadowLift);
+
     // Draw each selected node
     glBindVertexArray(m_gridVao);
 
@@ -251,7 +254,8 @@ void TerrainRenderer::render(const Terrain& terrain,
 
 void TerrainRenderer::renderShadow(const Terrain& terrain,
                                    const Camera& camera,
-                                   const glm::mat4& lightSpaceMatrix)
+                                   const glm::mat4& lightSpaceMatrix,
+                                   const glm::vec3& lightDirection)
 {
     if (!m_initialized || !terrain.isInitialized()) return;
 
@@ -264,7 +268,7 @@ void TerrainRenderer::renderShadow(const Terrain& terrain,
     }
 
     m_drawNodes.clear();
-    terrain.selectShadowNodes(camera.getPosition(), lightSpaceMatrix, m_drawNodes);
+    terrain.selectShadowNodes(camera.getPosition(), lightSpaceMatrix, lightDirection, m_drawNodes);
 
     if (m_drawNodes.empty()) return;
 

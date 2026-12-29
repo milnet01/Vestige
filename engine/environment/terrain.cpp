@@ -249,6 +249,7 @@ int Terrain::buildNode(float cx, float cz, float halfSize, int lodLevel)
         // reading the same texels again.
         node.minHeight = std::numeric_limits<float>::max();
         node.maxHeight = std::numeric_limits<float>::lowest();
+        node.maxSlope = 0.0f;
         for (const int child : node.children)
         {
             if (child < 0)
@@ -258,6 +259,7 @@ int Terrain::buildNode(float cx, float cz, float halfSize, int lodLevel)
             const CDLODNode& c = m_nodes[static_cast<size_t>(child)];
             node.minHeight = std::min(node.minHeight, c.minHeight);
             node.maxHeight = std::max(node.maxHeight, c.maxHeight);
+            node.maxSlope = std::max(node.maxSlope, c.maxSlope);
         }
     }
     else
@@ -286,6 +288,8 @@ void Terrain::scanNodeHeights(CDLODNode& node) const
 
     float minH = std::numeric_limits<float>::max();
     float maxH = std::numeric_limits<float>::lowest();
+    float maxStepX = 0.0f;  // between neighbouring samples, along each axis
+    float maxStepZ = 0.0f;
     int w = m_config.width;
 
     for (int z = izMin; z <= izMax; ++z)
@@ -295,12 +299,24 @@ void Terrain::scanNodeHeights(CDLODNode& node) const
             float h = m_heightData[static_cast<size_t>(z * w + x)];
             minH = std::min(minH, h);
             maxH = std::max(maxH, h);
+            if (x > ixMin)
+            {
+                const float left = m_heightData[static_cast<size_t>(z * w + x - 1)];
+                maxStepX = std::max(maxStepX, std::abs(h - left));
+            }
+            if (z > izMin)
+            {
+                const float behind = m_heightData[static_cast<size_t>((z - 1) * w + x)];
+                maxStepZ = std::max(maxStepZ, std::abs(h - behind));
+            }
         }
     }
 
     // Scale to world units
     node.minHeight = minH * m_config.heightScale;
     node.maxHeight = maxH * m_config.heightScale;
+    node.maxSlope = glm::length(glm::vec2(maxStepX / m_config.spacingX,
+                                          maxStepZ / m_config.spacingZ)) * m_config.heightScale;
 }
 
 void Terrain::selectNodes(const Camera& camera, float aspectRatio,
@@ -316,10 +332,11 @@ void Terrain::selectNodes(const Camera& camera, float aspectRatio,
                         * camera.getViewMatrix();
     FrustumPlanes frustum = extractFrustumPlanes(cullingVP);
 
-    selectNode(m_rootNode, camera.getPosition(), frustum, outNodes, lodRangeScale);
+    selectNode(m_rootNode, camera.getPosition(), frustum, outNodes, lodRangeScale, 0.0f);
 }
 
 void Terrain::selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lightSpaceMatrix,
+                                const glm::vec3& lightDirection,
                                 std::vector<TerrainDrawNode>& outNodes) const
 {
     if (m_rootNode < 0 || m_nodes.empty())
@@ -331,15 +348,28 @@ void Terrain::selectShadowNodes(const glm::vec3& cameraPos, const glm::mat4& lig
     FrustumPlanes sides = extractFrustumPlanes(lightSpaceMatrix);
     sides[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
     sides[5] = sides[4];
-    selectNode(m_rootNode, cameraPos, sides, outNodes, 1.0f);
+
+    // Walk from any point on or above the ground towards the sun. The first
+    // ground met rises to meet the ray from below, so it climbs at least as fast
+    // as the ray: gentler nodes are never what is met first. This holds for a
+    // sun above the horizon only; below it, no node is left out.
+    const float across = glm::length(glm::vec2(lightDirection.x, lightDirection.z));
+    const float sunSlope = across > 0.0f ? -lightDirection.y / across
+                                         : std::numeric_limits<float>::max();
+    selectNode(m_rootNode, cameraPos, sides, outNodes, 1.0f, sunSlope);
 }
 
 void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
                          const FrustumPlanes& frustum,
                          std::vector<TerrainDrawNode>& outNodes,
-                         float lodRangeScale) const
+                         float lodRangeScale,
+                         float minSlope) const
 {
     const CDLODNode& node = m_nodes[static_cast<size_t>(nodeIdx)];
+    if (node.maxSlope < minSlope)
+    {
+        return;
+    }
 
     // Build AABB for frustum culling
     AABB nodeBox;
@@ -388,7 +418,7 @@ void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
         {
             if (node.children[i] >= 0)
             {
-                selectNode(node.children[i], cameraPos, frustum, outNodes, lodRangeScale);
+                selectNode(node.children[i], cameraPos, frustum, outNodes, lodRangeScale, minSlope);
             }
         }
         return;

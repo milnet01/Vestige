@@ -1,0 +1,165 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "dead_tree_trunk",
+   "translation": [
+    0.014130473136901855,
+    0.027221987023949623,
+    0.03174317255616188
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "dead_tree",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 271,
+   "max": [
+    1.5106734037399292,
+    0.24283626675605774,
+    0.11097439378499985
+   ],
+   "min": [
+    -1.5147299766540527,
+    -0.03243882209062576,
+    -0.1716902256011963
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 271,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 271,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 750,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 3252,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3252,
+   "byteOffset": 3252,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2168,
+   "byteOffset": 6504,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1500,
+   "byteOffset": 8672,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 10172,
+   "uri": "dead_tree_trunk_lod2.bin"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "dead_tree_trunk",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "dead_tree_trunk_nor_gl_1k",
+   "uri": "dead_tree_trunk_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "dead_tree_trunk_diff_1k",
+   "uri": "dead_tree_trunk_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "dead_tree_trunk_arm_1k",
+   "uri": "dead_tree_trunk_arm_1k.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ]
+}

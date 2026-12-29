@@ -45,6 +45,11 @@ public:
     /// @brief Adds a keyframe: where the eye passes and what it looks at.
     void addKey(const glm::vec3& eye, const glm::vec3& lookAt);
 
+    /// @brief Adds one round about @a centre, low over the ground and looking
+    ///        inwards, for a scene that brings no path of its own.
+    /// @param centre World x and z.
+    void addLoop(const glm::vec2& centre, float radius, const HeightFn& ground);
+
     /// @brief Seconds to hold still before moving (lets the scene settle).
     void setStartHold(float seconds) { m_startHold = seconds; }
 
