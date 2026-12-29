@@ -1,6 +1,6 @@
 # 3D_E-S0803 — Windows installers: a setup .exe and an .msi
 
-**Status:** spec draft (2026-12-29).
+**Status:** accepted (2026-12-29).
 **Kind:** implement.
 **Source:** ROADMAP 3D_E-S0803 (user-request-2026-12-29).
 **Pairs with:** 3D_E-0729 (the updater, whose folder swap and file carrying this reuses).
@@ -81,13 +81,13 @@ the installers run it from a temporary folder.
 
 | Verb | What it does |
 |---|---|
-| `set-aside` | With an `app`: refuses, exit 2, while any process runs from inside `app`. Else moves an existing `app.old` to a free `app.old-kept-<n>`, renames `app` to `app.old`, and writes `set-aside.txt` in the outer folder. When both `app.old` and `set-aside.txt` are there already, an earlier run was cut off: it moves `app` to `app.old-kept-<n>` instead and keeps `app.old`, the version to go back to. If it refuses or fails, it leaves `app` in place and no `set-aside.txt`. With no `app`: writes `set-aside.txt` if it is not there, making the outer folder if needed. |
+| `set-aside` | With an `app`: refuses, exit 2, while any process runs from inside `app`; and, exit 3, when `app` is not empty, holds neither `release-manifest.txt` nor `vestige.exe`, and no `set-aside.txt` is there, because it is then not Vestige's. Else moves an existing `app.old` to a free `app.old-kept-<n>`, renames `app` to `app.old`, and writes `set-aside.txt` in the outer folder. When both `app.old` and `set-aside.txt` are there already, an earlier run was cut off: it moves `app` to `app.old-kept-<n>` instead and keeps `app.old`, the version to go back to. If it refuses or fails, it leaves `app` in place and no `set-aside.txt`. With no `app`: writes `set-aside.txt` if it is not there, making the outer folder if needed. |
 | `go-back` | Only if `set-aside.txt` exists: deletes the new `app`, renames `app.old`, if there is one, back to `app`, deletes `set-aside.txt`, and the outer folder if empty. |
 | `carry` | Copies the user's files from `app.old` and every `app.old-kept-<n>` into `app`, then deletes `set-aside.txt`, even if a file could not be copied. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. |
-| `remove` | After `set-aside`: carries the user's files into an empty `app`, and deletes each old folder whose files all arrived. Exit 0: nothing is left. Exit 10: user files remain in `app`; the newest `release-manifest.txt` is kept with them. Deletes `app.update-*`, `app.old-done-*` and `set-aside.txt`, then `app` and the outer folder if empty. |
+| `remove` | After `set-aside`: carries the user's files into an empty `app`, and deletes each old folder whose files all arrived. Exit 0: nothing is left. Exit 10: user files remain in `app`. Exit 11: a file could not be copied, so an old folder stays, whatever is in `app`. In both, the newest `release-manifest.txt` is kept in `app`. Deletes `app.update-*`, `app.old-done-*` and `set-aside.txt`, then `app` and the outer folder if empty. |
 
-Any other failure is exit 1. Without `--quiet`, a refusal, a failure or exit 10
-shows a message box.
+Any other failure is exit 1. Without `--quiet`, every exit but 0 shows a message
+box.
 
 - **The running check looks at processes.** A rename does not fail while the
   program runs: measured on the `wintest` box (Windows 10, 2026-12-29), a folder
@@ -99,6 +99,9 @@ shows a message box.
   kept: an upgrade by `.msi` runs `set-aside` twice (§4.4).
 - **The manifest is kept with left-over files**, so that a later install still
   knows a changed shipped file is the user's (`planCarry`'s first rule).
+- **`remove` compares a folder that has no manifest** with the newest set-aside
+  folder that has one, not with the empty `app`: `planCarry` would take every
+  shipped asset in it for the user's. A half-made `app` can lack one.
 - A file whose place the new version takes goes to `your-files-from-<n>`, as in
   3D_E-0729 §4.6.
 
@@ -135,8 +138,9 @@ cannot be found. These are Vestige's interface languages less Latin, for which
 Inno has no translation. Greek is in Inno's "Unofficial" folder, so
 `Greek.isl` is copied from the 7.1.1 tag into `packaging/windows/`. The task
 and "start" texts are Inno's own translated messages; the script adds only its
-messages for: Vestige is running, the other kind is installed, a newer version
-is installed, the folder cannot be written to, and where the user's files are.
+messages for: Vestige is running, the folder holds another program's `app`, the
+other kind is installed, a newer version is installed, the folder cannot be
+written to, and where the user's files are.
 
 Behaviour:
 
@@ -150,11 +154,16 @@ Behaviour:
   helper removes them, because the uninstall log lists the version first
   installed, not the one an update swapped in.
 - `CurUninstallStepChanged(usUninstall)`, before the uninstaller removes
-  anything itself, runs `set-aside`, calls `Abort` when it refuses, and then runs
-  `remove`. On exit 10 the script shows where the user's files are, and that
-  settings stay in `%LOCALAPPDATA%\Vestige`. The uninstaller then removes its own
-  files, and the outer folder if it is empty.
-- Setup runs the helper with `--quiet` and shows its own translated text.
+  anything itself, runs `set-aside`, calls `Abort` on any exit but 0, and then runs
+  `remove`. On exit 10 or 11 the script shows where the user's files are, in `app`
+  or also in the `app.old` folders beside it, and that settings stay in
+  `%LOCALAPPDATA%\Vestige`. The uninstaller then removes its own files, and the
+  outer folder if it is empty; that needs a `[Dirs]` entry for `{app}` with
+  `uninsalwaysuninstall`, since Inno otherwise removes only a folder
+  Setup itself made, and here `set-aside` may have.
+- Setup runs the helper with `--quiet` and shows its own translated text with
+  `SuppressibleMsgBox`; the scenario script passes `/SUPPRESSMSGBOXES`, or a
+  silent run would wait for a click.
 
 ### 4.4 The .msi
 
@@ -181,8 +190,9 @@ folder, ready, progress, finish. It differs from the `.exe` in these ways:
 Rules:
 
 - `HKCU\Software\Vestige\Msi`, value `InstallFolder`, records the outer folder.
-  An upgrade always uses it, whatever folder is given, and hides the wizard's
-  Browse button, which `WixUI_FeatureTree` shows in an upgrade: a new folder would
+  Every later run takes the folder from it: upgrade, repair, uninstall, and the
+  old package's own uninstall in an upgrade. An upgrade hides the wizard's Browse
+  button, which `WixUI_FeatureTree` shows in an upgrade: a new folder would
   leave the user's files behind.
 - A launch condition refuses when the setup `.exe`'s uninstall entry exists.
 - `MajorUpgrade` with `Schedule="afterInstallInitialize"`, so a failed upgrade
@@ -316,13 +326,14 @@ installers unless one is named.
   every file the user added or changed, at its path or under
   `your-files-from-<n>`.
   *Test:* scenario script: an added prefab, a changed shipped prefab, a changed
-  shipped texture and a file with a Hebrew name, before and after each.
+  shipped texture and a file with a Hebrew name, before and after each; in the
+  default folder and in another one, given only at the first install.
   *Breaks when:* the installer writes over `app` without `set-aside`.
 - **INV-4** — An uninstall leaves exactly the user's files and the manifest, and
   with no user files leaves no outer folder; also after Vestige has run, and after
   an update swapped `app` for a version with other files.
-  *Test:* scenario script; the swap case, for the setup `.exe` only, replaces
-  `app` by a second staged tree that adds one file and drops one.
+  *Test:* scenario script, in both folders of INV-3; the swap case, for the setup
+  `.exe` only, replaces `app` by a second staged tree that adds one file and drops one.
   *Breaks when:* removal follows the installer's list of files instead of the
   manifest in `app`.
 - **INV-5** — A failed or cancelled install leaves the earlier version runnable
@@ -369,6 +380,10 @@ installers unless one is named.
   and `msvcp140.dll`.
   *Test:* the staging step fails when one is missing.
   *Breaks when:* a new Visual Studio moves the folder and the copy finds nothing.
+- **INV-14** — `set-aside` leaves an `app` that is not Vestige's as it was.
+  *Test:* `tests/test_setup_folders.cpp`: an `app` with some other program's files
+  gives exit 3 and is unchanged.
+  *Breaks when:* any folder named `app` is taken for an earlier install.
 
 The helper deletes files under a folder name given on its command line. It
 accepts only an absolute path, touches only `app`, `app.*` and `set-aside.txt`
@@ -383,16 +398,17 @@ in it, and never follows a link or junction, as `planCarry` already does not
 | Disk full while copying | The install fails, `go-back` restores the old version. |
 | Power cut in the middle | `app.old` holds the old version and the user's files. Running the installer again carries from it and from the half-made `app`; if that run fails too, the old version comes back. |
 | `carry` cannot copy a file | `app.old` stays; each start tries again (3D_E-0729 §4.6). |
-| `remove` cannot copy a file | The old folder stays, and the message names it. |
+| `remove` cannot copy a file | The old folder stays, and a message says so (exit 11). |
 | The user deletes the outer folder by hand | The setup `.exe`'s entry stays in the list of apps and cannot run; installing again repairs it. The `.msi` uninstalls normally. |
 | Something else already opens `.scene` | The user's own choice in Windows wins. |
 | Installer blocked by SmartScreen | *More info → Run anyway*, as TESTING.md says for the zip. |
 
 ## 7. Tests
 
-Unit tests, on Linux and Windows: `tests/test_setup_folders.cpp` (INV-5, INV-6),
-`tests/test_update_installer.cpp` (INV-8, INV-9), `tests/test_update_service.cpp`
-(INV-9), `tests/test_update_core.cpp` (INV-10). `tests/test_msi_files.py` checks
+Unit tests, on Linux and Windows: `tests/test_setup_folders.cpp` (INV-5, INV-6,
+INV-14), `tests/test_update_installer.cpp` (INV-8, INV-9),
+`tests/test_update_service.cpp` (INV-9), `tests/test_update_core.cpp` (INV-10).
+`tests/test_msi_files.py` checks
 that the written list names each staged file once and gives the same GUIDs twice.
 
 The scenario script covers INV-1 to INV-5, INV-7 and INV-11. It takes built
@@ -461,7 +477,7 @@ Each test is seen to fail first.
 | INV-2, INV-3, INV-4, INV-7, INV-11 | Scenario script in `ci.yml` |
 | INV-4, once the real editor has run | `scripts/wintest_installers.sh` |
 | INV-5 | `tests/test_setup_folders.cpp`, scenario script |
-| INV-6 | `tests/test_setup_folders.cpp` |
+| INV-6, INV-14 | `tests/test_setup_folders.cpp` |
 | INV-8 | `tests/test_update_installer.cpp`, on Windows |
 | INV-9 | `tests/test_update_installer.cpp`, `tests/test_update_service.cpp` |
 | INV-10 | `tests/test_update_core.cpp` |
