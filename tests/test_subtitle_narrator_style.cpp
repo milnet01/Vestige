@@ -17,8 +17,8 @@
 ///     existing atlas is sheared at vertex-emit time to approximate
 ///     italic; ~11° standard typographic slant).
 ///   * `SubtitleNarratorStyle::Colour` — upright text in warm-amber
-///     (the theme accent family). Default — matches the partially-
-///     sighted-primary-user priority (italic is harder to read for
+///     (the theme accent family). Default — matches the low-vision
+///     priority (italic is harder to read for
 ///     low-vision users; colour differentiation plus the absent
 ///     speaker prefix distinguishes narrator without typography).
 ///

@@ -8599,7 +8599,7 @@ setter on `SubtitleQueue` alongside `SubtitleSizePreset`:
 2. `Colour` — warm-amber body (`{0.784, 0.604, 0.243}`, the theme-
    accent family), upright. The new default — accessibility-first.
    Italic typography is harder to read at low vision than colour
-   differentiation; Vestige's primary user is partially sighted, so
+   differentiation, so
    amber-upright is the correct default. Developers who prefer the
    original §4.2 aesthetic opt in via
    `queue.setNarratorStyle(SubtitleNarratorStyle::Italic)`.
@@ -8829,7 +8829,7 @@ text); tests now pin that so future edits can't regress it.
 
 **Visible design shift.** Panel borders are now plainly visible
 rather than decorative hairlines. Intentional per ROADMAP S9 —
-"load-bearing for partially-sighted primary user". The
+"load-bearing for people with low vision". The
 hover-louder-than-rest invariant is preserved and pinned by test
 on both registers so any future palette tuning keeps the visual
 convention.
@@ -9747,7 +9747,7 @@ reads). Smaller plumbing item; P4 + P2/P3 + P7 follow.
 ### 2026-04-24 Phase 10.9 — Slice 1 F11: strobe-slider WCAG honesty
 
 Eleventh Slice 1 item. Closes the Accessibility tab's "Max strobe Hz"
-slider lie that the partially-sighted user is the direct victim of:
+slider lie, whose direct victims are people with low vision:
 the slider was drawn only when `photosensitiveSafety.enabled` is true,
 but was bounded at `[0, 10] Hz` even though
 `PhotosensitiveSafety::clampStrobeHz()` runtime-caps effective output
@@ -9895,7 +9895,7 @@ destructor-only cleanup converted into explicit rollback.**
 `settings_editor_panel.cpp:516`: drop slider max to WCAG 2.2 SC 2.3.1's
 3 Hz ceiling (or render a helper text exposing the cap). The current
 0..10 Hz slider persists values the F5 runtime clamp silently discards,
-lying to the partially-sighted user it is supposed to serve.
+lying to the people with low vision it is supposed to serve.
 
 ### 2026-04-24 Phase 10.9 — Slice 1 F9: `Logger` thread-safety
 

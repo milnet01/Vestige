@@ -615,7 +615,7 @@ Recommended order: 5C-1 → 5C-2 → 5C-3 → 5C-4 → 5C-5 → 5C-6
 
 Continuing Phase 5A/5B accessibility standards:
 - All texture slots have text labels alongside thumbnails (not icon-only)
-- Thumbnail size (48x48) is readable at the user's 18pt font scale
+- Thumbnail size (48x48) is readable at an 18pt font scale
 - Color temperature gradient bar is decorative — the Kelvin value is always shown as text
 - Attenuation curve has axis labels ("0" and range value as text)
 - Asset browser supports list view (text + small icon) as alternative to grid view

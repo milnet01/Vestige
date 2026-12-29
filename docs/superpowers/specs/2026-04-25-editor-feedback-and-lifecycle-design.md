@@ -424,7 +424,7 @@ Three storage zones with strict rules:
 
 ### Accessibility
 
-Primary user is partially-sighted; preserve everything Phase 10.7 + Slice 3 S4 / S9 established:
+People with low vision must be able to use it; preserve everything Phase 10.7 + Slice 3 S4 / S9 established:
 
 - **Keyboard-only navigation** — every panel reaches every interactive element via Tab; Enter activates focused buttons; Escape cancels. Screen-reader labels via `UIAccessibleRole`.
 - **Scale presets** — panels respect `UIScalePreset` and `UITheme::withScale`; no pixel-locked layouts.

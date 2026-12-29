@@ -100,7 +100,7 @@ Key abstractions:
 | `combineBloomKarisGroups` | free function (constexpr-friendly) | CPU mirror of the Jimenez 13-tap downsample + Karis luminance weight (parity test against the GLSL). `engine/renderer/bloom_downsample_karis.h:55` |
 | `computeNormalMatrix` | free function | Uniform-scale fast path for the per-draw normal matrix (skips `glm::inverse` for translate+rotate+uniform-scale). `engine/renderer/normal_matrix.h:35` |
 | `updatePrevWorldCache` | template free function | Refreshes the previous-frame world-matrix cache the scene pass's motion vectors read; empties it outside TAA. `engine/renderer/motion_overlay_prev_world.h` |
-| `FrameDiagnostics::capture` | static function | Saves a PNG screenshot + a text diagnostic report (camera state, culling stats, lighting, brightness analysis) — built for the partially-sighted user constraint (see project memory). `engine/renderer/frame_diagnostics.h:22` |
+| `FrameDiagnostics::capture` | static function | Saves a PNG screenshot + a text diagnostic report (camera state, culling stats, lighting, brightness analysis) — built for people with low vision. `engine/renderer/frame_diagnostics.h:22` |
 | `TerrainRenderer` / `FoliageRenderer` / `TreeRenderer` | class | CDLOD-grid terrain, instanced 3-quad-star foliage, mesh-LOD + billboard-crossfade trees. `engine/renderer/terrain_renderer.h`, `engine/renderer/foliage_renderer.h`, `engine/renderer/tree_renderer.h` |
 | `WaterRenderer` + `WaterFbo` | class | Planar reflection + refraction half-resolution FBOs + Gerstner / Fast Fourier Transform (FFT) wave shader. `engine/renderer/water_renderer.h`, `engine/renderer/water_fbo.h` |
 | `GPUParticleSystem` / `ParticleRenderer` | class | Compute-pipeline GPU particles (Emit → Simulate → Compact → Sort → IndirectDraw) and CPU instanced-billboard renderer. `engine/renderer/gpu_particle_system.h`, `engine/renderer/particle_renderer.h` |
@@ -597,7 +597,7 @@ Test files relevant to `engine/renderer/`:
 
 ## 12. Accessibility
 
-`engine/renderer/` is the **terminal consumer of every renderer-side accessibility setting** (CLAUDE.md, project memory `user_accessibility.md`, `feedback_editor_realtime.md`). The user is partially sighted — accessibility is non-negotiable for this engine.
+`engine/renderer/` is the **terminal consumer of every renderer-side accessibility setting**. Accessibility for people with low vision is non-negotiable for this engine.
 
 Renderer-side accessibility surfaces (each is wired through one of `engine/core/settings_apply.h`'s sinks; the renderer is the downstream side):
 
