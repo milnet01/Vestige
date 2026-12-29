@@ -34,6 +34,16 @@ static TwoBoneIKRequest makeVerticalChain(const glm::vec3& target)
     return req;
 }
 
+/// @brief Where the solved chain ends, by forward kinematics.
+static glm::vec3 solvedEnd(const TwoBoneIKRequest& req, const TwoBoneIKResult& result)
+{
+    const glm::quat parentGlobal = req.startGlobalRot * glm::inverse(req.startLocalRot);
+    const glm::quat startGlobal = parentGlobal * result.startLocalRot;
+    const glm::vec3 upperBone = glm::inverse(req.startGlobalRot) * (req.midPos - req.startPos);
+    const glm::vec3 lowerBone = glm::inverse(req.midGlobalRot) * (req.endPos - req.midPos);
+    return req.startPos + startGlobal * (upperBone + result.midLocalRot * lowerBone);
+}
+
 TEST(TwoBoneIKTest, ReachableTarget)
 {
     auto req = makeVerticalChain(glm::vec3(1.0f, 1.0f, 0.0f));
@@ -73,9 +83,8 @@ TEST(TwoBoneIKTest, UnreachableTarget)
     TwoBoneIKResult result = solveTwoBoneIK(req);
 
     EXPECT_FALSE(result.reached);
-    // Should still produce valid quaternions
-    EXPECT_NEAR(glm::length(glm::vec4(result.startLocalRot.x, result.startLocalRot.y,
-                                       result.startLocalRot.z, result.startLocalRot.w)), 1.0f, 0.01f);
+    // It stretches towards the target as far as it can: two metres.
+    EXPECT_LT(glm::distance(solvedEnd(req, result), glm::vec3(2.0f, 0.0f, 0.0f)), 0.02f);
 }
 
 TEST(TwoBoneIKTest, TargetAtStartPosition)
@@ -133,10 +142,7 @@ TEST(TwoBoneIKTest, DifferentBoneLengths)
 
     TwoBoneIKResult result = solveTwoBoneIK(req);
 
-    // Should handle asymmetric bones without crashing
-    float len = glm::length(glm::vec4(result.startLocalRot.x, result.startLocalRot.y,
-                                       result.startLocalRot.z, result.startLocalRot.w));
-    EXPECT_NEAR(len, 1.0f, 0.01f);
+    EXPECT_LT(glm::distance(solvedEnd(req, result), req.target), 1e-3f);
 }
 
 TEST(TwoBoneIKTest, ResultQuaternionsNormalized)
@@ -271,11 +277,25 @@ TEST(LookAtIKTest, MaxAngleConstraint)
     req.maxAngle = glm::radians(45.0f);
     LookAtIKResult result = solveLookAtIK(req);
 
-    // The actual angle from identity should be <= maxAngle
-    float cw = std::abs(result.localRot.w);
-    if (cw > 1.0f) cw = 1.0f;
-    float angle = 2.0f * std::acos(cw);
-    EXPECT_LE(angle, glm::radians(45.0f) + 0.01f);
+    // It turns all of the angle it may, and no more.
+    const glm::vec3 newForward = result.localRot * req.forwardAxis;
+    EXPECT_NEAR(glm::dot(newForward, req.forwardAxis), std::cos(glm::radians(45.0f)), 1e-4f);
+}
+
+// The joint and its parent are both turned already, as a head on a leaning body is.
+TEST(LookAtIKTest, ATurnedJointOnATurnedParentFacesTheTarget)
+{
+    const glm::quat parentGlobal =
+        glm::angleAxis(0.6f, glm::normalize(glm::vec3(1.0f, 0.5f, -0.3f)));
+    auto req = makeLookAtReq(glm::vec3(2.0f, 1.5f, -1.0f));
+    req.jointPos = glm::vec3(0.2f, 1.6f, 0.1f);
+    req.jointLocalRot = glm::angleAxis(-0.5f, glm::normalize(glm::vec3(0.2f, 1.0f, 0.4f)));
+    req.jointGlobalRot = parentGlobal * req.jointLocalRot;
+    req.maxAngle = glm::radians(180.0f);
+    const LookAtIKResult result = solveLookAtIK(req);
+
+    const glm::vec3 newForward = parentGlobal * result.localRot * req.forwardAxis;
+    EXPECT_LT(glm::distance(newForward, glm::normalize(req.target - req.jointPos)), 1e-4f);
 }
 
 TEST(LookAtIKTest, WeightZeroReturnsOriginal)
@@ -353,9 +373,9 @@ TEST(FootIKTest, SlopedGroundAlignsAnkle)
     auto req = makeFootReq(glm::vec3(0.0f, 0.0f, 0.0f), slopeNormal);
     FootIKResult result = solveFootIK(req);
 
-    // Ankle rotation should differ from identity (rotated to match slope)
-    float dotId = std::abs(glm::dot(result.ankleLocalRot, glm::quat(1, 0, 0, 0)));
-    EXPECT_LT(dotId, 0.99f);
+    // The leg stands still, so the ankle's own turn puts the sole on the slope.
+    const glm::vec3 sole = result.ankleLocalRot * glm::vec3(0.0f, 1.0f, 0.0f);
+    EXPECT_LT(glm::distance(sole, slopeNormal), 1e-4f);
 }
 
 TEST(FootIKTest, WeightZeroNoChange)
