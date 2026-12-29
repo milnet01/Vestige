@@ -502,16 +502,14 @@ void Workbench::renderDataEditor()
         for (const auto& inp : inputs)
             dp.variables[inp.name] = inp.defaultValue;
         dp.observed = 0.0f;
-        m_dataPoints.edit().push_back(dp);
+        editData().push_back(dp);
         m_hasHandEditedData = true;
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear All") && !m_dataPoints.points().empty())
     {
-        m_dataPoints.edit().clear();
+        editData().clear();
         m_hasHandEditedData = false;
-        m_hasFitResult = false;
-        m_hasValidation = false;
     }
 
     // Data table
@@ -562,7 +560,7 @@ void Workbench::renderDataEditor()
                     ImGui::PushID(name.c_str());
                     if (ImGui::InputFloat("##value", &val, 0.0f, 0.0f, "%.4f"))
                     {
-                        m_dataPoints.edit()[i].variables[name] = val;
+                        editData()[i].variables[name] = val;
                         m_hasHandEditedData = true;
                     }
                     ImGui::PopID();
@@ -574,7 +572,7 @@ void Workbench::renderDataEditor()
                 float observed = point.observed;
                 if (ImGui::InputFloat("##observed", &observed, 0.0f, 0.0f, "%.4f"))
                 {
-                    m_dataPoints.edit()[i].observed = observed;
+                    editData()[i].observed = observed;
                     m_hasHandEditedData = true;
                 }
 
@@ -586,7 +584,7 @@ void Workbench::renderDataEditor()
 
         if (toRemove >= 0)
         {
-            std::vector<DataPoint>& points = m_dataPoints.edit();
+            std::vector<DataPoint>& points = editData();
             points.erase(points.begin() + toRemove);
             m_hasHandEditedData = !points.empty();
         }
@@ -805,7 +803,10 @@ void Workbench::renderFittingControls()
         ImGui::Text("Max Error:  %.6f", static_cast<double>(m_fitResult.maxError));
         if (m_limitMaxError)
         {
-            if (maxErrorWithinLimit(m_fitResult, m_maxErrorLimit))
+            if (!hasFitNumbers(m_fitResult))
+                ImGui::TextColored(ImVec4(0.8f, 0.2f, 0.2f, 1.0f),
+                                   "No error to check: the formula gives no number for this data");
+            else if (maxErrorWithinLimit(m_fitResult, m_maxErrorLimit))
                 ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f),
                                    "Within the %.5f error limit", static_cast<double>(m_maxErrorLimit));
             else
@@ -963,6 +964,9 @@ void Workbench::renderVisualizer()
 
         ImPlot::EndPlot();
     }
+
+    if (m_hasFitResult && !m_curveX.empty() && !m_curveHeldInputs.empty())
+        ImGui::TextWrapped("Curve drawn at %s.", m_curveHeldInputs.c_str());
 
     // Residual plot
     if (m_showResidualPlot && m_hasFitResult && !m_residuals.empty())
@@ -1315,9 +1319,7 @@ void Workbench::selectFormula(const std::string& name)
         m_startingCoefficients = m_coefficients;
         m_exportedCoefficients.clear();
 
-        m_hasFitResult = false;
-        m_hasValidation = false;
-        m_dataPoints.edit().clear();
+        editData().clear();
         m_hasHandEditedData = false;
         m_curveX.clear();
         m_curveY.clear();
@@ -1325,8 +1327,6 @@ void Workbench::selectFormula(const std::string& name)
         m_dataX.clear();
         m_dataY.clear();
         m_residuals.clear();
-        m_convergenceHistory.clear();
-        m_stabilityWarnings.clear();
         m_coeffBounds.clear();
 
         // Default plot variable
@@ -1341,13 +1341,24 @@ void Workbench::selectFormula(const std::string& name)
     }
 }
 
-void Workbench::dropFit()
+void Workbench::clearFit()
 {
     m_hasFitResult = false;
     m_hasValidation = false;
     m_convergenceHistory.clear();
     m_stabilityWarnings.clear();
+}
+
+void Workbench::dropFit()
+{
+    clearFit();
     rebuildVisualizationCache();
+}
+
+std::vector<DataPoint>& Workbench::editData()
+{
+    clearFit();
+    return m_dataPoints.edit();
 }
 
 void Workbench::applyPresetToLibrary(const FormulaPreset& preset)
@@ -1477,6 +1488,16 @@ void Workbench::showFitNotRun(const std::string& reason)
 // runFit  (Improvements #4, #5, #10)
 // ---------------------------------------------------------------------------
 
+FitResult Workbench::fitAsSet(const std::vector<DataPoint>& data, bool& clamped) const
+{
+    FitResult result = fitWithEmphasis(*m_selectedFormula, data, m_coefficients,
+                                       QualityTier::FULL, m_fitConfig, m_fitEmphasis);
+    // Improvement #4. A clamp that moves a value re-scores the fit, so the
+    // statistics are those of the coefficients that will be exported.
+    clamped = clampFitToBounds(*m_selectedFormula, data, m_coeffBounds, result);
+    return result;
+}
+
 void Workbench::runFit()
 {
     if (!m_selectedFormula || m_dataPoints.points().empty() || m_coefficients.empty())
@@ -1489,9 +1510,8 @@ void Workbench::runFit()
     }
 
     m_convergenceHistory.clear();
-    m_fitResult = fitWithEmphasis(*m_selectedFormula, m_dataPoints.points(),
-                                  m_coefficients, QualityTier::FULL,
-                                  m_fitConfig, m_fitEmphasis);
+    bool clamped = false;
+    m_fitResult = fitAsSet(m_dataPoints.points(), clamped);
 
     // The fitter returns no coefficients when it could not start, for example
     // with fewer points than coefficients. There is then no curve to evaluate.
@@ -1518,12 +1538,6 @@ void Workbench::runFit()
     m_convergenceHistory.push_back({iterationsRun, m_fitResult.rSquared});
 
     pushUndo("Before curve fit");
-
-    // Clamp coefficients to bounds if enabled (Improvement #4). A clamp
-    // that moves a value re-scores the fit, so everything below reads
-    // the statistics of the coefficients that will be exported.
-    const bool clamped = clampFitToBounds(*m_selectedFormula, m_dataPoints.points(),
-                                          m_coeffBounds, m_fitResult);
 
     m_hasFitResult = true;
     m_isFitExported = false;
@@ -1574,10 +1588,10 @@ void Workbench::runValidation()
     std::vector<DataPoint> testData(shuffled.begin() + static_cast<long>(trainSize),
                                     shuffled.end());
 
-    // Fit on training data
-    m_trainResult = CurveFitter::fit(*m_selectedFormula, trainData,
-                                     m_coefficients, QualityTier::FULL,
-                                     m_fitConfig);
+    // Fit the training data as Fit Coefficients would, so the scores are
+    // those of the kind of fit that is exported.
+    bool clamped = false;
+    m_trainResult = fitAsSet(trainData, clamped);
     if (m_trainResult.coefficients.empty())
     {
         m_hasValidation = false;
@@ -1652,7 +1666,7 @@ void Workbench::importCsv(const std::string& path)
     }
     // Import adds to the points already loaded, so several files can be
     // fitted together; the message says so, since synthetic data replaces.
-    std::vector<DataPoint>& loaded = m_dataPoints.edit();
+    std::vector<DataPoint>& loaded = editData();
     const size_t before = loaded.size();
     loaded.insert(loaded.end(), points->begin(), points->end());
 
@@ -1668,9 +1682,6 @@ void Workbench::importCsv(const std::string& path)
     if (const std::string missing = listMissingInputs(); !missing.empty())
     {
         // The rows stay: the panels that look for a formula take any columns.
-        // An earlier fit cannot be drawn against rows it has no value for.
-        m_hasFitResult = false;
-        m_hasValidation = false;
         m_statusMessage += " One or more rows have no value for " + missing + ", which '"
                          + m_selectedFormulaName + "' needs to be fitted.";
         m_statusTimer = 8.0f;
@@ -1787,7 +1798,7 @@ void Workbench::openLibrary(const std::string& path)
         std::vector<DataPoint> data = m_dataPoints.points();
         const bool isHandEdited = m_hasHandEditedData;
         selectFormula(m_selectedFormulaName);
-        m_dataPoints.edit() = std::move(data);
+        editData() = std::move(data);
         m_hasHandEditedData = isHandEdited;
         m_coefficients = m_selectedFormula->coefficients;
         m_startingCoefficients = m_coefficients;
@@ -1835,7 +1846,7 @@ void Workbench::generateSyntheticData()
         return;
     }
 
-    std::vector<DataPoint>& points = m_dataPoints.edit();
+    std::vector<DataPoint>& points = editData();
     points.clear();
     m_hasHandEditedData = false;
     std::mt19937 rng(123);
@@ -2008,7 +2019,7 @@ void Workbench::sampleReferenceCurve()
         }
     }
 
-    m_dataPoints.edit() = std::move(samples);
+    editData() = std::move(samples);
     m_hasHandEditedData = false;
     m_statusMessage = "Sampled " + std::to_string(m_dataPoints.points().size()) + " points of '"
                     + m_referenceFormula + "'. Fit Coefficients fits '"
@@ -2542,6 +2553,7 @@ void Workbench::rebuildVisualizationCache()
     m_curveY.clear();
     m_approxCurveY.clear();
     m_residuals.clear();
+    m_curveHeldInputs.clear();
     m_plotCacheGuard.markBuilt(m_dataPoints.revision(), m_plotVariable, m_selectedFormulaName);
 
     if (!m_selectedFormula || m_dataPoints.points().empty() || m_plotVariable.empty())
@@ -2588,6 +2600,11 @@ void Workbench::rebuildVisualizationCache()
     ExpressionEvaluator::VariableMap vars;
     for (const auto& inp : m_selectedFormula->inputs)
         vars[inp.name] = inp.defaultValue;
+    const std::vector<HeldInput> held =
+        heldInputsForCurve(*m_selectedFormula, m_dataPoints.points(), m_plotVariable);
+    for (const HeldInput& input : held)
+        vars[input.name] = input.value;
+    m_curveHeldInputs = describeHeldInputs(held);
 
     for (int i = 0; i < CURVE_SAMPLES; ++i)
     {

@@ -44,10 +44,30 @@ FitResult fitWithEmphasis(const FormulaDefinition& formula,
                           QualityTier tier, const FitConfig& config,
                           const FitEmphasis& emphasis);
 
-/// @brief True when the worst absolute residual stays within @p limit (the
+/// @brief True when the fit was scored and its worst absolute residual stays within @p limit (the
 ///        reference cases' `max_abs_error_max`, for a rendering formula whose
 ///        visible fault is the worst error rather than the mean).
 bool maxErrorWithinLimit(const FitResult& result, float limit);
+
+/// @brief The value one input keeps while a curve is drawn over another.
+struct HeldInput
+{
+    std::string name;
+    float value = 0.0f;
+    bool varies = false;  ///< The data holds other values too: only some points lie on the curve.
+};
+
+/// @brief What the inputs of @p formula other than @p plotVariable keep, so the
+///        curve passes where the data was taken: the value every row has, else
+///        the middle one of the rows' values. The formula's default for an input
+///        no row gives.
+std::vector<HeldInput> heldInputsForCurve(const FormulaDefinition& formula,
+                                          const std::vector<DataPoint>& data,
+                                          const std::string& plotVariable);
+
+/// @brief The held inputs in words, "t = 2, depth = 3 (middle of its values)";
+///        empty when there are none.
+std::string describeHeldInputs(const std::vector<HeldInput>& inputs);
 
 /// @brief Samples the curve of @p referenceFormula (library defaults for its
 ///        coefficients) over @p sweeps, a min/max/step or min/max/count range per

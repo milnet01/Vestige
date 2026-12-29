@@ -85,6 +85,26 @@ struct WorkbenchTestAccess
     }
     const FitResult& fitResult() const { return workbench.m_fitResult; }
     const FitResult& testResult() const { return workbench.m_testResult; }
+    const FitResult& trainResult() const { return workbench.m_trainResult; }
+    CoeffBound& bound(const std::string& name) { return workbench.m_coeffBounds[name]; }
+    FitEmphasis& emphasis() { return workbench.m_fitEmphasis; }
+    /// The points of the fitted curve as the plot draws them.
+    std::vector<std::pair<float, float>> curve() const
+    {
+        std::vector<std::pair<float, float>> points;
+        for (size_t i = 0; i < workbench.m_curveX.size(); ++i)
+            points.emplace_back(workbench.m_curveX[i], workbench.m_curveY[i]);
+        return points;
+    }
+    const std::string& curveHeldInputs() const { return workbench.m_curveHeldInputs; }
+    /// Samples the curve of @a formula with @a count values of each input.
+    void sampleReference(const std::string& formula, int count)
+    {
+        workbench.m_referenceFormula = formula;
+        workbench.m_referenceSweeps.clear();
+        workbench.m_syntheticCount = count;
+        workbench.sampleReferenceCurve();
+    }
     size_t undoSteps() const { return workbench.m_undoStack.size(); }
 };
 
@@ -827,4 +847,97 @@ TEST_F(WorkbenchActions, ALibraryThatCannotBeReadChangesNothing_1706)
     EXPECT_EQ(m_bench.library().count(), builtins);
     EXPECT_TRUE(m_bench.hasFit());
     EXPECT_NE(m_bench.status().find("Could not open the library"), std::string::npos) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, ChangingTheDataDiscardsTheFitMadeOnTheOldData_1708)
+{
+    writeCsv("points.csv", "I0,depth,seen");
+    const std::vector<std::pair<const char*, std::function<void()>>> changes = {
+        {"generate", [this] { m_bench.generateData(); }},
+        {"import", [this] { m_bench.importCsv("points.csv"); }},
+        {"sample", [this] { m_bench.sampleReference("beer_lambert", 5); }}};
+    for (const auto& [name, change] : changes)
+    {
+        SCOPED_TRACE(name);
+        m_bench.select("beer_lambert");
+        loadDecay(0.9f);
+        m_bench.fit();
+        m_bench.validate();
+        ASSERT_TRUE(m_bench.hasFit());
+        ASSERT_TRUE(m_bench.hasValidation());
+        change();
+        EXPECT_FALSE(m_bench.hasFit());
+        EXPECT_FALSE(m_bench.hasValidation());
+        EXPECT_TRUE(m_bench.convergence().empty());
+        EXPECT_TRUE(m_bench.curve().empty());
+        // An export now would have paired the old fit with the new data.
+        m_bench.exportTo("out.json");
+        EXPECT_FALSE(std::filesystem::exists(HISTORY_FILE));
+    }
+}
+
+TEST_F(WorkbenchActions, EditingACellDiscardsTheFit_1708)
+{
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.data().resize(3);
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+
+    Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
+    panel.frames(3);
+    EXPECT_TRUE(m_bench.hasFit()) << "drawing the table is no change";
+    ImGuiTable* table = nullptr;
+    for (int i = 0; i < ImGui::GetCurrentContext()->Tables.GetMapSize(); ++i)
+        if (ImGuiTable* candidate = ImGui::GetCurrentContext()->Tables.TryGetMapData(i))
+            table = candidate;
+    ASSERT_NE(table, nullptr);
+    const int secondRow = 1;
+    const ImGuiID row = ImHashData(&secondRow, sizeof(secondRow), table->ID);
+    ASSERT_TRUE(panel.type(ImHashStr("##observed", 0, row), "7.5"));
+    ASSERT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
+    EXPECT_FALSE(m_bench.hasFit());
+}
+
+TEST_F(WorkbenchActions, ValidationFitsWithTheWeightsAndBoundsOfTheFit_1708)
+{
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.bound("alpha") = {0.0f, 0.5f, true};
+    m_bench.fit();
+    ASSERT_EQ(m_bench.fitResult().coefficients.at("alpha"), 0.5f);
+    m_bench.validate();
+    ASSERT_TRUE(m_bench.hasValidation());
+    EXPECT_EQ(m_bench.trainResult().coefficients.at("alpha"), 0.5f);
+
+    // Two decays in one data set: the weighted region decides which one wins.
+    m_bench.select("beer_lambert");
+    for (int i = 1; i <= 20; ++i)
+    {
+        const float depth = 0.25f * static_cast<float>(i);
+        const float alpha = i <= 10 ? 0.3f : 0.9f;
+        m_bench.data().push_back({{{"I0", 1.0f}, {"depth", depth}}, std::exp(-alpha * depth)});
+    }
+    m_bench.validate();
+    const float plain = m_bench.trainResult().coefficients.at("alpha");
+    m_bench.emphasis() = {true, "depth", 2.6f, 5.0f, 1000.0f};
+    m_bench.validate();
+    EXPECT_GT(m_bench.trainResult().coefficients.at("alpha"), plain + 0.1f);
+}
+
+TEST_F(WorkbenchActions, TheCurveIsDrawnThroughDataTakenAtOneMoment_1708)
+{
+    m_bench.select("gerstner_wave");
+    const auto wave = [](float x) { return 0.5f * std::sin(x - 2.0f); };
+    for (int i = 0; i <= 12; ++i)
+    {
+        const float x = 0.5f * static_cast<float>(i);
+        m_bench.data().push_back({{{"x", x}, {"t", 2.0f}}, wave(x)});
+    }
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+    ASSERT_FALSE(m_bench.curve().empty());
+    for (const auto& [x, y] : m_bench.curve())
+        EXPECT_NEAR(y, wave(x), 1e-3f) << "x = " << x;
+    EXPECT_EQ(m_bench.curveHeldInputs(), "t = 2");
 }

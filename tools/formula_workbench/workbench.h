@@ -100,6 +100,10 @@ private:
     // -- Actions --------------------------------------------------------------
     void selectFormula(const std::string& name);
     void runFit();
+    /// @brief Fits the selected formula to @a data with the weights and bounds
+    ///        set in "Fitting Controls". Fit and validation both use it.
+    /// @param[out] clamped Whether a bound moved a coefficient.
+    FitResult fitAsSet(const std::vector<DataPoint>& data, bool& clamped) const;
     void runValidation();
     void importCsv(const std::string& path);
     /// @return The names the selected formula reads that some data point has no
@@ -127,7 +131,11 @@ private:
     /// The loaded data stay. A fit goes when the preset changes the selected
     /// formula: Export and Copy would otherwise write the fit's values.
     void applyPresetToLibrary(const FormulaPreset& preset);
-    void dropFit();
+    void clearFit();   ///< Forgets the fit and the validation.
+    void dropFit();    ///< clearFit, and takes the curve off the plot.
+    /// @brief The data, to change. Every change of the data goes through here:
+    ///        it clears the fit, which was made on the data before.
+    std::vector<DataPoint>& editData();
     /// @return What closing now would lose, one line each; empty when nothing.
     std::string listUnsavedWork() const;
 
@@ -226,6 +234,7 @@ private:
     // -- Visualization cache --------------------------------------------------
     std::vector<float> m_curveX;
     std::vector<float> m_curveY;
+    std::string m_curveHeldInputs;  ///< The values the curve's other inputs keep, in words.
     std::vector<float> m_dataX;
     std::vector<float> m_dataY;
     std::vector<float> m_residuals;
