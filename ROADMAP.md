@@ -25830,7 +25830,8 @@ until every batch is done.
   - Swap helper: gives up after 60 s when another copy stays open, without
     starting Vestige again or saying why.
   - Swap helper: the first rename is not tried again.
-  - relaunch(): where the helper script is kept and what it is named.- extractZip: unpacked files are not flushed to disk before the swap.
+  - relaunch(): where the helper script is kept and what it is named.
+  - extractZip: unpacked files are not flushed to disk before the swap.
   Done when: each is shown real or refuted, and the real ones are fixed.
   **Layman:** Rare cases where an update could go on after Cancel, disturb a second copy, or leave Vestige closed without a word.
   Kind: review-fix.
