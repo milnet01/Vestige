@@ -84,8 +84,8 @@ public:
     static void indentNotesLine(int indent);
     static void unindentNotesLine(int indent);
 
-    /// @brief The Update Failed window's first line: whether the new
-    ///        version was put in place before the failure.
+    /// @brief The Update Failed window's first line: whether this try, or an
+    ///        earlier one, put a new version in place.
     const char* failedHeadline() const;
 
 private:
@@ -122,8 +122,10 @@ private:
     bool m_manual = false;
     bool m_openPopup = false;
     std::string m_message;
-    /// The new version is in place; only the restart into it failed.
-    bool m_installedBeforeFailure = false;
+    /// An update has replaced this program's file. True until the program ends.
+    bool m_isUpdateInPlace = false;
+    /// This try put its version in place; only the restart into it failed.
+    bool m_hasRestartFailed = false;
     Update::CheckResult m_offer;
     std::vector<Update::NotesLine> m_notes;
     std::unique_ptr<Update::IInstaller> m_installer;

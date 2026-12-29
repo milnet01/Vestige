@@ -221,7 +221,7 @@ void UpdateDialog::unindentNotesLine(int indent)
 
 void UpdateDialog::onInstallDone(const std::string& error, Update::IInstaller* installer)
 {
-    m_installedBeforeFailure = false;
+    m_hasRestartFailed = false;
     if (!error.empty())
     {
         m_message = error == Update::CANCELLED_ERROR ? "The update was cancelled." : error;
@@ -229,6 +229,7 @@ void UpdateDialog::onInstallDone(const std::string& error, Update::IInstaller* i
         m_openPopup = true;
         return;
     }
+    m_isUpdateInPlace = m_isUpdateInPlace || (installer && installer->isInPlace());
     // Edits made since Don't Save go with this program, so they are copied first.
     m_stage = Stage::Confirming;
     const auto restart = [this, installer]() { return restartInto(*installer); };
@@ -249,7 +250,7 @@ bool UpdateDialog::restartInto(Update::IInstaller& installer)
     const std::string relaunchError = installer.relaunch();
     if (!relaunchError.empty())
     {
-        m_installedBeforeFailure = installer.isInPlace();
+        m_hasRestartFailed = true;
         m_message = relaunchError;
         m_stage = Stage::Failed;
         m_openPopup = true;
@@ -478,10 +479,15 @@ void UpdateDialog::drawProgress()
 
 const char* UpdateDialog::failedHeadline() const
 {
-    return m_installedBeforeFailure
+    if (!m_isUpdateInPlace)
+    {
+        return "The update was not installed. Your current version is unchanged.";
+    }
+    return m_hasRestartFailed
         ? "The update is installed, but Vestige could not restart. The new version "
           "starts the next time you open Vestige."
-        : "The update was not installed. Your current version is unchanged.";
+        : "This try installed nothing, but an earlier update is installed. It starts "
+          "the next time you open Vestige.";
 }
 
 void UpdateDialog::drawFailed()

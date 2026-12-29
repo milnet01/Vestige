@@ -119,6 +119,10 @@ TEST(UpdateDialogRestart, AFailedRestartSaysWhetherTheUpdateIsInstalled_1549)
     dialog.onInstallDone("", &replaced);
     EXPECT_NE(std::string(dialog.failedHeadline()).find("is installed"), std::string::npos)
         << dialog.failedHeadline();
+    // The file stays replaced, whatever a second try does.
+    dialog.onInstallDone(CANCELLED_ERROR, nullptr);
+    EXPECT_NE(std::string(dialog.failedHeadline()).find("earlier update is installed"),
+              std::string::npos) << dialog.failedHeadline();
 }
 
 // INV-7
