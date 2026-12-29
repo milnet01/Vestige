@@ -107,6 +107,13 @@ bool LutLoader::loadFromFile(const std::string& path)
             return false;
         }
 
+        if (!isLutRange(axisEntry.minValue, axisEntry.maxValue))
+        {
+            Logger::warning("LutLoader: the range of axis " + std::to_string(i)
+                            + " is not finite, or its end is not above its start, in: " + path);
+            return false;
+        }
+
         axes[i].nameHash = axisEntry.nameHash;
         axes[i].minValue = axisEntry.minValue;
         axes[i].maxValue = axisEntry.maxValue;
@@ -190,13 +197,11 @@ bool LutLoader::loadFromResult(const LutGenerateResult& result)
 
 float LutLoader::toIndex(float val, const LutAxis& axis) const
 {
-    float range = axis.maxValue - axis.minValue;
-    if (range < 1e-10f)
+    const float t = (val - axis.minValue) / (axis.maxValue - axis.minValue);
+    // Written so that a NaN input takes the minimum too; clamp() would pass it on.
+    if (!(t > 0.0f))
         return 0.0f;
-
-    float t = (val - axis.minValue) / range;
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t * static_cast<float>(axis.size - 1);
+    return std::min(t, 1.0f) * static_cast<float>(axis.size - 1);
 }
 
 float LutLoader::fetch(int x, int y, int z) const

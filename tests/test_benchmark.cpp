@@ -17,6 +17,8 @@
 
 #include "test_helpers.h"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -181,6 +183,18 @@ TEST(BenchmarkCsv, ParsesHeaderAndRows)
 
 // 3D_E-0863: the header decides the columns. A row with extra cells
 // takes its observed value from the header's last column, not the row's.
+TEST(BenchmarkCsv, AByteOrderMarkIsNoPartOfTheFirstName_1709)
+{
+    const Testing::ScopedTempDir dir("csv_mark");
+    const auto csv = dir.path() / "excel.csv";
+    std::ofstream(csv, std::ios::binary) << "\xEF\xBB\xBF" "depth,seen\r\n1,0.5\r\n";
+    std::string error;
+    const auto data = loadCsvDataset(csv.string(), error);
+    ASSERT_TRUE(data) << error;
+    ASSERT_EQ(data->size(), 1u);
+    EXPECT_EQ(data->front().variables.count("depth"), 1u);
+}
+
 TEST(BenchmarkCsv, ExtraCellsUseHeaderColumns)
 {
     const auto path = writeTempCsv("bench_extra.csv",
@@ -838,6 +852,84 @@ TEST(DatasetCsv, ReadsBackUnchanged_1300)
         EXPECT_EQ((*back)[i].variables, data[i].variables);
         EXPECT_EQ((*back)[i].observed, data[i].observed);
     }
+}
+
+TEST(DumpLibrary, HoldsTheFormulasOfTheFilesGiven_1706)
+{
+    const Testing::ScopedTempDir dir("dump_library");
+    FormulaLibrary fitted;
+    fitted.registerBuiltinTemplates();
+    FormulaDefinition decay = fitted.findByName("beer_lambert")->clone();
+    decay.coefficients["alpha"] = 0.625f;
+    fitted.clear();
+    fitted.registerFormula(std::move(decay));
+    const std::string exported = (dir.path() / "fit.json").string();
+    ASSERT_TRUE(fitted.saveToFile(exported));
+
+    ::testing::internal::CaptureStdout();
+    const auto rc = runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", exported});
+    const std::string text = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(rc, 0);
+    FormulaLibrary builtins;
+    builtins.registerBuiltinTemplates();
+    FormulaLibrary dumped;
+    dumped.loadFromJson(nlohmann::json::parse(text));
+    EXPECT_EQ(dumped.count(), builtins.count());
+    ASSERT_NE(dumped.findByName("beer_lambert"), nullptr);
+    EXPECT_EQ(dumped.findByName("beer_lambert")->coefficients.at("alpha"), 0.625f);
+
+    // No JSON is printed when a file cannot be used in full: a project would pin it.
+    const std::string refused = (dir.path() / "refused.json").string();
+    nlohmann::json partlyBad = nlohmann::json::parse(dumpLibraryJsonString(fitted));
+    partlyBad["formulas"].push_back(nlohmann::json::object());
+    std::ofstream(refused) << partlyBad;
+    ::testing::internal::CaptureStdout();
+    EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", refused}), 1);
+    EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", "no_such.json"}), 1);
+    EXPECT_EQ(runCli(runDumpLibraryCli, {"formula_workbench", "--dump-library", "--fit"}), 2);
+    // The library's own warnings go to stdout.
+    EXPECT_EQ(::testing::internal::GetCapturedStdout().find("beer_lambert"), std::string::npos);
+}
+
+TEST(SelfBenchmark, FitsTheFormulasOfTheLibraryGiven_1706)
+{
+    const Testing::ScopedTempDir dir("benchmark_library");
+    FormulaLibrary own;
+    own.registerBuiltinTemplates();
+    FormulaDefinition decay = own.findByName("beer_lambert")->clone();
+    decay.name = "my_decay";
+    own.clear();
+    own.registerFormula(std::move(decay));
+    const std::string library = (dir.path() / "own.json").string();
+    ASSERT_TRUE(own.saveToFile(library));
+    const auto csv = dir.path() / "decay.csv";
+    std::ofstream(csv) << "I0,depth,seen\n1,0,1\n1,1,0.5\n1,2,0.25\n1,3,0.125\n";
+    const auto report = dir.path() / "report.md";
+    EXPECT_EQ(runCli(runBenchmarkCli, {"formula_workbench", "--self-benchmark", csv.string(), "--no-history",
+                                       "--output", report.string(), "--library", library}), 0);
+    std::ifstream in(report);
+    std::ostringstream text;
+    text << in.rdbuf();
+    EXPECT_NE(text.str().find("my_decay"), std::string::npos) << text.str();
+    EXPECT_EQ(text.str().find("gerstner_wave"), std::string::npos) << "the built-in library was fitted";
+}
+
+TEST(WorkbenchCliArgs, TheWindowTakesALibraryAndNothingElse_1706)
+{
+    const auto read = [](std::vector<std::string> args)
+    {
+        std::vector<char*> argv;
+        for (auto& s : args)
+            argv.push_back(s.data());
+        std::string library;
+        const auto rc = readWindowArguments(static_cast<int>(argv.size()), argv.data(), library);
+        return std::make_pair(rc, library);
+    };
+    EXPECT_EQ(read({"formula_workbench"}), std::make_pair(std::optional<int>(), std::string()));
+    EXPECT_EQ(read({"formula_workbench", "--library", "own.json"}),
+              std::make_pair(std::optional<int>(), std::string("own.json")));
+    EXPECT_EQ(read({"formula_workbench", "--library"}).first, 2);
+    EXPECT_EQ(read({"formula_workbench", "--libary", "own.json"}).first, 2);
 }
 
 TEST(WorkbenchCliArgs, NoVerbStillOpensTheGui)

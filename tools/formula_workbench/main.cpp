@@ -49,8 +49,8 @@ int main(int argc, char** argv)
     if (auto rc = Vestige::runSuggestFormulasCli(argc, argv))
         return *rc;
 
-    // --dump-library — emit the built-in FormulaLibrary as JSON to
-    // stdout. Useful for downstream tooling; also used internally
+    // --dump-library — emit the built-in FormulaLibrary, with any files named
+    // after it merged in, as JSON to stdout. Useful for downstream tooling; also used internally
     // as stdin to llm_rank.py when --suggest-formulas runs.
     if (auto rc = Vestige::runDumpLibraryCli(argc, argv))
         return *rc;
@@ -67,8 +67,9 @@ int main(int argc, char** argv)
 
     // A mistyped command would otherwise open the window, which a script
     // that calls this cannot see.
-    if (argc > 1)
-        return Vestige::refuseArgument(argv[1]);
+    std::string libraryPath;
+    if (auto rc = Vestige::readWindowArguments(argc, argv, libraryPath))
+        return *rc;
 
     // GLFW init
     glfwSetErrorCallback(glfwErrorCallback);
@@ -124,6 +125,8 @@ int main(int argc, char** argv)
     // Create workbench
     Vestige::Workbench workbench;
     workbench.initializeGui();
+    if (!libraryPath.empty())
+        workbench.openLibrary(libraryPath);
 
     // Main loop
     while (!workbench.quitRequested())

@@ -120,6 +120,19 @@ const char* workbenchUsage();
 /// @brief Reports an argument no command takes and returns the exit code, 2.
 int refuseArgument(const std::string& argument);
 
+/// @brief Adds the formulas of a library, dump or export file to @a library,
+/// strictly: size-capped, malformed text refused. A formula of the same name is
+/// replaced.
+/// @param[out] problem What was wrong, or empty: set as well when only some of
+///        the formulas were refused.
+/// @return False when no formula was loaded.
+bool loadLibraryFile(const std::string& path, FormulaLibrary& library, std::string& problem);
+
+/// @brief Reads the arguments of a run that opens the window: ``--library``
+/// and its file, or none.
+/// @return The exit code when an argument is wrong, else ``std::nullopt``.
+std::optional<int> readWindowArguments(int argc, char** argv, std::string& libraryPath);
+
 /// @brief Parse argv for the ``--self-benchmark`` flag and run the
 /// CLI path if present. Returns the process exit code if the flag was
 /// handled (caller should exit with that code), or ``std::nullopt`` if
@@ -129,6 +142,7 @@ int refuseArgument(const std::string& argument);
 ///   formula_workbench --self-benchmark data.csv
 ///   formula_workbench --self-benchmark data.csv --output report.md
 ///   formula_workbench --self-benchmark data.csv --no-history
+///   formula_workbench --self-benchmark data.csv --library mine.json
 ///
 /// An argument it does not know beside ``--self-benchmark`` is refused with
 /// exit code 2. A flag given last, with no value, prints an error and returns 2. The
@@ -150,9 +164,9 @@ std::optional<int> runSymbolicRegressionCli(int argc, char** argv);
 /// LLM-guided formula ranking. Returns the driver's exit code.
 ///
 /// Usage:
-///   formula_workbench --suggest-formulas data.csv
+///   formula_workbench --suggest-formulas data.csv [--library mine.json]
 ///
-/// The C++ side dumps the built-in FormulaLibrary as JSON and pipes
+/// The C++ side dumps the built-in FormulaLibrary, or the one given, as JSON and pipes
 /// it into the driver's stdin; the driver constructs a prompt and
 /// calls the Anthropic API. Exits 2 on missing ANTHROPIC_API_KEY or
 /// anthropic SDK.
@@ -165,6 +179,11 @@ void dumpLibraryJson(const FormulaLibrary& library);
 /// ``--export-glsl`` loads it (3D_E-0995), plus the metadata fields earlier
 /// dumps carried. The export banner's library hash is taken over it.
 std::string dumpLibraryJsonString(const FormulaLibrary& library);
+
+/// @brief ``--dump-library [<library.json>...]``: prints the built-in library
+/// with the formulas of each file added, or in place of their namesakes.
+/// Returns 1, with no JSON printed, when a file cannot be used in full; 2 for
+/// an unknown flag.
 std::optional<int> runDumpLibraryCli(int argc, char** argv);
 
 /// @brief 3D_E-0009 — headless GLSL export for an external Vulkan project.

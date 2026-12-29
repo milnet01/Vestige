@@ -32,12 +32,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
 # Isolated mode (python3 -I) leaves the script's own folder off the search path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dataset_csv import load_csv  # noqa: E402
+
+
+def _finite_or_none(value: float) -> float | None:
+    """The number, or None: JSON has no NaN or infinity, and the reader refuses them."""
+    return value if math.isfinite(value) else None
 
 
 def main() -> int:
@@ -140,8 +146,11 @@ def main() -> int:
         "output_name":  obs_name,
         "n_points":     len(rows),
         "niterations":  args.niterations,
-        "equations":    out_rows,
-    }, indent=2))
+        "equations":    [
+            {**r, "loss": _finite_or_none(r["loss"]), "score": _finite_or_none(r["score"])}
+            for r in out_rows
+        ],
+    }, indent=2, allow_nan=False))
     print("```")
     return 0
 

@@ -303,16 +303,13 @@ TEST(WaterFormulas, QualityTierFallback)
 {
     FormulaDefinition wave = PhysicsTemplates::createGerstnerWave();
 
-    // Gerstner wave now has an APPROXIMATE tier (cos-based phase shift)
-    EXPECT_TRUE(wave.hasTier(QualityTier::APPROXIMATE));
-    const ExprNode* expr = wave.getExpression(QualityTier::APPROXIMATE);
-    EXPECT_NE(expr, nullptr);
-
-    // LUT tier still doesn't exist — should fall back to FULL
-    EXPECT_FALSE(wave.hasTier(QualityTier::LUT));
-    const ExprNode* lutExpr = wave.getExpression(QualityTier::LUT);
-    ASSERT_NE(lutExpr, nullptr);
-    EXPECT_EQ(lutExpr, wave.getExpression(QualityTier::FULL)) << "LUT must fall back to FULL";
+    const ExprNode* full = wave.getExpression(QualityTier::FULL);
+    ASSERT_NE(full, nullptr);
+    for (const QualityTier tier : {QualityTier::APPROXIMATE, QualityTier::LUT})
+    {
+        EXPECT_FALSE(wave.hasTier(tier));
+        EXPECT_EQ(wave.getExpression(tier), full) << "a tier the formula lacks must fall back to FULL";
+    }
 }
 
 // ---------------------------------------------------------------------------

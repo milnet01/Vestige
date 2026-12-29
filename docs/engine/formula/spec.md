@@ -457,9 +457,9 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state runtime path. To
 | Codegen — a variable that is neither an input nor a coefficient, or two formulas whose names make the same GLSL function name | `generateFunction` (both languages) and `CodegenGlsl::generateFile` throw `std::runtime_error` | Correct the formula, or rename one |
 | `ExpressionEvaluator::evaluate` undeclared variable | throws `std::runtime_error("unknown variable: …")` (tool-time only) | Caller validates against `validate(node, inputs, coeffNames, errorOut)` before invoking |
 | Type error (`vec3` evaluation requested) | Component-wise evaluation by caller — the evaluator is **scalar-only by design**; vec3 formulas are evaluated three times | This is documented in `expression_eval.h:9` |
-| LUT bounds (input outside axis range) | `LutLoader::sample*` clamps to boundary (no error) | Caller's responsibility to keep inputs in range; clamping is the documented contract |
-| LUT load — bad magic / version / data-size mismatch | `LutLoader::loadFromFile` returns `false`; `isLoaded()` stays `false` | Caller substitutes default behaviour or aborts |
-| LUT generate — empty axes / unknown variable / evaluation failure | `LutGenerateResult::success = false` + `errorMessage` populated | Caller checks `success` before `writeToFile` |
+| LUT bounds (input outside axis range) | `LutLoader::sample*` clamps to boundary (no error); NaN gives the axis minimum | Caller's responsibility to keep inputs in range; clamping is the documented contract |
+| LUT load — bad magic / version / data-size mismatch, or an axis range that is not finite and rising | `LutLoader::loadFromFile` returns `false`; `isLoaded()` stays `false` | Caller substitutes default behaviour or aborts |
+| LUT generate — empty axes / such an axis range / unknown variable / evaluation failure | `LutGenerateResult::success = false` + `errorMessage` populated | Caller checks `success` before `writeToFile` |
 | `CurveFitter::fit` non-convergence (max iterations / singular Jacobian) | `FitResult::converged = false` + `statusMessage` describes the cause | Workbench shows status; user can adjust `FitConfig` or initial coefficients |
 | `NodeGraph::connect` cycle / type mismatch / duplicate / self-loop | Returns `ConnectionId = 0` | Caller checks `result != 0` |
 | `NodeGraph::toExpressionTree` malformed graph (missing connection, output node not reachable) | Returns `nullptr` | Caller validates with `NodeGraph::validate(errorOut)` first |

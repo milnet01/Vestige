@@ -86,10 +86,40 @@ TEST(WorkbenchFitOptions, EmphasisPullsTheFitTowardTheChosenRegion)
 TEST(WorkbenchFitOptions, MaxErrorLimitComparesTheWorstResidual)
 {
     FitResult result;
+    result.coefficients = {{"a", 1.0f}};
     result.maxError = 0.05f;
+    result.rmse = 0.02f;
     EXPECT_TRUE(maxErrorWithinLimit(result, 0.05f));
     EXPECT_TRUE(maxErrorWithinLimit(result, 0.10f));
     EXPECT_FALSE(maxErrorWithinLimit(result, 0.01f));
+}
+
+TEST(WorkbenchFitOptions, AFitThatWasNotScoredIsNotWithinAnyLimit_1708)
+{
+    // The formula overflows on its first value, so there is no error to compare.
+    FormulaDefinition def = makeLinear();
+    def.expressions[QualityTier::FULL] = ExprNode::binaryOp(
+        "*", ExprNode::binaryOp("*", ExprNode::variable("a"), ExprNode::literal(1e38f)),
+        ExprNode::binaryOp("*", ExprNode::variable("x"), ExprNode::literal(1e38f)));
+    const FitResult result = CurveFitter::fit(def, kinkedData(), {{"a", 1.0f}});
+    ASSERT_FALSE(result.converged);
+    ASSERT_FALSE(result.coefficients.empty());
+    EXPECT_FALSE(maxErrorWithinLimit(result, 1.0f));
+    EXPECT_FALSE(maxErrorWithinLimit(FitResult(), 1.0f));
+}
+
+TEST(WorkbenchFitOptions, ACurveIsDrawnAtTheValuesOfTheData_1708)
+{
+    FormulaDefinition def = makeLinear();
+    def.inputs = {{"x", FormulaValueType::FLOAT, "m", 1.0f}, {"t", FormulaValueType::FLOAT, "s", 0.0f},
+                  {"depth", FormulaValueType::FLOAT, "m", 1.0f}, {"absent", FormulaValueType::FLOAT, "", 7.0f}};
+    const std::vector<DataPoint> data = {
+        {{{"x", 1.0f}, {"t", 2.0f}, {"depth", 9.0f}}, 0.0f},
+        {{{"x", 2.0f}, {"t", 2.0f}, {"depth", 3.0f}}, 0.0f},
+        {{{"x", 3.0f}, {"t", 2.0f}, {"depth", 4.0f}}, 0.0f}};
+    EXPECT_EQ(describeHeldInputs(heldInputsForCurve(def, data, "x")),
+              "t = 2, depth = 4 (middle of its values), absent = 7");
+    EXPECT_EQ(describeHeldInputs(heldInputsForCurve(makeLinear(), data, "x")), "");
 }
 
 TEST(WorkbenchFitOptions, ReferenceFormulaIsSampledOnAStepSweep)
