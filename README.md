@@ -155,7 +155,9 @@ stay in the folder Vestige was in, and a message says where that is. Install
 again in the same folder and they are back in Vestige. Your settings stay too,
 in `%LOCALAPPDATA%\Vestige`. If you used the zip before, the setup does not touch
 that folder: copy the files you saved in it, such as those in its `assets`
-folder, to the same place in the `app` folder of the new one.
+folder, to the same place in the `app` folder of the new one. On a computer that
+several people use, keep the folder that the setup suggests: other accounts may be
+able to change files in a folder directly below `C:\`.
 
 **The first time it starts**, a window asks how you want to begin. Choose
 *Skip for now* to keep the meadow. It may then ask whether to look for new
