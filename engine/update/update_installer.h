@@ -23,9 +23,18 @@ enum class InstallKind
     AppImage,    ///< Linux AppImage: replaced in place.
     WindowsZip,  ///< Windows zip: the install folder is swapped by a helper.
     Tarball,     ///< Linux tarball: notes and a download link only.
+    WindowsMsi,  ///< Windows .msi: as Tarball. Windows Installer owns the files, and its
+                 ///< repair and uninstall go wrong when another program swaps them.
 };
 
-/// @brief Pure decision behind detectInstall().
+/// @brief Whether vestige.exe lies in a Windows install folder, so that what an update or
+///        an installer left beside it is tidied.
+constexpr bool isWindowsInstall(InstallKind kind)
+{
+    return kind == InstallKind::WindowsZip || kind == InstallKind::WindowsMsi;
+}
+
+/// @brief Decision behind detectInstall().
 /// @param packageStamp The VESTIGE_PACKAGE value compiled in: "linux",
 ///        "windows-zip", or empty for a build release.yml did not make.
 /// @param appimageEnv  $APPIMAGE, or nullptr when unset.
@@ -36,6 +45,9 @@ enum class InstallKind
 /// are set AND this executable lies under $APPDIR: child processes inherit
 /// both variables, so a tarball build started from inside another AppImage
 /// must not take that app's path for its own.
+///
+/// A "windows-zip" build is the .msi's when that put its note, INSTALLED_BY_MSI_NAME, in
+/// the folder above the executable's.
 InstallKind detectInstall(std::string_view packageStamp, const char* appimageEnv,
                           const char* appdirEnv, std::string_view selfExePath);
 
@@ -47,7 +59,7 @@ InstallKind detectInstall();
 struct InstallContext
 {
     std::filesystem::path appimagePath;     ///< $APPIMAGE (AppImage only).
-    std::filesystem::path installDir;       ///< Folder holding vestige.exe (Windows zip).
+    std::filesystem::path installDir;       ///< Folder holding vestige.exe (Windows).
     std::vector<std::string> relaunchArgs;  ///< The user's own arguments.
 };
 
@@ -95,7 +107,7 @@ std::string replaceAppImage(const std::filesystem::path& image, std::string_view
                             const FileReplaceCalls& calls = systemFileReplaceCalls());
 #endif
 
-/// @brief The installer for @a kind; null for None and Tarball (INV-7).
+/// @brief The installer for @a kind; null for None, Tarball and WindowsMsi (INV-7).
 std::unique_ptr<IInstaller> installerFor(InstallKind kind, InstallContext context);
 
 /// @brief This process's context: $APPIMAGE, the executable's folder, and the

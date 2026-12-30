@@ -96,7 +96,13 @@ InstallKind detectInstall(std::string_view packageStamp, const char* appimageEnv
 {
     if (packageStamp == "windows-zip")
     {
-        return InstallKind::WindowsZip;
+        const std::filesystem::path app =
+            std::filesystem::path(std::string(selfExePath)).parent_path();
+        std::error_code ec;
+        const bool isMsi = app.has_parent_path()
+                           && std::filesystem::is_regular_file(
+                               app.parent_path() / INSTALLED_BY_MSI_NAME, ec);
+        return isMsi ? InstallKind::WindowsMsi : InstallKind::WindowsZip;
     }
     if (packageStamp != "linux")
     {
@@ -811,6 +817,7 @@ std::unique_ptr<IInstaller> installerFor(InstallKind kind, InstallContext contex
             return std::make_unique<WindowsZipInstaller>(std::move(context));
         case InstallKind::None:
         case InstallKind::Tarball:
+        case InstallKind::WindowsMsi:
             break;
     }
     return nullptr;

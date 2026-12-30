@@ -46,7 +46,8 @@ struct SelectedAsset
     ReleaseAsset signature;  ///< "<asset name>.sig"
 };
 
-/// @brief The file name suffix a release asset carries for @a kind; empty for None.
+/// @brief The file name suffix a release asset carries for @a kind; empty for None and
+///        WindowsMsi, which are offered no download.
 std::string_view assetSuffix(InstallKind kind);
 
 /// @brief Picks the asset for @a kind: exactly one name ending in its suffix,
