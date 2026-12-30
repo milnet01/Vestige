@@ -86,7 +86,7 @@ struct MemoryNote                // 16 bytes
     std::uint32_t whom;          // the thing or person it was done to
     std::uint32_t when;          // tenths of a second of play, as of strength
     std::uint16_t deed;          // index in PeopleLibrary; saved by name
-    std::uint8_t strength;       // 0 to 255, at the time in "when"
+    std::uint8_t strength;       // 0 to 255, at the time in "when"; 0 to 1 in formulas
     std::uint8_t sourceAndHops;  // NoteSource, and how often it was passed on
 };
 
@@ -110,6 +110,16 @@ temper, warmth, curiosity, talkativeness*. It also has a usual mood and a
 
 **A deed** has: *goodness* (-1 to 1), *startle* (0 to 1), how far it is seen
 and heard (metres), and a *half-life* (seconds).
+
+Their entries in `people.json`; `mood` is the usual pleasure and excitement:
+
+```json
+{"name": "timid", "courage": -0.9, "temper": -0.5, "warmth": 0.2,
+ "curiosity": -0.3, "talkativeness": -0.2, "mood": [0.0, 0.0], "pace": 1.1}
+
+{"name": "stall_knocked_over", "goodness": -0.6, "startle": 0.6,
+ "seen": 20.0, "heard": 12.0, "halfLife": 300.0}
+```
 
 ### 4.3 Notice and remember
 
@@ -174,9 +184,9 @@ A reaction is one entry of `people.json`:
 }
 ```
 
-- `when`: `deed` (it took one in), `meeting` (the player is within 4 m and in
-  view, and its opinion of the player is at least 0.1 either way), or
-  `telling` and `listening` (§ 4.7).
+- `when`: `deed` (it saw or heard one; being told does not count), `meeting`
+  (the player is within 4 m and in view, and its opinion of the player is at
+  least 0.1 either way), or `telling` and `listening` (§ 4.7).
 - **Score** = `base` plus each weight times its input. Inputs: the five sliders,
   `pleasure`, `excitement`, and `opinion` (of the doer, or of the player when
   meeting). An entry whose `opinion` range does not hold is left out.
@@ -184,6 +194,8 @@ A reaction is one entry of `people.json`:
   at least 0.7 of the best score, drawn by chance in proportion to score.
 - A running reaction gives way only to one of equal or higher priority. The
   same meeting reaction waits 20 s before it comes again.
+- `MindSystem::setSeed()` starts everybody's turns and chance afresh, each person's
+  from that seed and its place in the scene's order.
 
 ### 4.6 Show
 
@@ -199,7 +211,7 @@ without breaking old files.
 | `pace` | 0.5 to 2.5 times its own speed | `hurry` below |
 | `sign`, `lines` | a short mark; string-table keys, one picked | § 4.8 |
 
-Two small additions, neither saved nor cloned:
+Small additions to three components, none of them saved or cloned:
 
 ```cpp
 // NavAgentComponent, read by CrowdSystem
@@ -210,14 +222,19 @@ float hurry = 1.0f;         // times maxSpeed
 /// Turns a character that stands to a world direction (x, z), at most 180
 /// degrees a second. One that walks faces its way, as before.
 void face(const glm::vec2& worldDirection);
+
+// IKComponent in LOOK_AT mode
+std::optional<glm::vec3> lookAt;  // in the world; goes before its own target
+float share = 1.0f;               // times its own weight
 ```
 
 Turning the entity's transform instead would be lost: `MotionMatchingSystem`
 writes its own heading in the same frame.
 
 - **Head:** where the character has an `IKComponent` in `LOOK_AT` mode, the
-  system sets its target and eases its weight in and out over 0.3 s. It adds
-  none by itself. The street gives each person one on the joint `head`,
+  system sets `lookAt` and eases `share` in and out over 0.3 s; it is 0 while no
+  reaction looks. The target and weight a scene saves stay as they are. It adds
+  no such component by itself. The street gives each person one on the joint `head`,
   limited to 70°.
 - **At the end** of the reaction `roundsPaused` is cleared, `hurry` returns to
   what personality and mood give, and the rounds go on.
@@ -268,15 +285,16 @@ up, and the `meeting` reaction shows it.
 
   Neither is judged while the player holds it. It needs a dynamic
   `RigidBody`. **The doer is the player** when, in the last 3 s, the player held
-  it (`InteractionSystem::getGrabSystem`) or something the player had let go of
-  in that time hit it (`CollisionEvent`). Otherwise it is `NOBODY`.
+  it (`InteractionSystem::getGrabSystem`) or something the player held or let go
+  of in that time hit it (`CollisionEvent`). Otherwise it is `NOBODY`.
 - **A deed from a script:** an action node *Raise Deed* (deed, doer, to whom),
   in `registerActionNodeTypes`. It works wherever scripts run; scenes do not run
   them yet, so nothing here depends on it.
 - **People panel** (Window menu), three lists: personalities, deeds,
   reactions. *Save* writes the file with `AtomicWrite::writeFile`; *Revert*
-  reads it again. Undo does not cover it, as the file belongs to the game and
-  not to the scene. During Play a *Do it now* button raises the chosen deed on
+  reads it again. If the last read refused the file or left anything out, *Save*
+  first keeps the old one beside it as `people.json.old`. Undo does not cover the
+  panel, as the file belongs to the game and not to the scene. During Play a *Do it now* button raises the chosen deed on
   the selected object. For the selected person it lists the notes, the mood, and
   each score behind the last choice.
 
@@ -338,8 +356,11 @@ Knocking it over raises `stall_knocked_over`; setting it upright raises
 | `look` | 0 | curiosity 1 |
 | `ignore` | 0.25 | curiosity -0.5, temper -0.3 |
 
+The usual mood of all five is 0 and 0. Reactions to a deed have priority 2, the
+others 1.
+
 Besides these the file has `nod` (for the good deed), `wary` (meeting, opinion
--1 to -0.25: steps aside and watches), `greet` (meeting, opinion 0.1 to 1),
+-1 to -0.25: `away`, then watches the player), `greet` (meeting, opinion 0.1 to 1),
 `gossip` (telling) and `hear_out` (listening).
 
 **Numbers.** Every coefficient in § 4 is a hand-picked starting value: there is no
@@ -398,11 +419,12 @@ Each builds, passes its tests and can be merged alone.
   *Test:* `tests/test_mind_system.cpp`, by the system's counters.
   *Breaks when:* a deed wakes everybody in one frame, or some never get a turn.
 - **INV-9** — After its first second of Play, `MindSystem::update` allocates nothing
-  on the heap in frames without a new line of speech.
+  on the heap in frames with no new line of speech and no deed raised.
   *Test:* `tests/test_mind_system.cpp`, with `AllocationCounter`.
   *Breaks when:* scoring or gathering builds a container or a string.
-- **INV-10** — Two runs of one scene with the same fixed time step and the same deeds
-  give the same list of who reacted how in which frame.
+- **INV-10** — Once the figures' clips are ready (a worker thread prepares them), two
+  runs of one scene from the same `setSeed()`, with the same fixed time step and
+  the same deeds, give the same list of who reacted how in which frame.
   *Test:* `tests/test_mind_system.cpp`; a third run with another `setSeed()` differs.
   *Breaks when:* chance comes from a clock, an address or an entity id.
 - **INV-11** — A scene saved during Play holds only the personality of a mind, and
@@ -422,9 +444,11 @@ Each builds, passes its tests and can be merged alone.
   *Test:* `tests/test_people_library.cpp` and `tests/test_mind_system.cpp`.
   *Breaks when:* a reaction shows nothing, or a language lacks a line.
 - **INV-14** — After any reaction, also one cut short or whose goal has no way, the
-  person goes on with its rounds at its own pace.
+  person goes on with its rounds at its own pace, and its `IKComponent` has the
+  target and weight it had before.
   *Test:* `tests/test_mind_system.cpp`, for each `move` and with a blocked goal.
-  *Breaks when:* `roundsPaused` or `hurry` is not put back.
+  *Breaks when:* `roundsPaused` or `hurry` is not put back, or a look is written
+  to a saved field.
 - **INV-15** — A reaction can only look, move as § 4.6 lists, and speak; an entry with
   any other `move` is skipped.
   *Test:* `tests/test_people_library.cpp`, with `"move": "attack"`.
@@ -434,8 +458,9 @@ Each builds, passes its tests and can be merged alone.
   setting it down upright raises `onRighted`.
   *Test:* `tests/test_deed_trigger.cpp`, through the real `GrabSystem`.
   *Breaks when:* rocking raises it again, or any hit counts as the player's.
-- **INV-17** — What the panel saves reads back equal, and a failed write leaves the
-  old file and says so.
+- **INV-17** — What the panel saves reads back equal, a failed write leaves the
+  old file and says so, and a file that was not read whole is kept as
+  `people.json.old`.
   *Test:* `tests/test_people_panel.cpp`, with `forceNextWriteFailure`.
   *Breaks when:* a field is not written, or the file is opened in place.
 
@@ -555,7 +580,7 @@ The design stays inside what [the research](../research/living_npcs_research.md)
 § Patents calls safe. That is an engineering reading, not legal advice.
 
 - **Nobody opposes the player.** Reactions are looking, moving and speaking
-  (INV-15); wariness is stepping aside. The "Nemesis" patent (US 10,926,179)
+  (INV-15); wariness is moving away. The "Nemesis" patent (US 10,926,179)
   needs characters that automatically oppose the player.
 - **Before a hostile character uses `MindComponent` or told news, a patent lawyer
   looks at it.** `mind_component.h` says so in its header comment.
