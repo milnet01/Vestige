@@ -52,6 +52,15 @@ using namespace std::chrono_literals;
 
 const fs::path HEBREW_NAME = fs::u8path(u8"assets/prefabs/כיסא [2].json");
 
+#ifdef _WIN32
+/// Wine renames a folder while a file in it is open, and takes a path of any
+/// length; Windows refuses both.
+bool runsOnWine()
+{
+    return ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+}
+#endif
+
 /// Holds a file so that nobody else can read it.
 class UnreadableFile
 {
@@ -1070,6 +1079,10 @@ TEST_F(SetupMessageTest, AnUninstallThatLeavesAFolderNamesIt)
     addUserFiles(m_app);
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
 #ifdef _WIN32
+    if (runsOnWine())
+    {
+        GTEST_SKIP() << "Wine renames a folder that is in use";
+    }
     // Others may read the file, but its folder cannot be renamed.
     const HANDLE open = ::CreateFileW((m_old / "vestige.exe").c_str(), GENERIC_READ,
                                       FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -1186,6 +1199,10 @@ TEST_F(SetupFoldersTest, NoVerbTouchesAnotherProgramsFolders_INV14)
 // than "app". The file cannot be copied then, but it must not be lost.
 TEST_F(SetupFoldersTest, AFileWhosePathGrowsTooLongIsNotLost)
 {
+    if (runsOnWine())
+    {
+        GTEST_SKIP() << "Wine takes a path of any length";
+    }
     copyVersion(m_app, "1");
     const std::size_t room = 258 - (m_app / "assets/prefabs/").native().size();
     const fs::path relative = fs::path("assets/prefabs") / std::wstring(room, L'x');
@@ -1244,6 +1261,10 @@ TEST_F(SetupFoldersTest, ACopyThatCannotBeDeletedIsAFailureUntilItIsGone)
 // Readable by others, but the folder cannot be renamed while it is open.
 TEST_F(SetupFoldersTest, AVersionThatCannotBeDeletedIsAFailure)
 {
+    if (runsOnWine())
+    {
+        GTEST_SKIP() << "Wine renames a folder that is in use";
+    }
     copyVersion(m_app, "1");
     addUserFiles(m_app);
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
@@ -1265,6 +1286,10 @@ TEST_F(SetupFoldersTest, AVersionThatCannotBeDeletedIsAFailure)
 
 TEST_F(SetupFoldersTest, AnOpenFileInAppRefusesAndPutsTheOlderFolderBack)
 {
+    if (runsOnWine())
+    {
+        GTEST_SKIP() << "Wine renames a folder that is in use";
+    }
     copyVersion(m_app, "2");
     copyVersion(m_old, "1");
     const auto before = contentsOf(m_outer);
