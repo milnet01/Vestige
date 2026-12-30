@@ -9,6 +9,7 @@
 #include "update/setup_session.h"
 #include "update/update_carry.h"
 #include "update/update_folders.h"
+#include "update/windows_app_list.h"
 
 #include <algorithm>
 #include <exception>
@@ -161,14 +162,19 @@ void putBackAtStart(InstallKind kind, const fs::path& installDir,
 }
 
 UpdateCleanup::UpdateCleanup(InstallKind kind, fs::path installDir, fs::path appimagePath,
-                             std::chrono::milliseconds watchTime)
+                             std::string version, std::chrono::milliseconds watchTime)
 {
     m_thread = std::thread([this, kind, installDir = std::move(installDir),
-                            appimagePath = std::move(appimagePath), watchTime]()
+                            appimagePath = std::move(appimagePath), version = std::move(version),
+                            watchTime]()
     {
         // An exception leaving a thread would end the program.
         try
         {
+            if (kind == InstallKind::WindowsZip)
+            {
+                showVersionInAppList(installDir, version);
+            }
             sweepStaleUpdateFiles(appimagePath,
                                   kind == InstallKind::WindowsZip ? installDir : fs::path());
             cleanupAfterUpdate(kind, installDir, m_stop, watchTime);

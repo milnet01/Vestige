@@ -666,6 +666,7 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_installer.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_version.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/windows_app_list.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/asset_locator.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/atomic_write.cpp
         ${CMAKE_SOURCE_DIR}/engine/utils/config_path.cpp

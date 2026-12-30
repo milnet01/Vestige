@@ -326,7 +326,7 @@ TEST_F(UpdateCarryTest, StoppedHalfWayTheNextStartFinishesTheJob)
     EXPECT_EQ(contentsOf(m_old), before) << "the old folder must stay whole";
 
     {
-        UpdateCleanup cleanup(InstallKind::WindowsZip, m_install, {}, 1ms);
+        UpdateCleanup cleanup(InstallKind::WindowsZip, m_install, {}, {}, 1ms);
         // The old folder first: a listing made while it is being renamed can
         // miss both of its names.
         for (int i = 0; i < 1000 && (fs::exists(m_old) || entriesIn(m_root) != 1); ++i)

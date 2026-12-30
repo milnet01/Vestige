@@ -148,6 +148,7 @@ set(ENGINE_SOURCES
     update/update_carry.cpp
     update/update_folders.cpp
     update/update_cleanup.cpp
+    update/windows_app_list.cpp
     update/setup_folders.cpp
     update/setup_messages.cpp
     update/setup_session.cpp
