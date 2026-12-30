@@ -298,6 +298,8 @@ class SpriteSystem : public ISystem {
                                        std::vector<Batch>& outBatches);
     SpriteRenderer& getRenderer();
 };
+// Draw order within one layer and order: tilemaps, then the sprites without
+// sortByY by id, then those with it by height, highest first. One strict order.
 ```
 
 ```cpp

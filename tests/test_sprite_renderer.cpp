@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -216,6 +218,41 @@ TEST(SpriteSystem, SortByYIgnoredWhenFlagOff)
     // Fallback to entityId, 10 < 11; by y, 11 would be first.
     EXPECT_EQ(entries[0].entityId, 10u);
     EXPECT_EQ(entries[1].entityId, 11u);
+}
+
+TEST(SpriteSystem, SortsAMixOfHeightAndIdOneWay_1833)
+{
+    auto atlas = makeAtlas("mix");
+    ASSERT_TRUE(atlas);
+
+    // Were 2 ordered by its id against both others, it would be after 1 and
+    // before 3, which by height is before 1.
+    SpriteComponent low;   low.atlas = atlas;   low.sortByY = true;
+    SpriteComponent plain; plain.atlas = atlas;
+    SpriteComponent high;  high.atlas = atlas;  high.sortByY = true;
+    SpriteComponent lost;  lost.atlas = atlas;  lost.sortByY = true;
+    const float noNumber = std::numeric_limits<float>::quiet_NaN();
+    const std::vector<SpriteDrawEntry> sprites = {
+        makeEntry(low, 1, 0, 0, 0.0f), makeEntry(plain, 2, 0, 0, 1.0f),
+        makeEntry(high, 3, 0, 0, 5.0f), makeEntry(lost, 4, 0, 0, noNumber)};
+
+    std::vector<size_t> start = {0, 1, 2, 3};
+    do
+    {
+        std::vector<SpriteDrawEntry> entries;
+        for (const size_t i : start)
+        {
+            entries.push_back(sprites[i]);
+        }
+        SpriteSystem::sortDrawList(entries);
+        std::vector<uint32_t> order;
+        for (const SpriteDrawEntry& entry : entries)
+        {
+            order.push_back(entry.entityId);
+        }
+        EXPECT_EQ(order, (std::vector<uint32_t>{2u, 4u, 3u, 1u}))
+            << "from " << start[0] << start[1] << start[2] << start[3];
+    } while (std::next_permutation(start.begin(), start.end()));
 }
 
 TEST(SpriteSystem, BatchesByAtlasAndPass)

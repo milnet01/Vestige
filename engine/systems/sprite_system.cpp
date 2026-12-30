@@ -15,7 +15,9 @@
 #include "renderer/tilemap_renderer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 
 namespace Vestige
 {
@@ -194,13 +196,27 @@ void SpriteSystem::sortDrawList(std::vector<SpriteDrawEntry>& entries)
                 return false;  // as collected: by map, then by its zOrder
             }
 
-            // Y-sort: only apply when both sprites opt in. Larger y draws
-            // first (further back in top-down / isometric).
-            const bool ys = a.component && a.component->sortByY &&
-                            b.component && b.component->sortByY;
-            if (ys && a.yForSort != b.yForSort)
+            // Sprites that do not sort by height lie behind those that do. Were
+            // a mixed pair ordered by id, three sprites could compare in a circle.
+            const bool aByY = a.component && a.component->sortByY;
+            const bool bByY = b.component && b.component->sortByY;
+            if (aByY != bByY)
             {
-                return a.yForSort > b.yForSort;  // larger y = farther back = earlier
+                return bByY;
+            }
+            if (aByY)
+            {
+                // Larger y = farther back = earlier. A height that is no number
+                // compares with nothing, so it counts as the farthest.
+                const auto heightOf = [](const SpriteDrawEntry& entry)
+                {
+                    return std::isnan(entry.yForSort) ? std::numeric_limits<float>::infinity()
+                                                      : entry.yForSort;
+                };
+                if (heightOf(a) != heightOf(b))
+                {
+                    return heightOf(a) > heightOf(b);
+                }
             }
 
             return a.entityId < b.entityId;
