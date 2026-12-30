@@ -5956,7 +5956,8 @@ void Engine::tickUpdateStartup(float deltaTime)
         const char* appimage = std::getenv("APPIMAGE");
         m_updateCleanup = std::make_unique<Update::UpdateCleanup>(
             Update::detectInstall(), executableDir(),
-            appimage != nullptr ? std::filesystem::path(appimage) : std::filesystem::path());
+            appimage != nullptr ? std::filesystem::path(appimage) : std::filesystem::path(),
+            VESTIGE_ENGINE_VERSION);
     }
     UpdateDialog& dialog = m_editor->getUpdateDialog();
     const UpdateSettings& updates = m_settingsEditor->applied().updates;

@@ -13,6 +13,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <string>
 #include <thread>
 
 namespace Vestige::Update
@@ -45,15 +46,17 @@ void cleanupAfterUpdate(InstallKind kind, const std::filesystem::path& installDi
 void putBackAtStart(InstallKind kind, const std::filesystem::path& installDir,
                     const std::function<void()>& openLog = [] {});
 
-/// @brief Runs sweepStaleUpdateFiles() and cleanupAfterUpdate() on a thread of
-///        its own: they wait far longer than a job-system worker should be held.
+/// @brief Runs showVersionInAppList(), sweepStaleUpdateFiles() and cleanupAfterUpdate()
+///        on a thread of its own: they wait far longer than a job-system worker should
+///        be held.
 class UpdateCleanup
 {
 public:
     /// @param installDir   Folder holding vestige.exe; used for a Windows zip only.
     /// @param appimagePath The AppImage; may be empty.
+    /// @param version      This version, for Windows' list of apps; may be empty.
     UpdateCleanup(InstallKind kind, std::filesystem::path installDir,
-                  std::filesystem::path appimagePath,
+                  std::filesystem::path appimagePath, std::string version = {},
                   std::chrono::milliseconds watchTime = UPDATE_WATCH_TIME);
 
     /// Stops the work where it is; the next start finishes it.

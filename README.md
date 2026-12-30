@@ -136,17 +136,28 @@ the one for your system, then:
 
 | Your system | What to download | How to run it |
 |---|---|---|
-| **Windows 10/11 (64-bit)** | `vestige-<version>-windows-x86_64.zip` | unzip it anywhere, then run `vestige.exe` (or `vestige-editor.cmd`) |
+| **Windows 10/11 (easiest)** | `vestige-<version>-windows-x86_64-setup.exe` | double-click it and follow the steps; no administrator rights needed. Then start Vestige from the Start menu |
+| **Windows 10/11 (nothing to install)** | `vestige-<version>-windows-x86_64.zip` | unzip it anywhere, then run `vestige.exe` (or `vestige-editor.cmd`) |
 | **Linux (easiest)** | `Vestige-<version>-x86_64.AppImage` | right-click → Properties → tick "allow executing as a program", then double-click it |
 | **Linux (plain archive)** | `vestige-<version>-linux-x86_64.tar.gz` | extract it, then run `./vestige-editor` from inside the extracted folder |
 
-Both are 64-bit Intel/AMD builds. ARM machines (including Raspberry Pi and
+All are 64-bit Intel/AMD builds. ARM machines (including Raspberry Pi and
 Windows-on-ARM) are not built yet.
 
 **Windows will warn you the first time.** The build is not code-signed — a
 certificate costs money this pre-1.0 project has not spent — so SmartScreen
 shows "Windows protected your PC". Click *More info* → *Run anyway*.
 [`TESTING.md`](TESTING.md) documents this.
+
+**Removing it from Windows, or changing to the setup version.** Uninstall Vestige
+in *Settings → Apps*. The scenes, prefabs and other files you made or changed
+stay in the folder Vestige was in, and a message says where that is. Install
+again in the same folder and they are back in Vestige. Your settings stay too,
+in `%LOCALAPPDATA%\Vestige`. If you used the zip before, the setup does not touch
+that folder: copy the files you saved in it, such as those in its `assets`
+folder, to the same place in the `app` folder of the new one. On a computer that
+several people use, keep the folder that the setup suggests: other accounts may be
+able to change files in a folder directly below `C:\`.
 
 **The first time it starts**, a window asks how you want to begin. Choose
 *Skip for now* to keep the meadow. It may then ask whether to look for new

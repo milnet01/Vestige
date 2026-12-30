@@ -18,13 +18,19 @@ All work lands on `main`, and a release is cut from `main`.
 3. **Commit, tag and push**: tag the commit `vX.Y.Z` and push the commit and
    the tag together. The pre-push gate (`scripts/local-ci.sh`) runs first.
 4. **The tag push starts `release.yml`**, which builds the Linux tarball, the
-   AppImage and the Windows zip, signs each, attaches them to a draft release,
-   and then publishes that release as **Latest**. Nothing is public until every
+   AppImage, the Windows zip and the Windows setup `.exe`, signs each, attaches
+   them to a draft release, and then publishes that release as **Latest**. Nothing is public until every
    download is attached.
 
 Which number to pick (PATCH or MINOR) is
 [`docs/standards/versioning-overrides.md`](docs/standards/versioning-overrides.md)'s
 to decide.
+
+The Windows job also installs and uninstalls the setup `.exe` it built, and stops
+the release if that fails. It cannot open Vestige's window there. So when
+`packaging/windows/` or the setup helper changed, run
+[`scripts/wintest_installers.sh`](scripts/wintest_installers.sh) before the tag, and
+click through the wizard on a Windows computer in English and in Hebrew.
 
 ## Rebuilding an existing tag
 
@@ -41,8 +47,9 @@ Fix it on `main` and cut the next PATCH release. There are no release branches.
 - **Never half a release** — the Linux and Windows jobs upload to a draft, and
   a separate job publishes it only after both have finished. If either build
   fails, the draft stays private.
-- **Every download is signed** — `release.yml` signs the tarball, AppImage and
-  zip with the `VESTIGE_UPDATE_SIGNING_KEY` secret (`tools/sign_release.py`)
+- **Every download is signed** — `release.yml` signs the tarball, AppImage,
+  zip and setup `.exe` with the `VESTIGE_UPDATE_SIGNING_KEY` secret
+  (`tools/sign_release.py`)
   and verifies each signature against `engine/update/update_key.h` before
   upload, so a release whose secret and engine key disagree fails instead of
   publishing updates the editor would refuse (3D_E-0729).

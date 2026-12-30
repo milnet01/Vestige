@@ -68,7 +68,10 @@ outer folder, and the folder it must write beside `app` is always ours.
 `app` holds the same `vestige.exe`, stamped `windows-zip`, as the zip.
 
 The setup `.exe` refuses an outer folder it cannot write to, tested by making and
-deleting a file in it, or in its nearest existing parent. In the `.msi`, Windows
+deleting a file in it. A folder that does not exist yet is made for the test and
+taken away again: in `C:\` an ordinary user may make a folder but not a file. It also refuses
+one below Program Files or Windows' own folder: a Setup started as administrator can
+write there, but the Vestige it leaves cannot. In the `.msi`, Windows
 Installer's own error says so, and it rolls back.
 
 ### 4.2 The setup helper
@@ -183,23 +186,27 @@ What the installers' scripts must keep to:
 ### 4.3 The setup .exe
 
 Inno Setup 7.1.1 (https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1,
-opened 2026-12-29), script `packaging/windows/vestige.iss`. `release.yml`
+opened 2026-12-29), script `packaging/windows/vestige.iss`. `scripts/get_inno_setup.sh`
 downloads `innosetup-7.1.1-x64.exe` and checks its sha256,
 `8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0`.
 
 Settings: `PrivilegesRequired=lowest`, no override;
 `DefaultDirName={localappdata}\Programs\Vestige`; a fixed `AppId`;
-`UsePreviousAppDir=yes`; `DisableDirPage=auto`; `UninstallDisplayName=Vestige`;
+`UsePreviousAppDir=yes`; `DisableDirPage=no`; `UninstallDisplayName=Vestige`;
 `ChangesAssociations=yes`; `CloseApplications=no`, since closing Vestige from
 outside can lose unsaved work; `MinVersion=10.0.18362`, the first Windows that
-honours `cmake/utf8_code_page.manifest`.
+honours `cmake/utf8_code_page.manifest`; `RedirectionGuard=no`, since the helper
+and the Vestige that Setup starts would inherit the guard, and then could not follow a
+folder link the user made (a Setup started as administrator then follows such links
+too); `SetupMutex`, one Setup at a time; `WizardStyle=modern dynamic`, which follows Windows' dark mode
+and high-contrast colours, and a dialog font of 11 points instead of 9.
 
 | Page | Options (default) |
 |---|---|
 | Language | English, German, Greek, Spanish, French, Hebrew, Italian, Brazilian Portuguese (the computer's own) |
 | Welcome | — |
-| Licence | `LICENSE`; must be accepted |
-| Folder | §4.1; skipped on an upgrade, which reuses the folder |
+| Licence | `LICENSE`, to read (`InfoBeforeFile`). No choice to accept: the MIT licence asks for none, and the two radio buttons of `LicenseFile` can be unreadable in high contrast |
+| Folder | §4.1; skipped on an upgrade, which reuses the folder even when `/DIR` names another. Shown when that folder is gone, as with a drive that was taken out; `DisableDirPage=auto` would leave no way on |
 | Tasks | Desktop shortcut (off). Open `.scene` files with Vestige (on) |
 | Ready, Installing | — |
 | Finished | Start Vestige (on) |
@@ -208,19 +215,25 @@ The Start menu entry is always made, so it has no page: an app without one
 cannot be found. These are Vestige's interface languages less Latin, for which
 Inno has no translation. Greek is in Inno's "Unofficial" folder, so
 `Greek.isl` is copied from the 7.1.1 tag into `packaging/windows/`. The task
-and "start" texts are Inno's own translated messages; the script adds only its
-messages for: Vestige is running, the folder holds another program's `app`, the
-other kind is installed, a newer version is installed, the folder cannot be
-written to, and where the user's files are.
+and "start" texts are Inno's own translated messages. The script's own, in
+`setup_messages.iss`, are the refusals (Vestige is running, another program's
+folder, the other kind or a newer version is installed, a folder that cannot be
+written to or made ready, an install that appeared meanwhile, a missing helper), what did not work (an install or uninstall that is not
+finished, files not copied, an earlier version not put back), and where the user's
+files and settings are.
 
 Behaviour:
 
 - `InitializeSetup` stops when the `.msi`'s registry value (§4.4) exists, or
-  when the installed version is newer (`ComparePackedVersion`).
-- `PrepareToInstall` runs `set-aside`; its error text stops Setup before
+  when the installed version is newer (`ComparePackedVersion`). That is the version
+  in `vestige.exe`, or `DisplayVersion` when the program has none or is missing.
+- `PrepareToInstall` looks again first, for another Setup or an update may have ended
+  while this one waited, and stops too when Vestige is now in another folder. Then it
+  runs `set-aside`; its error text stops Setup before
   anything is written. `CurStepChanged(ssPostInstall)` runs `carry`.
   `DeinitializeSetup` runs `go-back` if this run's `set-aside` exited 0 and
-  Setup did not get as far as `carry`.
+  Setup did not get as far as `carry`. When `carry` could not finish (exit 1), Setup
+  says so on its last page, does not offer to start Vestige, and exits with 20.
 - Files under `app` carry `uninsneveruninstall` and `ignoreversion`: the
   helper removes them, because the uninstall log lists the version first
   installed, not the one an update swapped in.
@@ -228,10 +241,22 @@ Behaviour:
   anything itself, runs `set-aside`, calls `Abort` on any exit but 0, and then runs
   `remove`, with `Abort` on exit 1. On exit 10 or 11 the script shows where the user's files are, in `app`
   or also in the `app.old` folders beside it, and that settings stay in
-  `%LOCALAPPDATA%\Vestige`. The uninstaller then removes its own files, and the
-  outer folder if it is empty; that needs a `[Dirs]` entry for `{app}` with
-  `uninsalwaysuninstall`, since Inno otherwise removes only a folder
-  Setup itself made, and here `set-aside` may have.
+  `%LOCALAPPDATA%\Vestige`. The uninstaller then removes its own files. At
+  `usPostUninstall` the script removes the outer folder if it is empty and no link: Inno
+  removes only a folder that Setup itself made, and with `uninsalwaysuninstall` also
+  the link of a user who moved the folder elsewhere.
+- Inno's own undoing of a failed upgrade deletes the shortcuts and registry entries it
+  wrote, also those the earlier version had (INV-5). So they carry
+  `uninsneveruninstall` or no uninstall flag, and the script removes them at an
+  uninstall and when an upgrade switches the option off. `PrepareToInstall` notes what
+  was there, and a failed Setup makes it that again: the earlier version's, a zip
+  user's own shortcut, or another program's `.scene`. At an uninstall, a `.scene` type
+  that another program has taken since stays.
+- Inno asks with two radio buttons whether to restart when Windows still has to delete
+  a file of Vestige's at its next start. In the wizard the script only says so instead
+  (high contrast, as on the licence page). With `/VERYSILENT` Inno restarts without
+  asking, unless `/NORESTART` is given. No other page has plain radio buttons or tick boxes: Inno
+  draws those of the task list and the last page itself.
 - Setup runs the helper with `--quiet` and shows its own translated text with
   `SuppressibleMsgBox`; the scenario script passes `/SUPPRESSMSGBOXES`, or a
   silent run would wait for a click.
@@ -247,7 +272,8 @@ check both in 7.0.1.
 component per folder: a stable GUID (`uuid5` of the folder's path), a `HKCU`
 registry value as key path and `RemoveFolder` rows, which Windows Installer
 asks of a per-user package. It also writes `LICENSE` as the RTF the licence
-page needs. WiX's own `<Files>` does not pass validation in a per-user package
+page needs. That page need not ask for consent (§4.3): when the `.msi` is built, look
+whether WixUI can show it without its tick box. WiX's own `<Files>` does not pass validation in a per-user package
 (https://docs.firegiant.com/wix/schema/wxs/files/).
 
 The wizard is `WixUI_FeatureTree`: welcome, licence, a tree of options with the
@@ -513,8 +539,10 @@ accepts only an absolute path, touches only `app`, `app.*` and `vestige-setup.tx
 | `remove` cannot copy a file | The old folder stays, and a message says so (exit 11). |
 | `remove` cannot delete an old folder, because a file in it is open | It stays, and a message names it (exit 12). |
 | `remove` is cut short or cannot keep the manifest | Exit 1: the message says Vestige was not removed completely, and to uninstall again. |
-| Two installers run at once | The second one's `set-aside` is refused (exit 2), and its other verbs change nothing; the first is not disturbed. |
+| Two installers run at once | A second setup `.exe` asks to close the first. If the first is itself asking something then, it can show an "access violation" and work on after OK. Seen on Windows 10 when a program brought the windows to the front, not in ten rounds with a mouse; the cause is not known. Ruled out: `SetupMutex` (it came without it too) and any harm to files while copying, after Yes and after No. It did not come with Inno's own window style off (`/NOSTYLE`). Otherwise the second one's `set-aside` is refused (exit 2), and its other verbs change nothing; the first is not disturbed. |
 | The user deletes the outer folder by hand | The setup `.exe`'s entry stays in the list of apps and cannot run; installing again repairs it. The `.msi` uninstalls normally. |
+| The drive with Vestige is away, a second copy is installed elsewhere, and the drive comes back | Windows' list has one entry for both. Uninstalling the first copy by its own `unins000.exe` leaves the second one's shortcuts, but takes the entry, which Inno removes itself; installing the second again brings it back. Uninstalling the second without the entry takes the Start menu entry and the file type too, but leaves a desktop shortcut. No file is lost. |
+| A first install is killed, and the next Setup is cancelled | The shortcuts and file type of the killed one stay, since Setup cannot tell them from the user's. A Setup that finishes, or an uninstall after it, clears them. |
 | Something else already opens `.scene` | The user's own choice in Windows wins. |
 | A path grows past 260 characters, as `app.old` is longer than `app` | The file stays in the old folder, as one that cannot be copied. |
 | Installer blocked by SmartScreen | *More info → Run anyway*, as TESTING.md says for the zip. |
@@ -548,7 +576,9 @@ Windows only. It runs in three places:
 `scripts/local-ci.sh` cannot run it (Wine is not Windows Installer) and says so.
 
 By hand on the Windows computer, before the item closes: each wizard clicked
-through, in English and in Hebrew for the `.exe`; the window opens from the
+through, in English and in Hebrew for the `.exe`; the wizard in a contrast theme, with its
+language list, its message boxes and the uninstaller's question; two
+of the setup `.exe` open at once, and an upgrade while the wizard waits; the window opens from the
 Start menu and from a double-clicked `.scene`; the icon shows; and a setup
 `.exe` copy updates itself to the next real release.
 
@@ -594,7 +624,7 @@ Each test is seen to fail first.
 | INV-4, once the real editor has run | `scripts/wintest_installers.sh` |
 | INV-5 | `tests/test_setup_folders.cpp`, scenario script |
 | INV-6, INV-14, INV-15 | `tests/test_setup_folders.cpp`; INV-14 also `tests/test_update_carry.cpp` |
-| INV-8 | `tests/test_update_installer.cpp`, on Windows |
+| INV-8 | `tests/test_update_installer.cpp`, on Windows; that a start of the editor does it, `scripts/wintest_installers.sh` |
 | INV-9 | `tests/test_update_installer.cpp`, `tests/test_update_service.cpp` |
 | INV-10 | `tests/test_update_core.cpp` |
 | INV-12, INV-13 | `release.yml` |

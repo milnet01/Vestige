@@ -11,6 +11,7 @@
 
 #include "editor/panels/update_dialog.h"
 #include "update/update_installer.h"
+#include "update/windows_app_list.h"
 #include "utils/asset_locator.h"
 
 #include "test_helpers.h"
@@ -444,7 +445,75 @@ TEST(UpdateRelaunch, WindowsArgumentsAreQuotedToReadBackTheSame_1549)
 #endif
 }
 
+// The setup .exe makes the entry under this id; Vestige corrects the version there.
+TEST(WindowsAppListTest, TheSetupScriptHasTheSameId)
+{
+    std::ifstream in(fs::path(VESTIGE_ROOT_CMAKELISTS).parent_path() / "packaging" / "windows"
+                     / "vestige.iss");
+    std::stringstream script;
+    script << in.rdbuf();
+    // Inno Setup writes an opening brace twice.
+    EXPECT_NE(script.str().find("\nAppId={" + std::string(SETUP_APP_ID) + "\n"), std::string::npos);
+}
+
 #ifdef _WIN32
+// 3D_E-S0803 INV-8, on a key of its own below HKEY_CURRENT_USER.
+class AppListEntryTest : public UpdateInstallerTest
+{
+protected:
+    const std::string m_key = "Software\\VestigeTest_" + ::Vestige::Testing::vestigeTestStamp();
+
+    void TearDown() override
+    {
+        RegDeleteKeyA(HKEY_CURRENT_USER, m_key.c_str());
+        UpdateInstallerTest::TearDown();
+    }
+    void setText(const wchar_t* name, const std::wstring& text) const
+    {
+        RegSetKeyValueW(HKEY_CURRENT_USER, std::wstring(m_key.begin(), m_key.end()).c_str(), name,
+                        REG_SZ, text.c_str(),
+                        static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)));
+    }
+    std::string shownVersion() const
+    {
+        char text[64] = {};
+        DWORD size = sizeof(text);
+        RegGetValueA(HKEY_CURRENT_USER, m_key.c_str(), "DisplayVersion", RRF_RT_REG_SZ, nullptr, text,
+                     &size);
+        return text;
+    }
+};
+
+TEST_F(AppListEntryTest, ShowsTheRunningVersionAfterAnUpdate_INV8)
+{
+    fs::create_directories(m_root / "Vestige" / "app");
+    // Inno Setup writes the folder with a backslash at the end.
+    setText(L"InstallLocation", (m_root / "vestige").wstring() + L"\\");
+    setText(L"DisplayVersion", L"0.1.79");
+    showVersionInAppList(m_root / "Vestige" / "app", "0.1.80", m_key);
+    EXPECT_EQ(shownVersion(), "0.1.80");
+}
+
+TEST_F(AppListEntryTest, ACopyInAnotherFolderChangesNothing_INV8)
+{
+    fs::create_directories(m_root / "Vestige" / "app");
+    fs::create_directories(m_root / "Vestige" / "vestige-0.1.80-windows-x86_64");
+    fs::create_directories(m_root / "elsewhere" / "app");
+    setText(L"InstallLocation", (m_root / "Vestige").wstring() + L"\\");
+    setText(L"DisplayVersion", L"0.1.79");
+    showVersionInAppList(m_root / "elsewhere" / "app", "0.1.80", m_key);
+    showVersionInAppList(m_root / "Vestige" / "vestige-0.1.80-windows-x86_64", "0.1.80", m_key);
+    EXPECT_EQ(shownVersion(), "0.1.79");
+}
+
+TEST_F(AppListEntryTest, WithoutASetupEntryNothingIsWritten)
+{
+    fs::create_directories(m_root / "app");
+    showVersionInAppList(m_root / "app", "0.1.80", m_key);
+    HKEY key = nullptr;
+    EXPECT_NE(RegOpenKeyExA(HKEY_CURRENT_USER, m_key.c_str(), 0, KEY_READ, &key), ERROR_SUCCESS);
+}
+
 // 3D_E-1549: the whole Windows restart, on a fake install whose vestige.exe is
 // the stand-in. Only a real Windows has the PowerShell this needs. The install is
 // given by its short 8.3 name, as Windows gives it to a program started by one.

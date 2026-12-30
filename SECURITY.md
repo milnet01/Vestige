@@ -147,6 +147,11 @@ a new `update_key.h`: builds holding the old key cannot update past that
 release and need one manual download. Spec:
 `docs/specs/3D_E-0729-self-update.md`.
 
+The Windows setup `.exe` has no Windows code signature, so SmartScreen warns
+about it. It has a `.sig` file made with the same key, which
+`tools/sign_release.py --verify` checks (3D_E-S0803). It installs for one user and
+never asks for administrator rights.
+
 ## 6. Build Security
 
 Hardening flags per [OpenSSF Compiler Options Hardening Guide](https://best.openssf.org/Compiler-Hardening-Guides/Compiler-Options-Hardening-Guide-for-C-and-C++.html):

@@ -94,6 +94,7 @@ SOURCE_DATA=(
     app
     engine
     external/smaa
+    packaging/windows
     assets/shaders
     assets/fonts
     assets/audio

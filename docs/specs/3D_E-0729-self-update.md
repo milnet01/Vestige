@@ -309,6 +309,8 @@ seconds after the first frame:
    since it may not reach its first frame without the file; not while setup is at
    work. A wrong or missing library can still stop Windows before `main()`; setup or
    the zip then repairs it.
+8. In a copy that the Windows setup `.exe` installed, each start writes the running
+   version to `DisplayVersion` in Windows' list of apps (3D_E-S0803 §4.5).
 
 Closing the editor stops this work at once; the next start finishes it.
 

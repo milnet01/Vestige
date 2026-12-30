@@ -244,6 +244,30 @@ TEST(UpdateRelease, PicksTheSignedHttpsAssetForTheInstallKind)
     EXPECT_FALSE(selectAsset(*release, InstallKind::None).has_value());
 }
 
+// 3D_E-S0803 INV-10: every copy already installed must find one zip, and no installer.
+TEST(UpdateRelease, TheInstallersDoNotHideTheZip)
+{
+    ReleaseInfo release;
+    for (const char* name :
+         {"vestige-9.9.9-linux-x86_64.tar.gz", "Vestige-9.9.9-x86_64.AppImage",
+          "vestige-9.9.9-windows-x86_64-setup.exe", "vestige-9.9.9-windows-x86_64.msi",
+          "vestige-9.9.9-windows-x86_64.zip"})
+    {
+        for (const char* end : {"", ".sig"})
+        {
+            ReleaseAsset asset;
+            asset.name = std::string(name) + end;
+            asset.url = "https://github.com/d/" + asset.name;
+            asset.size = 64;
+            release.assets.push_back(asset);
+        }
+    }
+    const auto zip = selectAsset(release, InstallKind::WindowsZip);
+    ASSERT_TRUE(zip.has_value());
+    EXPECT_EQ(zip->asset.name, "vestige-9.9.9-windows-x86_64.zip");
+    EXPECT_EQ(zip->signature.name, "vestige-9.9.9-windows-x86_64.zip.sig");
+}
+
 TEST(UpdateRelease, MalformedJsonOrTagOffersNothing)
 {
     EXPECT_FALSE(parseLatest("not json").has_value());
