@@ -11,6 +11,42 @@ target_link_libraries(vestige PRIVATE vestige_engine)
 # Ensure assets are copied before running
 add_dependencies(vestige copy_assets)
 
+if(WIN32)
+    # The icon and the version Windows shows for the file. GLFW takes the window's
+    # icon from the same resource. FILEVERSION holds numbers only.
+    string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" VESTIGE_RC_NUMBERS "${VESTIGE_ENGINE_VERSION}")
+    string(REPLACE "." "," VESTIGE_RC_NUMBERS "${VESTIGE_RC_NUMBERS}")
+    configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/vestige.rc.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/vestige.rc @ONLY)
+    target_sources(vestige PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/vestige.rc)
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/vestige.rc PROPERTIES
+        OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/packaging/windows/vestige.ico)
+
+    # What the installers run for the user's files (3D_E-S0803). They run it
+    # alone from a temporary folder, so the C++ runtime is linked in and it takes
+    # only the engine files it needs.
+    add_executable(vestige-setup-helper WIN32
+        setup_helper.cpp
+        ${CMAKE_SOURCE_DIR}/engine/core/logger.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_folders.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_messages.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_session.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_version.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/atomic_write.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/config_path.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp
+        ${CMAKE_SOURCE_DIR}/cmake/utf8_code_page.manifest)
+    target_include_directories(vestige-setup-helper PRIVATE ${CMAKE_SOURCE_DIR}/engine)
+    set_target_properties(vestige-setup-helper PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    # config_path.cpp calls getenv, which MSVC warns about at this level.
+    target_compile_definitions(vestige-setup-helper PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(vestige-setup-helper PRIVATE /W4 /WX)
+endif()
+
 # -----------------------------------------------------------------------
 # Editor launcher — stage the `vestige-editor` wrapper and `.desktop`
 # file alongside the binary in the build tree so users can launch

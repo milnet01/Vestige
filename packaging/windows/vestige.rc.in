@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+// vestige.exe's icon and version details. app/CMakeLists.txt fills it in.
+// GLFW looks for the name GLFW_ICON and uses that icon for the window.
+#include <winver.h>
+
+GLFW_ICON ICON "@CMAKE_SOURCE_DIR@/packaging/windows/vestige.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     @VESTIGE_RC_NUMBERS@,0
+PRODUCTVERSION  @VESTIGE_RC_NUMBERS@,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Anthony Schemel"
+            VALUE "FileDescription",  "Vestige"
+            VALUE "FileVersion",      "@VESTIGE_ENGINE_VERSION@"
+            VALUE "InternalName",     "vestige"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 Anthony Schemel. MIT licence."
+            VALUE "OriginalFilename", "vestige.exe"
+            VALUE "ProductName",      "Vestige"
+            VALUE "ProductVersion",   "@VESTIGE_ENGINE_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

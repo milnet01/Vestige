@@ -7,6 +7,8 @@
 
 #include "core/logger.h"
 #include "update/stop_signal.h"
+#include "update/update_folders.h"
+#include "utils/atomic_write.h"
 #include "utils/sha256.h"
 
 #include <algorithm>
@@ -38,12 +40,6 @@ std::string manifestKey(const fs::path& relative)
     {
         return {};
     }
-}
-
-std::string nameForLog(const fs::path& relative)
-{
-    const std::string name = manifestKey(relative);
-    return name.empty() ? "(a file whose name cannot be shown)" : name;
 }
 
 /// Feeds a file to @a use in pieces, so a stop is noticed inside a large file.
@@ -189,38 +185,22 @@ bool listFiles(const fs::path& root, const StopSignal& stop, std::vector<fs::pat
     return true;
 }
 
-/// Whether the old folder's file is the user's; empty when it cannot be told.
-std::optional<bool> isUserFile(const fs::path& relative, const fs::path& oldDir,
-                               const fs::path& newDir,
-                               const std::optional<ReleaseManifest>& manifest,
-                               const StopSignal& stop)
+/// Whether the old folder's file is the user's: always, unless @a shipped lists it with
+/// this content. Empty when it cannot be read.
+std::optional<bool> isUserFile(const fs::path& file, const std::string& key,
+                               const ReleaseManifest& shipped, const StopSignal& stop)
 {
-    const std::string key = manifestKey(relative);
-    if (manifest)
-    {
-        const auto listed = manifest->find(key);
-        if (listed == manifest->end())
-        {
-            return true;
-        }
-        const auto hash = hashFile(oldDir / relative, stop);
-        if (!hash)
-        {
-            return std::nullopt;
-        }
-        return *hash != listed->second;
-    }
-    // Nothing tells what was shipped, so all but an exact copy is the user's.
-    if (spotAt(newDir, relative) != Spot::File)
+    const auto listed = shipped.find(key);
+    if (listed == shipped.end())
     {
         return true;
     }
-    const auto same = sameContent(oldDir / relative, newDir / relative, stop);
-    if (!same)
+    const auto hash = hashFile(file, stop);
+    if (!hash)
     {
         return std::nullopt;
     }
-    return !*same;
+    return *hash != listed->second;
 }
 
 /// Gives @a temp its final name unless something already has that name.
@@ -244,60 +224,25 @@ bool moveWithoutReplacing(const fs::path& temp, const fs::path& target)
     return !ec;
 }
 
-/// Copies through a temporary name and reads the copy back before it counts.
-bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& target,
-              const StopSignal& stop)
+constexpr int MAX_BESIDE_FOLDERS = 1000;
+
+/// Where a file or a link of the user's may go, in order: its own path, then the
+/// same path in `your-files-from-1`, `-2` and on.
+fs::path placeFor(const fs::path& relative, int n)
 {
-    std::error_code ec;
-    fs::create_directories(temp.parent_path(), ec);
-    // A leftover could be a second name for a file already carried, and
-    // writing to it would damage that file.
-    fs::remove(temp, ec);
-    if (ec)
-    {
-        return false;
-    }
-    Sha256 written;
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    const bool readAll = readInPieces(source, stop, [&](const char* data, std::size_t size)
-    {
-        written.update(data, size);
-        out.write(data, static_cast<std::streamsize>(size));
-    });
-    out.close();  // a full disk can show only here
-    if (readAll && out)
-    {
-        const auto readBack = hashFile(temp, stop);
-        if (readBack && *readBack == written.finishHex())
-        {
-            const fs::file_time_type modified = fs::last_write_time(source, ec);
-            if (!ec)
-            {
-                fs::last_write_time(temp, modified, ec);
-            }
-            fs::create_directories(target.parent_path(), ec);
-            if (moveWithoutReplacing(temp, target))
-            {
-                return true;
-            }
-        }
-    }
-    fs::remove(temp, ec);
-    return false;
+    return n == 0 ? relative : fs::path("your-files-from-" + std::to_string(n)) / relative;
 }
 
-/// Puts one file in the new folder: at its own path, or at the same path in
-/// the first `your-files-from-<n>` folder where it is free. A place that
+/// Puts one file in the new folder, at the first of its places that is free. A place that
 /// already holds the same content is the copy an earlier run made.
 bool carryFile(const fs::path& relative, const fs::path& oldDir, const fs::path& newDir,
                const fs::path& temp, const StopSignal& stop, CarryResult& result)
 {
-    constexpr int MAX_FOLDERS = 1000;
-    for (int n = 0; n < MAX_FOLDERS; ++n)
+    for (int n = 0; n < MAX_BESIDE_FOLDERS; ++n)
     {
-        const fs::path place =
-            n == 0 ? relative : fs::path("your-files-from-" + std::to_string(n)) / relative;
+        const fs::path place = placeFor(relative, n);
         const Spot spot = spotAt(newDir, place);
+        bool isThere = false;
         if (spot == Spot::File)
         {
             const auto same = sameContent(oldDir / relative, newDir / place, stop);
@@ -305,30 +250,128 @@ bool carryFile(const fs::path& relative, const fs::path& oldDir, const fs::path&
             {
                 return false;
             }
-            if (*same)
-            {
-                return true;
-            }
+            isThere = *same;
         }
-        if (spot != Spot::Free)
+        else if (spot == Spot::Free)
         {
-            continue;
+            if (!copyFile(oldDir / relative, temp, newDir / place, stop))
+            {
+                return false;
+            }
+            ++result.copied;
+            isThere = true;
         }
-        if (!copyFile(oldDir / relative, temp, newDir / place, stop))
+        if (isThere && n > 0)
+        {
+            ++result.keptBeside;
+            Logger::info("Update: " + nameForLog(relative)
+                         + " has another content in the new version; your file is "
+                         + nameForLog(place) + " in the Vestige folder");
+        }
+        if (isThere)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether both are links to one place.
+bool isSameLink(const fs::path& a, const fs::path& b)
+{
+    std::error_code ec;
+    const fs::path target = fs::read_symlink(a, ec);
+    return !ec && fs::read_symlink(b, ec) == target && !ec;
+}
+
+/// Moves one link to the first of its places that is free. True as well where an
+/// earlier folder's copy of the link is there.
+bool moveLink(const fs::path& relative, const fs::path& oldDir, const fs::path& newDir)
+{
+    for (int n = 0; n < MAX_BESIDE_FOLDERS; ++n)
+    {
+        const fs::path to = newDir / placeFor(relative, n);
+        if (spotAt(newDir, placeFor(relative, n)) == Spot::Free)
+        {
+            std::error_code ec;
+            fs::create_directories(to.parent_path(), ec);
+            fs::rename(oldDir / relative, to, ec);
+            return !ec;
+        }
+        if (isSameLink(oldDir / relative, to))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Moves a file of @a dir to the first of its places in `your-files-from-<n>` that is
+/// free, and returns that place; empty when it could not be moved.
+fs::path moveBeside(const fs::path& relative, const fs::path& dir)
+{
+    for (int n = 1; n < MAX_BESIDE_FOLDERS; ++n)
+    {
+        const fs::path place = placeFor(relative, n);
+        if (spotAt(dir, place) == Spot::Free)
+        {
+            std::error_code ec;
+            fs::create_directories((dir / place).parent_path(), ec);
+            fs::rename(dir / relative, dir / place, ec);
+            return ec ? fs::path() : place;
+        }
+    }
+    return {};
+}
+
+/// One file of putBackFiles(). True once its place holds it and @a oldDir does not.
+bool putBackFile(const fs::path& relative, const fs::path& oldDir, const fs::path& installDir,
+                 const StopSignal& stop)
+{
+    const fs::path source = oldDir / relative;
+    const fs::path target = installDir / relative;
+    const Spot spot = spotAt(installDir, relative);
+    if (spot == Spot::Blocked)
+    {
+        return false;
+    }
+    fs::path beside;
+    if (spot == Spot::File)
+    {
+        const auto same = sameContent(source, target, stop);
+        if (!same)
         {
             return false;
         }
-        ++result.copied;
-        if (n > 0)
+        if (*same)
         {
-            ++result.keptBeside;
-            Logger::warning("Update: the new version has its own " + nameForLog(relative)
-                            + "; your file is kept as " + nameForLog(place)
-                            + " in the Vestige folder");
+            // Or a later run would put it over what the user makes of the other one.
+            deleteTree(source, stop);
+            return !isTaken(source);
         }
-        return true;
+        beside = moveBeside(relative, installDir);
+        if (beside.empty())
+        {
+            return false;
+        }
     }
-    return false;
+    // Should the power go here, the next start finds the place free.
+    std::error_code ec;
+    fs::create_directories(target.parent_path(), ec);
+    if (!moveWithoutReplacing(source, target))
+    {
+        if (!beside.empty())
+        {
+            moveWithoutReplacing(installDir / beside, target);
+        }
+        return false;
+    }
+    deleteTree(source, stop);  // a second name for the same file, where it could not go
+    Logger::info("Update: " + nameForLog(relative) + " is the installed version's again"
+                 + (beside.empty() ? std::string()
+                                   : "; what was there is " + nameForLog(beside)
+                                         + " in the Vestige folder"));
+    return !isTaken(source);
 }
 
 }  // namespace
@@ -356,7 +399,49 @@ ReleaseManifest parseReleaseManifest(std::string_view text)
     return manifest;
 }
 
-CarryPlan planCarry(const fs::path& oldDir, const fs::path& newDir, const StopSignal& stop)
+bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& target,
+              const StopSignal& stop)
+{
+    std::error_code ec;
+    fs::create_directories(temp.parent_path(), ec);
+    noteAsVestiges(temp.parent_path());  // so that a later sweep may delete it
+    // A leftover could be a second name for a file already carried, and
+    // writing to it would damage that file.
+    fs::remove(temp, ec);
+    if (ec)
+    {
+        return false;
+    }
+    Sha256 written;
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    const bool readAll = readInPieces(source, stop, [&](const char* data, std::size_t size)
+    {
+        written.update(data, size);
+        out.write(data, static_cast<std::streamsize>(size));
+    });
+    out.close();  // a full disk can show only here
+    if (readAll && out && AtomicWrite::flushFile(temp))
+    {
+        const auto readBack = hashFile(temp, stop);
+        if (readBack && *readBack == written.finishHex())
+        {
+            const fs::file_time_type modified = fs::last_write_time(source, ec);
+            if (!ec)
+            {
+                fs::last_write_time(temp, modified, ec);
+            }
+            fs::create_directories(target.parent_path(), ec);
+            if (moveWithoutReplacing(temp, target))
+            {
+                return true;
+            }
+        }
+    }
+    fs::remove(temp, ec);
+    return false;
+}
+
+CarryPlan planCarry(const fs::path& oldDir, const fs::path& otherDir, const StopSignal& stop)
 {
     CarryPlan plan;
     std::vector<fs::path> files;
@@ -365,27 +450,25 @@ CarryPlan planCarry(const fs::path& oldDir, const fs::path& newDir, const StopSi
         return plan;
     }
 
-    std::optional<ReleaseManifest> manifest;
     const fs::path manifestName(RELEASE_MANIFEST_NAME);
-    if (std::binary_search(files.begin(), files.end(), manifestName))
+    const std::optional<ReleaseManifest> own = readManifest(oldDir);
+    if (!own && isPlainFile(oldDir / manifestName)
+        && !readInPieces(oldDir / manifestName, stop, [](const char*, std::size_t) {}))
     {
-        std::string text;
-        if (!readInPieces(oldDir / manifestName, stop, [&text](const char* data, std::size_t size)
-                          { text.append(data, size); }))
-        {
-            return plan;
-        }
-        manifest = parseReleaseManifest(text);
+        return plan;  // it is there and cannot be read
     }
+    const ReleaseManifest shipped =
+        own ? *own : readManifest(otherDir).value_or(ReleaseManifest());
 
     plan.complete = true;
     for (const fs::path& relative : files)
     {
-        if (relative == manifestName)
+        if ((own && relative == manifestName) || (relative == VESTIGE_FOLDER_NOTE_NAME
+                                                  && isVestigesNote(oldDir / relative)))
         {
             continue;
         }
-        const auto users = isUserFile(relative, oldDir, newDir, manifest, stop);
+        const auto users = isUserFile(oldDir / relative, manifestKey(relative), shipped, stop);
         if (stop.requested())
         {
             plan.complete = false;
@@ -405,49 +488,103 @@ CarryPlan planCarry(const fs::path& oldDir, const fs::path& newDir, const StopSi
     return plan;
 }
 
-CarryResult carryUserFiles(const CarryPlan& plan, const fs::path& oldDir, const fs::path& newDir,
+CarryResult carryUserFiles(std::vector<CarrySource>& sources, const fs::path& newDir,
                            const fs::path& tempDir, const StopSignal& stop)
 {
-    CarryResult result;
-    result.complete = plan.complete;
-    for (const fs::path& relative : plan.userFiles)
+    struct Item
     {
-        if (stop.requested())
+        CarrySource* source;
+        fs::path relative;
+        fs::file_time_type changed;
+    };
+    std::vector<Item> items;
+    for (CarrySource& source : sources)
+    {
+        source.hasArrived = source.plan.complete;
+        for (const fs::path& relative : source.plan.userFiles)
         {
-            result.complete = false;
-            break;
+            std::error_code ec;
+            const auto changed = fs::last_write_time(source.folder / relative, ec);
+            items.push_back({&source, relative, ec ? fs::file_time_type::min() : changed});
         }
-        if (!carryFile(relative, oldDir, newDir, tempDir / "unfinished", stop, result))
+    }
+    std::stable_sort(items.begin(), items.end(),
+                     [](const Item& a, const Item& b) { return a.changed > b.changed; });
+
+    CarryResult result;
+    for (const Item& item : items)
+    {
+        if (!stop.requested()
+            && carryFile(item.relative, item.source->folder, newDir, tempDir / "unfinished", stop,
+                         result))
         {
-            result.complete = false;
-            if (!stop.requested())
-            {
-                Logger::warning("Update: could not copy " + nameForLog(relative)
-                                + " from the previous version's folder");
-            }
+            continue;
+        }
+        item.source->hasArrived = false;
+        if (!stop.requested())
+        {
+            Logger::warning("Update: could not copy " + nameForLog(item.relative)
+                            + " from the previous version's folder");
         }
     }
     return result;
 }
 
-void carryLinks(const CarryPlan& plan, const fs::path& oldDir, const fs::path& newDir)
+bool putBackFiles(const fs::path& oldDir, const fs::path& installDir, const StopSignal& stop)
 {
-    for (const fs::path& relative : plan.links)
+    if (!isLeftByGoingBack(oldDir))
     {
-        std::error_code ec;
-        if (spotAt(newDir, relative) != Spot::Free)
+        return true;
+    }
+    // The manifest may itself be one of the files that could not go back.
+    const std::optional<ReleaseManifest> own = readManifest(oldDir);
+    const ReleaseManifest shipped =
+        own ? *own : readManifest(installDir).value_or(ReleaseManifest());
+    const auto program = shipped.find("vestige.exe");
+    if (program == shipped.end())
+    {
+        return true;
+    }
+    const auto installed = hashFile(installDir / "vestige.exe", stop);
+    if (!installed || *installed != program->second)
+    {
+        return installed.has_value();  // another version is installed since
+    }
+
+    std::vector<fs::path> files;
+    std::vector<fs::path> links;
+    bool isDone = listFiles(oldDir, stop, files, links);
+    for (const fs::path& relative : files)
+    {
+        if (relative == VESTIGE_FOLDER_NOTE_NAME || putBackFile(relative, oldDir, installDir, stop))
         {
             continue;
         }
-        fs::create_directories((newDir / relative).parent_path(), ec);
-        fs::copy_symlink(oldDir / relative, newDir / relative, ec);
-        if (ec)
+        // One the user added can still go beside: carryUserFiles() sees to that.
+        const bool isShipped = (own && relative == RELEASE_MANIFEST_NAME)
+                               || shipped.count(manifestKey(relative)) > 0;
+        isDone = isDone && !isShipped;
+    }
+    return isDone;
+}
+
+bool moveLinks(const CarrySource& source, const fs::path& newDir)
+{
+    bool complete = true;
+    for (const fs::path& relative : source.plan.links)
+    {
+        if (!moveLink(relative, source.folder, newDir))
         {
-            Logger::warning("Update: " + nameForLog(relative)
-                            + " was a link to another place and could not be made again; what it"
-                              " points at is untouched");
+            complete = false;
+            std::error_code ec;
+            Logger::warning("Update: " + nameForLog(relative) + ", a link to "
+                            + nameForLog(fs::read_symlink(source.folder / relative, ec))
+                            + ", could not be moved; it is still in "
+                            + nameForLog(source.folder.filename())
+                            + ", and what it points at is untouched");
         }
     }
+    return complete;
 }
 
 }  // namespace Vestige::Update

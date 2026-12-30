@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <thread>
 
 namespace Vestige::Update
@@ -27,11 +28,22 @@ inline constexpr std::chrono::milliseconds UPDATE_WATCH_TIME{40'000};
 /// @brief Windows zip only; no-op elsewhere. Copies the user's files out of
 ///        `<install>.old` and every `<install>.old-kept-<n>`, waits for
 ///        @a watchTime, then deletes each folder whose files are all in the
-///        install folder. The others stay for the next start. Returns early,
-///        deleting nothing more, when @a stop is requested.
+///        install folder. The others stay for the next start. Folders that are
+///        not proven to be Vestige's (update_folders.h) are left alone. Returns
+///        early, deleting nothing more, when @a stop is requested.
 void cleanupAfterUpdate(InstallKind kind, const std::filesystem::path& installDir,
                         StopSignal& stop,
                         std::chrono::milliseconds watchTime = UPDATE_WATCH_TIME);
+
+/// @brief Call before anything of the install is read: a file that putBackFiles() has yet
+///        to move from `<install>.old` may be one Vestige cannot start without. The thread
+///        below does the rest. One look at that folder where there is nothing to do.
+///
+/// No update can be at work then: that folder has the note, and no program, only once
+/// the update helper has put the old program back.
+/// @param openLog Called first when there is something to do.
+void putBackAtStart(InstallKind kind, const std::filesystem::path& installDir,
+                    const std::function<void()>& openLog = [] {});
 
 /// @brief Runs sweepStaleUpdateFiles() and cleanupAfterUpdate() on a thread of
 ///        its own: they wait far longer than a job-system worker should be held.

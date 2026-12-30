@@ -13,8 +13,10 @@
 #include "core/engine.h"
 #include "core/logger.h"
 #include "platform/folder_dialog.h"
+#include "update/update_cleanup.h"
 #include "update/update_installer.h"
 #include "utils/asset_locator.h"
+#include "utils/config_path.h"
 
 #include <exception>
 #include <filesystem>
@@ -57,6 +59,16 @@ static int runEngine(int argc, char* argv[])
     {
         return exitCode;
     }
+
+    // First of all that reads the assets: a failed update can leave some of the
+    // files Vestige cannot start without beside it (3D_E-0729 §4.6). Its log is one
+    // of its own, as the engine opens the usual one later.
+    const Vestige::Update::InstallKind installKind = Vestige::Update::detectInstall();
+    Vestige::Update::putBackAtStart(installKind, Vestige::executableDir(), []
+    {
+        namespace ConfigPath = Vestige::ConfigPath;
+        Vestige::Logger::openLogFile(ConfigPath::getLogDir(ConfigPath::getConfigDir()));
+    });
 
     // Resolve the asset root in layers:
     //   A. auto-locate — explicit --assets / $VESTIGE_ASSETS, else the assets

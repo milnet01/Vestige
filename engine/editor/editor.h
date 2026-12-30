@@ -454,6 +454,7 @@ private:
     bool m_isInitialized = false;
     bool m_showDemoWindow = false;
     EditorUiScale m_uiScale;
+    std::string m_layoutFile;  ///< Where ImGui saves the layout; empty for its own default.
     const SettingsEditor* m_settings = nullptr;  ///< Set by wireSettingsEditorPanel().
 
     bool m_showControlsWindow = false;
