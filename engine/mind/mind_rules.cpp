@@ -30,6 +30,39 @@ constexpr float LEAST_SCORE = 0.1f;
 /// TODO(2026-12-30): revisit via Formula Workbench
 constexpr float SHARE_OF_BEST = 0.7f;
 
+/// What every reaction scores, and the best among those of the highest priority.
+struct Scores
+{
+    std::array<float, PeopleLibrary::MAX_REACTIONS> each{};  ///< 0: it does not take part.
+    int priority = -1;                                       ///< -1: none takes part.
+    float best = 0.0f;
+};
+
+Scores scoreAll(const PeopleLibrary& people, const MindSituation& situation)
+{
+    const std::vector<Reaction>& reactions = people.getReactions();
+    Scores scores;
+    for (std::size_t i = 0; i < reactions.size(); ++i)
+    {
+        const std::optional<float> score = scoreOf(people, i, situation);
+        if (!score || *score < LEAST_SCORE)
+        {
+            continue;
+        }
+        scores.each[i] = *score;
+        if (reactions[i].priority > scores.priority)
+        {
+            scores.priority = reactions[i].priority;
+            scores.best = *score;
+        }
+        else if (reactions[i].priority == scores.priority)
+        {
+            scores.best = std::max(scores.best, *score);
+        }
+    }
+    return scores;
+}
+
 float withinOne(float value)
 {
     return std::clamp(value, -1.0f, 1.0f);
@@ -83,31 +116,16 @@ std::optional<float> scoreOf(const PeopleLibrary& people, std::size_t reaction,
     return score;
 }
 
+int priorityOf(const PeopleLibrary& people, const MindSituation& situation)
+{
+    return scoreAll(people, situation).priority;
+}
+
 std::optional<std::size_t> pickReaction(const PeopleLibrary& people,
                                         const MindSituation& situation, DeterministicLcgRng& rng)
 {
     const std::vector<Reaction>& reactions = people.getReactions();
-    std::array<float, PeopleLibrary::MAX_REACTIONS> scores{};  // 0: it does not take part
-    int priority = -1;
-    float best = 0.0f;
-    for (std::size_t i = 0; i < reactions.size(); ++i)
-    {
-        const std::optional<float> score = scoreOf(people, i, situation);
-        if (!score || *score < LEAST_SCORE)
-        {
-            continue;
-        }
-        scores[i] = *score;
-        if (reactions[i].priority > priority)
-        {
-            priority = reactions[i].priority;
-            best = *score;
-        }
-        else if (reactions[i].priority == priority)
-        {
-            best = std::max(best, *score);
-        }
-    }
+    auto [scores, priority, best] = scoreAll(people, situation);
     if (priority < 0)
     {
         return std::nullopt;

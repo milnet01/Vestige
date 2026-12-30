@@ -334,6 +334,40 @@ TEST_F(MindSystemTest, ADeedNobodyDefinedIsToldOnceAndIgnored_1843)
     EXPECT_EQ(person->state.memory.size(), 0u);
 }
 
+// Everybody takes in all of them in one long frame, before anybody's turn.
+TEST_F(MindSystemTest, OfSeveralDeedsBeforeATurnTheWeightiestCounts_1843)
+{
+    Testing::ScopedTempDir folder("mind_several_deeds");
+    const std::string path = (folder.path() / "people.json").string();
+    const char* text = R"({
+        "deeds": [{"name": "big", "seen": 20}, {"name": "small", "seen": 20},
+                  {"name": "dull", "seen": 20}],
+        "reactions": [
+            {"name": "stare", "deeds": ["big"], "priority": 2, "base": 1, "seconds": [1, 1]},
+            {"name": "shrug", "deeds": ["small"], "priority": 1, "base": 1, "seconds": [1, 1]}]})";
+    std::ofstream(path, std::ios::binary) << text;
+    ASSERT_TRUE(m_minds->loadPeople(path));
+    const MindComponent* person = addPerson({0.0f, 0.0f, -2.0f});
+    const auto afterAll = [&](const std::vector<const char*>& deeds)
+    {
+        frames(2 * A_SECOND);  // the last reaction ends
+        std::uint32_t whom = 100;
+        for (const char* deed : deeds)
+        {
+            doDeed(deed, MindRef::PLAYER, ++whom);
+        }
+        m_minds->update(0.5f);
+        return reactionOf(*person);
+    };
+    EXPECT_EQ(afterAll({"big", "small"}), "stare") << "a trifle took its place";
+    EXPECT_EQ(afterAll({"small", "big"}), "stare");
+    EXPECT_EQ(afterAll({"small", "dull"}), "shrug") << "what it does not react to took its place";
+    ASSERT_EQ(afterAll({"big", "big"}), "stare");
+    EXPECT_EQ(person->state.reaction->about.whom, 102u) << "of equals the later one counts";
+    // Big and small, each done to two things, and dull to one.
+    EXPECT_EQ(person->state.memory.size(), 5u) << "it remembers them all";
+}
+
 // A scold must not be broken off by something of less weight, but by the like.
 TEST_F(MindSystemTest, OnlyWhatWeighsAsMuchInterruptsAReaction_1843)
 {

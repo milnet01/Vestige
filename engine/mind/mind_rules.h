@@ -49,6 +49,9 @@ MindInputs mindInputs(const Personality& personality, const Mood& mood, float op
 std::optional<float> scoreOf(const PeopleLibrary& people, std::size_t reaction,
                              const MindSituation& situation);
 
+/// @brief The priority of the reaction pickReaction would pick, or -1 when none fits.
+int priorityOf(const PeopleLibrary& people, const MindSituation& situation);
+
 /// @brief Picks a reaction: of the highest priority that scores enough, one of those
 ///        near the best, by chance in proportion to their scores.
 /// @return Its index in PeopleLibrary::getReactions(), or nothing when none fits.

@@ -53,7 +53,7 @@ struct MindState
     double moodTime = 0.0;      ///< When the mood was as in "mood" (seconds of play).
     double lastThought = 0.0;   ///< When it had its last turn.
     DeterministicLcgRng rng{};  ///< Its own chance, so that nobody else's disturbs it.
-    std::optional<KnownDeed> news;  ///< Taken in since its last turn.
+    std::optional<KnownDeed> news;  ///< What it reacts to at its next turn.
     std::optional<PresentReaction> reaction;
 };
 

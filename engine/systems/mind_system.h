@@ -99,6 +99,8 @@ private:
     void think(MindComponent& mind) const;
     void react(MindComponent& mind, const Personality& personality,
                const KnownDeed& deed) const;
+    MindSituation situationAfter(const KnownDeed& deed, const MindState& state,
+                                 const Personality& personality) const;
     void letMoodRest(MindComponent& mind, const Personality& personality) const;
     /// The time in the unit of MemoryNote::when.
     std::uint32_t tenths() const { return static_cast<std::uint32_t>(m_now * 10.0); }

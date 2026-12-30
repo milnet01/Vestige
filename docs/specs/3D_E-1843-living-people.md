@@ -203,6 +203,9 @@ A reaction is one entry of `people.json`:
 
 - **Pick:** the highest priority with a score of 0.1 or more; there, those with
   at least 0.7 of the best score, drawn by chance in proportion to score.
+- Of several deeds taken in before its turn, a person reacts to the one whose
+  reaction has the highest priority; at equal priority to the later one. A deed no
+  reaction fits comes last. It remembers them all.
 - A running reaction gives way only to one of equal or higher priority. The
   same meeting reaction waits 20 s before it comes again.
 - `MindSystem::setSeed()` starts everybody's turns and chance afresh, each person's

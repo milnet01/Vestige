@@ -395,7 +395,13 @@ void MindSystem::remember(MindComponent& mind, const Pending& pending, bool sees
         state.mood = moodAfterDeed(state.mood, personality, m_people.getDeeds()[known.deed],
                                    strength, true);
     }
-    state.news = known;
+    // Of two deeds before one turn, what matters less must not push the other out.
+    if (!state.news
+        || priorityOf(m_people, situationAfter(known, state, personality))
+               >= priorityOf(m_people, situationAfter(*state.news, state, personality)))
+    {
+        state.news = known;
+    }
 }
 
 void MindSystem::letMoodRest(MindComponent& mind, const Personality& personality) const
@@ -456,15 +462,20 @@ void MindSystem::think(MindComponent& mind) const
     }
 }
 
+MindSituation MindSystem::situationAfter(const KnownDeed& deed, const MindState& state,
+                                         const Personality& personality) const
+{
+    const float opinion =
+        state.memory.opinionOf(deed.doer, m_people, personality.warmth, tenths());
+    return {ReactionMoment::DEED, deed.deed, mindInputs(personality, state.mood, opinion)};
+}
+
 void MindSystem::react(MindComponent& mind, const Personality& personality,
                        const KnownDeed& deed) const
 {
     MindState& state = mind.state;
-    const float opinion =
-        state.memory.opinionOf(deed.doer, m_people, personality.warmth, tenths());
-    const MindSituation situation{ReactionMoment::DEED, deed.deed,
-                                  mindInputs(personality, state.mood, opinion)};
-    const std::optional<std::size_t> picked = pickReaction(m_people, situation, state.rng);
+    const std::optional<std::size_t> picked =
+        pickReaction(m_people, situationAfter(deed, state, personality), state.rng);
     if (!picked)
     {
         return;
