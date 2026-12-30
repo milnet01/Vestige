@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(Vestige
-    VERSION 0.1.79
+    VERSION 0.1.80
     DESCRIPTION "Vestige 3D Engine"
     LANGUAGES CXX C
 )

@@ -14,6 +14,7 @@ version that has one.
 <summary><strong>Table of Contents</strong> (versions)</summary>
 
 - [[Unreleased]](#unreleased)
+- [[0.1.80] - 2026-12-30](#0180---2026-12-30)
 - [[0.1.79] - 2026-12-29](#0179---2026-12-29)
 - [[0.1.78] - 2026-12-28](#0178---2026-12-28)
 - [[0.1.77] - 2026-12-27](#0177---2026-12-27)
@@ -31,11 +32,15 @@ version that has one.
 
 ## [Unreleased]
 
-### 2026-12-29 Added — a street with walking people
+## [0.1.80] - 2026-12-30
 
-- **`--street-demo[=COUNT]` opens a market street with up to 200 walking people, 20 if you give no number.** (3D_E-1843)
+**Theme:** Updating on Windows works again, figures keep their size, and light looks right
 
-- **`--profile-log` also shows the processor time of the shadow pass.** (3D_E-1843)
+### 2026-12-29 Added — a street with walking figures
+
+- **`--street-demo[=COUNT]` opens a market street with up to 200 walking figures, 20 if you give no number.** They are stand-ins, a creature with a tail, until there are models of people. (part of 3D_E-1843)
+
+- **`--profile-log` also shows the processor time of the shadow pass.** (part of 3D_E-1843)
 
 ### 2026-12-29 Changed — the side-scroller's jump
 
@@ -57,7 +62,7 @@ version that has one.
   - Play looks through the scene's active camera, no longer through the editor's
     view (3D_E-1579).
 - **Changed**: baking light takes longer. The probes stand at most 2 metres
-  apart, up to 16 along each side (3D_E-1654).
+  apart, up to 16 along each side (part of 3D_E-1654).
 
 ### 2026-12-29 Fixed — updating from inside Vestige
 
@@ -143,7 +148,7 @@ version that has one.
   copies, and clearing along a long path is quicker (3D_E-1557, 3D_E-1559).
 - **Fixed**: applying a biome paints all its plants, rocks and trees, and one undo
   takes the stroke back. A brush with no plants cannot be saved as a biome
-  (3D_E-1445).
+  (part of 3D_E-1445).
 - **Added**: `--demo-flythrough` works in any scene with terrain (3D_E-1554).
 
 ### 2026-12-29 Fixed — window, cameras and controls
