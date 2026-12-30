@@ -1861,8 +1861,20 @@ void Workbench::addLibrary(const OpenedLibrary& opened)
         std::vector<DataPoint> data = m_dataPoints.points();
         const bool isHandEdited = m_hasHandEditedData;
         std::map<std::string, CoeffBound> bounds = std::move(m_coeffBounds);
+        const std::string plotted = m_plotVariable;
+        const std::string weighted = m_fitEmphasis.variable;
         selectFormula(m_selectedFormulaName);
         editData() = std::move(data);
+        // selectFormula() chose the first input for both.
+        const auto keepInput = [this](std::string& choice, const std::string& before)
+        {
+            const auto& inputs = m_selectedFormula->inputs;
+            if (std::any_of(inputs.begin(), inputs.end(), [&before](const FormulaInput& input)
+                            { return input.type == FormulaValueType::FLOAT && input.name == before; }))
+                choice = before;
+        };
+        keepInput(m_plotVariable, plotted);
+        keepInput(m_fitEmphasis.variable, weighted);
         for (const auto& [name, bound] : bounds)
         {
             if (m_selectedFormula->coefficients.count(name) > 0)

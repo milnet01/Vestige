@@ -6,6 +6,8 @@ All notable changes to the Formula Workbench are documented in this file.
 
 ### Fixed
 
+- **Opening a library keeps the inputs you chose for the plot and the weighted
+  fit (3D_E-1850).** Both used to go back to the formula's first input.
 - **A fit no coefficient can change is no longer "converged" (3D_E-1849).** It
   now fails and names the coefficients whose change does not show.
 

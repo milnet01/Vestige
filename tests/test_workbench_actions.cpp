@@ -88,6 +88,7 @@ struct WorkbenchTestAccess
     const FitResult& trainResult() const { return workbench.m_trainResult; }
     CoeffBound& bound(const std::string& name) { return workbench.m_coeffBounds[name]; }
     FitEmphasis& emphasis() { return workbench.m_fitEmphasis; }
+    std::string& plotVariable() { return workbench.m_plotVariable; }
     /// The points of the fitted curve as the plot draws them.
     std::vector<std::pair<float, float>> curve() const
     {
@@ -895,6 +896,25 @@ TEST_F(WorkbenchActions, ALibraryThatWouldReplaceUnsavedWorkIsAskedAboutFirst_17
     m_bench.exportTo("mine.json");
     m_bench.openLibrary("own.json");
     EXPECT_EQ(m_bench.coefficients().at("alpha"), 0.75f) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, AnOpenedLibraryKeepsThePlottedAndTheWeightedInput_1850)
+{
+    writeOwnLibrary("own.json");
+    m_bench.select("beer_lambert");  // its first input is I0
+    m_bench.plotVariable() = "depth";
+    m_bench.emphasis().variable = "depth";
+    m_bench.openLibrary("own.json");
+    ASSERT_EQ(m_bench.coefficients().at("alpha"), 0.75f) << m_bench.status();
+    EXPECT_EQ(m_bench.plotVariable(), "depth");
+    EXPECT_EQ(m_bench.emphasis().variable, "depth");
+
+    // An input the new formula does not have cannot stay.
+    m_bench.plotVariable() = "gone";
+    m_bench.emphasis().variable = "gone";
+    m_bench.openLibrary("own.json");
+    EXPECT_EQ(m_bench.plotVariable(), "I0");
+    EXPECT_EQ(m_bench.emphasis().variable, "I0");
 }
 
 TEST_F(WorkbenchActions, AnOpenedLibraryKeepsTheBoundsAndTheUndoStepsItDoesNotTouch_1706)
