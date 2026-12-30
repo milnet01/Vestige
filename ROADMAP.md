@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1855 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1859 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9448,7 +9448,7 @@ shipped that have no invocation path at all.
   Source: review-lanes-2026-12-28.
   Priority: 4.
 
-- 📋 [3D_E-1828] **Every picture is loaded inside the guard that refuses a broken file.**
+- ✅ [3D_E-1828] **Every picture is loaded inside the guard that refuses a broken file.**
   Where: engine/renderer/skybox.cpp, engine/renderer/foliage_renderer.cpp, engine/environment/terrain_material_set.cpp and Texture::generateNormalFromHeight call stb_image directly, outside loadOrRefuse and the size limits of 3D_E-1601.
   Done when: each goes through the same guard, with a test.
   **Layman:** Sky, grass and ground pictures do not yet have the same protection against broken files as other pictures.
@@ -9479,14 +9479,14 @@ shipped that have no invocation path at all.
   Source: review-lanes-2026-12-29.
   Priority: 4.
 
-- 📋 [3D_E-1832] **The Audio panel says which echo probes are baked.**
+- ✅ [3D_E-1832] **The Audio panel says which echo probes are baked.**
   Where: engine/editor/panels/audio_panel.cpp. It reads bakedIrPath, which only the scene loader sets, so a probe says "(not baked)" after a bake until the scene is opened again.
   **Layman:** After you bake a room's echo, the panel still says "not baked" until you reopen the scene.
   Kind: fix.
   Source: review-lanes-2026-12-29.
   Priority: 4.
 
-- 📋 [3D_E-1833] **Two sprites sorted by height keep one order when only one asks for it.**
+- ✅ [3D_E-1833] **Two sprites sorted by height keep one order when only one asks for it.**
   Where: engine/systems/sprite_system.cpp, the draw order. sortByY counts only when both sprites have it, so three sprites of one layer can compare in a circle.
   Done when: the order is a strict one for every mix, with a test.
   **Layman:** Some 2D pictures could swap places in front of each other when only some of them sort by height.
@@ -9501,7 +9501,7 @@ shipped that have no invocation path at all.
   Source: review-lanes-2026-12-29.
   Priority: 5.
 
-- 📋 [3D_E-1835] **Cloth and light fields take any number the engine accepts.**
+- ✅ [3D_E-1835] **Cloth and light fields take any number the engine accepts.**
   Where: engine/editor/panels/inspector_panel.cpp. Cloth stretch, shear, bend, wind strength and drag have no upper limit in the engine, yet typed numbers stop at the slider's end; light range and falloff are not checked. The "Spatial" checkbox and group of a sound share one ImGui id.
   **Layman:** Some fields in the editor refuse numbers that Vestige could use.
   Kind: fix.
@@ -9514,6 +9514,35 @@ shipped that have no invocation path at all.
   Kind: fix.
   Source: review-lanes-2026-12-29.
   Priority: 5.
+
+- 📋 [3D_E-1856] **A mesh whose blend shape reaches outside its first shape keeps its shadow and stays in view.**
+  The bounds of a mesh cover only its first shape, so a shape that reaches
+  outside them can be culled: its shadow goes, or it vanishes at the edge of
+  the picture. Read in the code while fixing 3D_E-1837, not reproduced yet.
+  **Layman:** A face or body that stretches does not lose its shadow or vanish at the edge of the screen.
+  Kind: fix.
+  Source: fix lane 1230b, 2026-12-30.
+
+- 📋 [3D_E-1857] **Picking and the selection outline follow a mesh's blend shapes.**
+  id_buffer.vert.glsl and outline.vert.glsl draw a mesh without its blend
+  shapes, so a click and the outline go by the first shape.
+  **Layman:** Clicking a changed face or body, and the line round it, match what is on the screen.
+  Kind: fix.
+  Source: fix lane 1230b, 2026-12-30.
+
+- 📋 [3D_E-1858] **A light with all three falloff numbers at 0 does not divide by zero.**
+  Constant, linear and quadratic can all be typed as 0; the shader then
+  divides by zero.
+  **Layman:** Typing 0 in all the falloff fields of a light cannot spoil the picture.
+  Kind: fix.
+  Source: fix lane 1230b, 2026-12-30.
+
+- 📋 [3D_E-1859] **A scene remembers a built-in colour look too.**
+  3D_E-1838 saves a loaded .cube look only. A scene saved while a built-in
+  look showed opens without it.
+  **Layman:** Pick one of Vestige's own colour looks, save, and it is there again when you open the scene.
+  Kind: enhancement.
+  Source: fix lane 1230b, 2026-12-30.
 
 ### Full-codebase review, 2026-12-03
 
@@ -25841,7 +25870,7 @@ until every batch is done.
   Priority: 4 — narrow cases; no script runs in the shipped engine yet.
   Lanes: scripting.
 
-- 📋 [3D_E-1837] **A moving face or body shape casts a matching shadow.**
+- ✅ [3D_E-1837] **A moving face or body shape casts a matching shadow.**
   The shadow passes do not apply blend shapes (found by the animation lane,
   2026-12-29).
   Done when: a test sees the shadow of a mesh follow its blend shape
@@ -25851,7 +25880,7 @@ until every batch is done.
   Source: third round of review fixes 2026-12-29.
   Lanes: renderer.
 
-- 📋 [3D_E-1838] **The colour look a user loaded is still there after a restart.**
+- ✅ [3D_E-1838] **The colour look a user loaded is still there after a restart.**
   Follow-up of 3D_E-1609. Say where it belongs: with the scene, or with the
   settings.
   Done when: a loaded .cube look returns after a restart, and a file that
@@ -25958,7 +25987,7 @@ until every batch is done.
   Priority: 3 — every Windows user sees it, and the installer will bring more of them.
   Lanes: app, packaging.
 
-- 📋 [3D_E-1849] **A fit that no coefficient can change is not called converged.**
+- ✅ [3D_E-1849] **A fit that no coefficient can change is not called converged.**
   Where: engine/formula/curve_fitter.cpp, the gradient check.
   What: found by reading, not reproduced. Where no coefficient changes the
   prediction, such as an offset starting at 0 beside values of a million, the
@@ -25971,7 +26000,7 @@ until every batch is done.
   Priority: 4 — rare, not reproduced.
   Lanes: formula.
 
-- 📋 [3D_E-1850] **Opening a library keeps the inputs chosen for the plot and the weighted fit.**
+- ✅ [3D_E-1850] **Opening a library keeps the inputs chosen for the plot and the weighted fit.**
   Where: tools/formula_workbench/workbench.cpp addLibrary.
   What: a library that replaces the selected formula sets the plotted input and
   the weighted-fit input back to the formula's first one.

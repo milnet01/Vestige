@@ -32,6 +32,34 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-30 Added — a scene remembers its colour look
+
+- **Added**: a scene remembers its loaded colour look, also when you turned it off.
+  The `.cube` file has to be in the assets folder; Vestige tells you when it is
+  not. When the file is missing you get a message and normal colours, and the
+  scene keeps the name (3D_E-1838).
+- **Changed**: scenes saved by this version do not open in Vestige 0.1.80 or older.
+  Older scenes open here as before. Keep a copy of a scene you still want to open
+  in an older version (3D_E-1838).
+- **Changed**: the Color Grading tick turns the same look on again; it used to go on
+  to the next one. A look you change while playing goes back when you stop
+  (3D_E-1838).
+
+### 2026-12-30 Fixed — shadows, pictures, fields and the Formula Workbench
+
+- **Fixed**: when a face or body changes shape, its shadow changes too (3D_E-1837).
+- **Fixed**: a broken sky, ground, grass or height picture no longer ends the
+  program. Vestige names the file at fault and goes on (3D_E-1828).
+- **Fixed**: the Audio panel shows which echo probes are baked (3D_E-1832).
+- **Fixed**: 2D pictures keep one drawing order when only some of a layer sort by
+  height. Those that do not sort now lie behind those that do, so a mixed scene
+  can look different from before (3D_E-1833).
+- **Fixed**: cloth and light fields accept larger typed numbers (3D_E-1835).
+- **Fixed**: the Formula Workbench no longer calls a stuck fit "converged"; it says
+  which number has no visible effect (3D_E-1849).
+- **Fixed**: opening a formula library keeps the inputs you chose for the plot and
+  the weighted fit (3D_E-1850).
+
 ### 2026-12-30 Added — characters that walk to places
 
 - **Added**: characters can walk to places over the navmesh, the map of where one
