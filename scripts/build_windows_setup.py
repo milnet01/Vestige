@@ -10,7 +10,8 @@
   build_windows_setup.py tests --iscc ISCC.exe --helper vestige-setup-helper.exe
                                --stand-in update_swap_stand_in.exe --out <new folder>
       writes what scripts/test_windows_installers.ps1 needs: two small versions, each
-      as a staged folder and as an installer, and the second also as one that fails.
+      as a staged folder and as an installer, and the second also as one that fails and
+      as one that leaves a file out.
       vestige.exe is the stand-in, with the DLLs that lie beside it.
 
 On Linux the compiler runs under Wine; set WINEPREFIX to the one it was put in
@@ -105,6 +106,8 @@ def main() -> int:
         compile_setup(options, version, stage, f"setup-{version}")
     compile_setup(options, "0.0.2", options.out / "stage-0.0.2", "setup-0.0.2-fails",
                   "-dFailAfterCopy")
+    compile_setup(options, "0.0.2", options.out / "stage-0.0.2", "setup-0.0.2-incomplete",
+                  "-dLeaveOut=same.png")
     return 0
 
 

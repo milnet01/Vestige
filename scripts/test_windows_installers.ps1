@@ -22,6 +22,8 @@ $script:failed = 0
 $appId = '{F85A0794-4979-4402-8556-F80B699EBCCB}_is1'
 $listKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$appId"
 $msiKey = 'HKCU:\Software\Vestige\Msi'
+$sceneKey = 'HKCU:\Software\Classes\.scene'
+$setupMutex = 'VestigeSetup-F85A0794-4979-4402-8556-F80B699EBCCB'  # as in vestige.iss
 $defaultOuter = Join-Path $env:LOCALAPPDATA 'Programs\Vestige'
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Vestige.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Vestige.lnk'
@@ -71,7 +73,7 @@ function Invoke-Uninstall([string]$outer) {
 }
 # What the installer put on the computer outside its folder.
 function Get-Traces {
-    $scene = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Classes\.scene' -ErrorAction SilentlyContinue).'(default)'
+    $scene = (Get-ItemProperty -LiteralPath $sceneKey -ErrorAction SilentlyContinue).'(default)'
     $found = @()
     if (Test-Path -LiteralPath $listKey) { $found += 'list of apps' }
     if (Test-Path -LiteralPath $startMenu) { $found += 'Start menu' }
@@ -84,15 +86,20 @@ $installedTraces = 'list of apps, Start menu, .scene, Vestige.scene'
 function Get-ShownVersion {
     (Get-ItemProperty -LiteralPath $listKey -ErrorAction SilentlyContinue).DisplayVersion
 }
-function Test-MatchesManifest([string]$app, [string]$stage) {
+function Test-MatchesManifest([string]$app, [string]$stage, [string[]]$except = @()) {
     $lines = [IO.File]::ReadAllLines((Join-Path $stage 'release-manifest.txt'))
     if ($lines.Count -lt 5) { return $false }
     foreach ($line in $lines) {
+        if ($except -contains $line.Substring(66).Replace('/', '\')) { continue }
         $path = Join-Path $app $line.Substring(66)
         if (-not (Test-Path -LiteralPath $path)) { return $false }
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $line.Substring(0, 64)) { return $false }
     }
     $true
+}
+# Whether the last setup.log or uninstall.log holds this text: what a silent run would have shown.
+function Test-LogSays([string]$log, [string]$text) {
+    [IO.File]::ReadAllText((Join-Path $work $log)).Contains($text)
 }
 function Test-Starts([string]$outer) {
     $process = Start-Process -FilePath (Join-Path $outer 'app\vestige.exe') -ArgumentList '--help' -Wait -PassThru -WindowStyle Hidden
@@ -195,12 +202,23 @@ function Test-Failures([string]$outer) {
         Check 'with a held file an uninstall refuses' ((Invoke-Uninstall $outer) -ne 0)
     } finally { $held.Close() }
     Check 'nothing changed' ((Get-Listing $outer) -eq $before)
+    $mutex = New-Object Threading.Mutex($true, $setupMutex)
+    try { Check 'while another Setup is open an upgrade refuses' ((Invoke-Setup $setup2) -ne 0) }
+    finally { $mutex.Close() }
+    Check 'nothing changed' ((Get-Listing $outer) -eq $before)
 
     Write-Output 'Other versions and kinds'
     Check 'the upgrade ends with 0, without the desktop shortcut' ((Invoke-Setup $setup2 @('/TASKS=scenefiles')) -eq 0)
     Check "an option that is switched off goes: $(Get-Traces)" ((Get-Traces) -eq $installedTraces)
     $before = Get-Listing $outer
     Check 'INV-11 an older version refuses' ((Invoke-Setup $setup1) -ne 0)
+    # As a Setup leaves it that was killed before it copied the program.
+    Move-Item -LiteralPath (Join-Path $app 'vestige.exe') -Destination (Join-Path $work 'vestige.exe')
+    Check 'INV-11 an older version refuses, also when the program is missing' ((Invoke-Setup $setup1) -ne 0 -and
+        (Get-ShownVersion) -eq '0.0.2')
+    if (-not (Test-Path -LiteralPath (Join-Path $app 'vestige.exe'))) {
+        Move-Item -LiteralPath (Join-Path $work 'vestige.exe') -Destination (Join-Path $app 'vestige.exe')
+    }
     $elsewhere = Join-Path $work 'another place'
     Check 'an upgrade told to use another folder ends with 0' ((Invoke-Setup $setup2 @("/DIR=`"$elsewhere`"")) -eq 0)
     Check 'it stays in its folder' (-not (Test-Path -LiteralPath $elsewhere))
@@ -213,8 +231,63 @@ function Test-Failures([string]$outer) {
         if (-not $hadVestigeKey) { Remove-Item -LiteralPath 'HKCU:\Software\Vestige' }
     }
     Check 'the files of the user are still there' (Test-UserFilesKept $outer)
+
+    Write-Output 'Something of Vestige is missing'
+    Check 'an install that is not whole says so' ((Invoke-Setup $setupIncomplete) -eq 20)
+    Check 'the files of the user are still there' (@($userFiles.Values | Where-Object { (Get-Texts $outer) -notcontains $_ }).Count -eq 0)
+    Check 'Setup run again finishes it' ((Invoke-Setup $setup2) -eq 0 -and (Test-MatchesManifest $app $stage2 @($userFiles.Keys)))
+    $helper = Join-Path $outer 'vestige-setup-helper.exe'
+    Remove-Item -LiteralPath $helper
+    $before = Get-Listing $app
+    Check 'without its helper an uninstall refuses' ((Invoke-Uninstall $outer) -ne 0)
+    Check 'it says to run Setup' (Test-LogSays 'uninstall.log' "Run Vestige's Setup")
+    Check 'nothing changed' ((Get-Listing $app) -eq $before -and (Get-ShownVersion) -eq '0.0.2')
+    Check 'Setup puts the helper back' ((Invoke-Setup $setup2) -eq 0 -and (Test-Path -LiteralPath $helper))
+    Put (Join-Path $outer 'app.old-kept-7\other.txt') "another program's"
+    Check "an uninstall beside another program's folder refuses" ((Invoke-Uninstall $outer) -ne 0)
+    Check 'it does not say to choose another folder' (-not (Test-LogSays 'uninstall.log' 'another folder') -and
+        (Test-LogSays 'uninstall.log' 'Move or rename it'))
+    Check 'an upgrade refuses too' ((Invoke-Setup $setup2) -eq 7)
+    Check 'nor does the upgrade say it' (-not (Test-LogSays 'setup.log' 'another folder') -and
+        (Test-LogSays 'setup.log' 'Move or rename it'))
+    Remove-Item -LiteralPath (Join-Path $outer 'app.old-kept-7') -Recurse
     Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
     Remove-Item -LiteralPath $outer -Recurse
+
+    Write-Output 'Shortcuts and a file type that were there before'
+    Put $startMenu 'my shortcut'
+    Put $desktop 'my shortcut'
+    New-Item -Path $sceneKey -Force -Value 'Another.scene' | Out-Null
+    Check 'a first install fails' ((Invoke-Setup $setupFails @('/TASKS=desktopicon,scenefiles')) -ne 0)
+    Check 'they are as they were' ((Get-Text $startMenu) -eq 'my shortcut' -and (Get-Text $desktop) -eq 'my shortcut' -and
+        (Get-ItemProperty -LiteralPath $sceneKey).'(default)' -eq 'Another.scene' -and
+        -not (Test-Path -LiteralPath 'HKCU:\Software\Classes\Vestige.scene'))
+    foreach ($item in $startMenu, $desktop, $sceneKey) {
+        if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item }
+    }
+    Check 'an install without options ends with 0' ((Invoke-Setup $setup1 @('/TASKS=""')) -eq 0)
+    Check 'an upgrade that adds them fails' ((Invoke-Setup $setupFails @('/TASKS=desktopicon,scenefiles')) -ne 0)
+    Check "none of them is left: $(Get-Traces)" ((Get-Traces) -eq 'list of apps, Start menu')
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+
+    Write-Output 'The list of apps names another copy'
+    Check 'the install ends with 0' ((Invoke-Setup $setup1) -eq 0)
+    Set-ItemProperty -LiteralPath $listKey -Name 'Inno Setup: App Path' -Value (Join-Path $work 'another copy')
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    Check "the other copy keeps its shortcut and file type: $(Get-Traces)" ((Get-Traces) -eq 'Start menu, .scene, Vestige.scene')
+    foreach ($item in $startMenu, $sceneKey, 'HKCU:\Software\Classes\Vestige.scene') {
+        if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse }
+    }
+
+    Write-Output 'The folder is a link to another place'
+    $target = Join-Path $work 'the other place'
+    New-Item -ItemType Directory -Path $target | Out-Null
+    New-Item -ItemType Junction -Path $outer -Target $target | Out-Null
+    Check 'the install ends with 0' ((Invoke-Setup $setup1) -eq 0)
+    Add-UserFiles $outer
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    Check 'the link and the files of the user are still there' ((Test-Path -LiteralPath $outer) -and (Test-UserFilesKept $outer))
+    if (Test-Path -LiteralPath $outer) { [IO.Directory]::Delete($outer) }  # the link only
 
     Write-Output "Another program's folder, and one that cannot be written to"
     Put (Join-Path $app 'other.txt') "another program's"
@@ -222,10 +295,11 @@ function Test-Failures([string]$outer) {
     Check 'INV-14 an app that is not ours is refused' ((Invoke-Setup $setup1) -eq 7)
     Check 'INV-14 it is unchanged, and no trace is left' ((Get-Listing $outer) -eq $before -and (Get-Traces) -eq '')
     Remove-Item -LiteralPath $outer -Recurse
-    if ($isOrdinary) {
-        $forbidden = Join-Path $env:ProgramFiles 'Vestige'
-        Check 'a folder that cannot be written to is refused' ((Invoke-Setup $setup1 @("/DIR=`"$forbidden`"")) -ne 0)
+    # An administrator can write in both, and any user in the second.
+    foreach ($forbidden in (Join-Path $env:ProgramFiles 'Vestige'), (Join-Path $env:SystemRoot "Temp\vestige-setup-test-$PID")) {
+        Check "a folder of the system is refused: $forbidden" ((Invoke-Setup $setup1 @("/DIR=`"$forbidden`"")) -ne 0)
         Check 'nothing is there, and no trace is left' (-not (Test-Path -LiteralPath $forbidden) -and (Get-Traces) -eq '')
+        if (Test-Path -LiteralPath $forbidden) { Invoke-Uninstall $forbidden | Out-Null }
     }
 }
 
@@ -235,6 +309,8 @@ function Test-Real([string]$setup, [string]$stage) {
     Check 'INV-2 every file is there as shipped' (Test-MatchesManifest $app $stage)
     Check 'INV-2 it starts' (Test-Starts $defaultOuter)
     if ($OpenEditor) {
+        $shown = Get-ShownVersion
+        Set-ItemProperty -LiteralPath $listKey -Name DisplayVersion -Value '0.0.0'  # as an update leaves it
         $editor = Start-Process -FilePath (Join-Path $app 'vestige.exe') -PassThru
         for ($i = 0; $i -lt 120 -and -not $editor.HasExited -and $editor.MainWindowHandle -eq 0; $i++) {
             Start-Sleep -Milliseconds 500
@@ -244,6 +320,7 @@ function Test-Real([string]$setup, [string]$stage) {
         Start-Sleep -Seconds 15  # it writes its settings, and corrects the list of apps
         $editor.CloseMainWindow() | Out-Null
         if (-not $editor.WaitForExit(30000)) { Stop-Process -Id $editor.Id; $editor.WaitForExit() }
+        Check "INV-8 its start corrects the list of apps: $(Get-ShownVersion)" ($shown -and (Get-ShownVersion) -eq $shown)
         Check "the editor closes, with $($editor.ExitCode)" ($editor.ExitCode -eq 0)
     }
     Check 'the uninstall ends with 0' ((Invoke-Uninstall $defaultOuter) -eq 0)
@@ -270,6 +347,7 @@ try {
         $setup1 = Join-Path $Tests 'setup-0.0.1.exe'
         $setup2 = Join-Path $Tests 'setup-0.0.2.exe'
         $setupFails = Join-Path $Tests 'setup-0.0.2-fails.exe'
+        $setupIncomplete = Join-Path $Tests 'setup-0.0.2-incomplete.exe'
         $stage1 = Join-Path $Tests 'stage-0.0.1'
         $stage2 = Join-Path $Tests 'stage-0.0.2'
         Write-Output 'In the default folder'
@@ -291,6 +369,10 @@ try {
         }
     }
     Remove-Item -LiteralPath $work -Recurse -Force
+    # Nothing of this was here before, so what a failed check left is this script's own.
+    foreach ($item in $startMenu, $desktop, $listKey, $sceneKey, 'HKCU:\Software\Classes\Vestige.scene') {
+        if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse }
+    }
 }
 if ($script:failed -gt 0) { Write-Output "FAILED: $script:failed"; exit 1 }
 Write-Output 'ALL PASSED'
