@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # 3D_E-1843 — Give people a memory, a personality and reactions
 
-**Status:** spec draft (2026-12-30).
+**Status:** accepted (2026-12-30).
 **Kind:** implement.
 **Source:** ROADMAP 3D_E-1843 (user request 2026-12-29).
 
@@ -188,8 +188,16 @@ A reaction is one entry of `people.json`:
   (the player is within 4 m and in view, and its opinion of the player is at
   least 0.1 either way), or `telling` and `listening` (§ 4.7).
 - **Score** = `base` plus each weight times its input. Inputs: the five sliders,
-  `pleasure`, `excitement`, and `opinion` (of the doer, or of the player when
-  meeting). An entry whose `opinion` range does not hold is left out.
+  `pleasure`, `excitement`, and `opinion`. An entry whose `opinion` range does
+  not hold is left out.
+- **Who and where**, for `look`, `move` and `opinion`:
+
+  | `when` | `doer` | `place` | `opinion` of |
+  |---|---|---|---|
+  | `deed` | who did it; the place, if not known | where it was done | who did it; 0 if not known |
+  | `meeting` | the player | where the player is | the player |
+  | `telling`, `listening` | the other speaker | the thing or person the deed was done to | who did the deed told of |
+
 - **Pick:** the highest priority with a score of 0.1 or more; there, those with
   at least 0.7 of the best score, drawn by chance in proportion to score.
 - A running reaction gives way only to one of equal or higher priority. The
@@ -208,7 +216,7 @@ without breaking old files.
 |---|---|---|
 | `move` | `none` (goes on), `stop`, `away` (about 8 m off, then turns to look), `come` (to 2 m from the place) | `NavAgentComponent::walkTo` and `stop` |
 | `look` | `none`, `doer`, `place` | `face()` below, and the head by IK |
-| `pace` | 0.5 to 2.5 times its own speed | `hurry` below |
+| `pace` | 0.5 to 2.5, times the pace that personality and mood give | `hurry` below |
 | `sign`, `lines` | a short mark; string-table keys, one picked | § 4.8 |
 
 Small additions to three components, none of them saved or cloned:
@@ -225,17 +233,17 @@ void face(const glm::vec2& worldDirection);
 
 // IKComponent in LOOK_AT mode
 std::optional<glm::vec3> lookAt;  // in the world; goes before its own target
-float share = 1.0f;               // times its own weight
+float lookWeight = 0.0f;          // goes before its own weight while lookAt is set
 ```
 
 Turning the entity's transform instead would be lost: `MotionMatchingSystem`
 writes its own heading in the same frame.
 
 - **Head:** where the character has an `IKComponent` in `LOOK_AT` mode, the
-  system sets `lookAt` and eases `share` in and out over 0.3 s; it is 0 while no
-  reaction looks. The target and weight a scene saves stay as they are. It adds
-  no such component by itself. The street gives each person one on the joint `head`,
-  limited to 70°.
+  system sets `lookAt`, eases `lookWeight` in and out over 0.3 s, then clears
+  `lookAt`. The target and weight a scene saves stay as they are. It adds
+  no such component by itself. The street gives each person one of weight 0 on
+  the joint `head`, limited to 70°.
 - **At the end** of the reaction `roundsPaused` is cleared, `hurry` returns to
   what personality and mood give, and the rounds go on.
 - A character that is limp, paused, switched off or without a Nav Agent
@@ -248,8 +256,9 @@ talking, it looks for somebody within 2.5 m who is free too and lacks one of
 its notes. The note must have a strength now of at least 77 of 255, a known
 doer, and fewer than 2 hops. The chance is `(1 + talkativeness) / 2`. Then both
 stop and face each other for 3 s, the teller with a `telling` reaction and the
-other with `listening`. If neither is interrupted, the listener gets the note
-at 0.6 of its strength, marked `TOLD`, with one hop more.
+other with `listening`. Their entries' `move` and `seconds` are not used, and
+without a fitting entry the news passes all the same. If neither is interrupted,
+the listener gets the note at 0.6 of its strength, marked `TOLD`, with one hop more.
 
 So a neighbour who saw nothing already has a bad opinion when the player walks
 up, and the `meeting` reaction shows it.
@@ -258,8 +267,8 @@ up, and the `meeting` reaction shows it.
 
 - A line and its sign hang above the head as a `UIWorldLabel` in
   `UISystem::getWorldCanvas()`, from a fixed pool of 8; the nearest to the camera
-  get them. The label has a dark backing already and takes the size the
-  player chose for subtitles (`subtitleScaleFactorOf`).
+  get them. The label has a dark backing already; `MindSystem` sets its
+  `scale` from the size the player chose for subtitles (`subtitleScaleFactorOf`).
 - A line spoken within 15 m of the camera also goes to the `SubtitleQueue` as
   `Dialogue`, with the person's name and its direction, also when it is behind
   the player. At most one a second, highest priority first, then nearest;
@@ -292,9 +301,11 @@ up, and the `meeting` reaction shows it.
   them yet, so nothing here depends on it.
 - **People panel** (Window menu), three lists: personalities, deeds,
   reactions. *Save* writes the file with `AtomicWrite::writeFile`; *Revert*
-  reads it again. If the last read refused the file or left anything out, *Save*
-  first keeps the old one beside it as `people.json.old`. Undo does not cover the
-  panel, as the file belongs to the game and not to the scene. During Play a *Do it now* button raises the chosen deed on
+  reads it again. If the last read refused the file or left anything out, the
+  first *Save* after it keeps the old one beside it as `people.json.old`. An edit
+  during Play leaves each note its deed, matched by name; notes of a deed that
+  is gone go. Undo does not cover the panel, as the file belongs to the game and
+  not to the scene. During Play a *Do it now* button raises the chosen deed on
   the selected object. For the selected person it lists the notes, the mood, and
   each score behind the last choice.
 
@@ -360,7 +371,7 @@ The usual mood of all five is 0 and 0. Reactions to a deed have priority 2, the
 others 1.
 
 Besides these the file has `nod` (for the good deed), `wary` (meeting, opinion
--1 to -0.25: `away`, then watches the player), `greet` (meeting, opinion 0.1 to 1),
+-1 to -0.1: `away`, then watches the player), `greet` (meeting, opinion 0.1 to 1),
 `gossip` (telling) and `hear_out` (listening).
 
 **Numbers.** Every coefficient in § 4 is a hand-picked starting value: there is no
@@ -461,7 +472,8 @@ Each builds, passes its tests and can be merged alone.
 - **INV-17** — What the panel saves reads back equal, a failed write leaves the
   old file and says so, and a file that was not read whole is kept as
   `people.json.old`.
-  *Test:* `tests/test_people_panel.cpp`, with `forceNextWriteFailure`.
+  *Test:* `tests/test_people_panel.cpp`, with `forceNextWriteFailure`, and with
+  two saves after a file not read whole.
   *Breaks when:* a field is not written, or the file is opened in place.
 
 ## 6. Failure modes
