@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: MIT
 """Make the Windows .msi from a staged release (3D_E-S0803).
 
-  build_windows_msi.py msi --wix <folder> --helper vestige-setup-helper.exe
+  build_windows_msi.py msi --wix <folder> --actions vestige-setup-actions.dll
                            --version 0.1.81 --stage <staged folder> --out <folder>
       writes <out>/vestige-<version>-windows-x86_64.msi
 
-  build_windows_msi.py tests --wix <folder> --helper vestige-setup-helper.exe --out <folder>
+  build_windows_msi.py tests --wix <folder> --actions vestige-setup-actions.dll --out <folder>
       adds to what "build_windows_setup.py tests" wrote there the same two versions as
       .msi, the first one twice, and the second also as one that fails.
 
@@ -46,7 +46,7 @@ def compile_msi(options: argparse.Namespace, version: str, stage: pathlib.Path, 
     with tempfile.TemporaryDirectory(dir=options.out) as folder:
         work = pathlib.Path(folder)
         file_list(stage).write(work / "files.wxs", encoding="utf-8", xml_declaration=True)
-        for page, tree in wizard_pages(source).items():
+        for page, tree in wizard_pages(source, WINDOWS / "msi_texts.wxl").items():
             tree.write(work / f"{page}.wxs", encoding="utf-8", xml_declaration=True)
         (work / "licence.rtf").write_text(rtf((ROOT / "LICENSE").read_text(encoding="utf-8")),
                                           encoding="ascii")
@@ -55,7 +55,7 @@ def compile_msi(options: argparse.Namespace, version: str, stage: pathlib.Path, 
             # Windows Installer compares three numbers and knows no "-rc.1".
             "AppVersion": version.split("-")[0],
             "StageDir": windows_path(stage),
-            "HelperExe": windows_path(options.helper),
+            "ActionsDll": windows_path(options.actions),
             "IconFile": windows_path(WINDOWS / "vestige.ico"),
             "MarkerFile": windows_path(work / "installed-by-msi.txt"),
             # The names that WiX's pages use.
@@ -100,7 +100,7 @@ def validate(options: argparse.Namespace, made: pathlib.Path, stage: pathlib.Pat
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("what", choices=["msi", "tests"])
-    for name in ["--wix", "--helper", "--out"]:
+    for name in ["--wix", "--actions", "--out"]:
         parser.add_argument(name, required=True, type=pathlib.Path)
     parser.add_argument("--stage", type=pathlib.Path)
     parser.add_argument("--version")

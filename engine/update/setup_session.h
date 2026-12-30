@@ -21,6 +21,9 @@ namespace Vestige::Update
 ///        not let a normal account ask for it.
 std::string callingProgram();
 
+/// @brief The program that started the one that started this one, in the same way.
+std::string callerOfCallingProgram();
+
 /// @brief Whether @a program, as callingProgram() names it, still runs.
 bool isStillRunning(const std::string& program);
 

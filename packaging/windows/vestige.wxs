@@ -7,13 +7,13 @@
   of files and the wizard's pages, which scripts/write_msi_files.py writes.
 
   The files under app are Vestige's own. This package only copies them there;
-  vestige-setup-helper.exe (spec §4.2) puts the user's files aside before, back after, and
-  deletes what an uninstall removes.
+  vestige-setup-actions.dll, with the setup helper in it (spec §4.2), puts the user's files
+  aside before, back after, and deletes what an uninstall removes.
 
   Defined on WiX's command line:
     AppVersion    three numbers, which is all Windows Installer compares
     StageDir      the staged folder, for the list of files
-    HelperExe     vestige-setup-helper.exe
+    ActionsDll    vestige-setup-actions.dll
     IconFile      vestige.ico
     MarkerFile    installed-by-msi.txt
     licenseRtf, exclamationIco, infoIco, newIco, upIco    for the wizard's pages
@@ -60,8 +60,22 @@
 
     <!-- An upgrade, a repair and an uninstall stay in the folder of the first install: the
          user's files are there. -->
-    <SetProperty Id="INSTALLFOLDER" Value="[EARLIERFOLDER]" After="AppSearch" Sequence="both"
-                 Condition="EARLIERFOLDER" />
+    <SetProperty Id="INSTALLFOLDER" Value="[EARLIERFOLDER]" After="FindEarlierFolder" Sequence="both"
+                 Condition="EARLIERFOLDER AND NOT FOLDERAWAY" />
+    <!-- On a drive that is not there now, that folder would stop Windows Installer in every
+         case, an uninstall included. So then an install may choose another folder, as with the
+         setup .exe, and an uninstall leaves the files alone: they are on that drive. -->
+    <Property Id="FOLDERAWAY" Secure="yes" />
+    <CustomAction Id="FindEarlierFolder" BinaryRef="VestigeSetupActions" DllEntry="FindEarlierFolder"
+                  Execute="immediate" Impersonate="yes" Return="check" />
+    <InstallUISequence>
+      <Custom Action="FindEarlierFolder" After="AppSearch" Condition="1" />
+    </InstallUISequence>
+    <!-- A repair or removal of one part alone would put all of app aside and copy back that
+         part only. -->
+    <SetProperty Id="REINSTALL" Value="ALL" Before="CostInitialize" Sequence="execute" Condition="REINSTALL" />
+    <SetProperty Id="REMOVE" Value="ALL" Before="SetREINSTALL" Sequence="execute"
+                 Condition="Installed AND REMOVE &gt;&lt; &quot;Vestige&quot;" />
     <!-- Write every file, whatever is in app now: set-aside takes that away before the copy,
          but after Windows Installer chose what to copy. -->
     <SetProperty Id="REINSTALLMODE" Value="amus" Before="CostInitialize" Sequence="execute" />
@@ -128,52 +142,52 @@
     <SetProperty Id="SCENEKEY" Value="Vestige.scene" After="AppSearch" Sequence="execute"
                  Condition="REMOVE~=&quot;ALL&quot; AND SCENEOWNER AND SCENEOWNER &lt;&gt; &quot;Vestige.scene&quot;" />
 
-    <!-- The setup helper (spec §4.2), from the package itself, as the user.
-         The dot: the folder ends in a backslash, which would swallow the closing quote.
-         A silent run shows no windows, so the helper must not either. Where it refuses it is
-         always quiet: Windows Installer then shows Error1722, in front and with the keyboard,
-         which the helper's own message cannot have. -->
-    <SetProperty Id="HELPERQUIET" Value="--quiet" Before="LaunchConditions" Sequence="execute" Condition="UILevel = 2" />
+    <!-- The setup helper (spec §4.2), as the user (app/setup_actions.cpp). Windows Installer
+         shows what it has to say: not with /quiet or /passive, but always in the log. -->
     <!-- Named "SetupHelper" it pushed Microsoft's rules out of "wix msi validate" (error 2721). -->
-    <Binary Id="VestigeSetupHelper" SourceFile="$(HelperExe)" />
-    <CustomAction Id="GoBack" BinaryRef="VestigeSetupHelper" Execute="rollback" Impersonate="yes" Return="ignore"
-                  ExeCommand="go-back &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
-    <CustomAction Id="SetAside" BinaryRef="VestigeSetupHelper" Execute="deferred" Impersonate="yes" Return="check"
-                  ExeCommand="set-aside &quot;[INSTALLFOLDER].&quot; --quiet" />
+    <Binary Id="VestigeSetupActions" SourceFile="$(ActionsDll)" />
+    <CustomAction Id="GoBack" BinaryRef="VestigeSetupActions" DllEntry="GoBack"
+                  Execute="rollback" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="SetAside" BinaryRef="VestigeSetupActions" DllEntry="SetAside"
+                  Execute="deferred" Impersonate="yes" Return="check" />
     <!-- Commit actions run once nothing else can fail. One that fails would make Windows
          Installer go back all the same, so these two are never counted as failed. -->
-    <CustomAction Id="Carry" BinaryRef="VestigeSetupHelper" Execute="commit" Impersonate="yes" Return="ignore"
-                  ExeCommand="carry &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
-    <CustomAction Id="Remove" BinaryRef="VestigeSetupHelper" Execute="commit" Impersonate="yes" Return="ignore"
-                  ExeCommand="remove &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
+    <CustomAction Id="Carry" BinaryRef="VestigeSetupActions" DllEntry="Carry"
+                  Execute="commit" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="Remove" BinaryRef="VestigeSetupActions" DllEntry="Remove"
+                  Execute="commit" Impersonate="yes" Return="ignore" />
+    <!-- These four get the folder as CustomActionData. -->
+    <SetProperty Id="GoBack" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <SetProperty Id="SetAside" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <SetProperty Id="Carry" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <SetProperty Id="Remove" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
     <!-- Asked before Windows Installer changes anything: if it only failed later, an ordinary
          user's Vestige would be gone from Windows' list of apps, as Windows Installer cannot
-         put that back. Two steps: put app aside, which refuses while Vestige runs or a file
-         is held open, and bring it back at once. -->
-    <CustomAction Id="TrySetAside" BinaryRef="VestigeSetupHelper" Execute="immediate" Impersonate="yes" Return="check"
-                  ExeCommand="set-aside &quot;[INSTALLFOLDER].&quot; --quiet" />
-    <CustomAction Id="TryGoBack" BinaryRef="VestigeSetupHelper" Execute="immediate" Impersonate="yes" Return="check"
-                  ExeCommand="go-back &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
+         put that back. It puts app aside, which refuses while Vestige runs or a file is held
+         open, and brings it back at once. -->
+    <CustomAction Id="Rehearse" BinaryRef="VestigeSetupActions" DllEntry="Rehearse"
+                  Execute="immediate" Impersonate="yes" Return="check" />
     <!-- Without rollback Windows Installer runs neither GoBack nor the two commit actions. -->
     <CustomAction Id="NoWayBack"
                   Error="Windows is set to install without a way back after a failure. Vestige's setup needs it to keep your files safe. Nothing was changed." />
     <InstallExecuteSequence>
+      <Custom Action="FindEarlierFolder" After="AppSearch" Condition="1" />
       <Custom Action="NoWayBack" After="InstallValidate" Condition="RollbackDisabled" />
-      <Custom Action="TrySetAside" After="NoWayBack" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
-      <Custom Action="TryGoBack" After="TrySetAside" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="Rehearse" After="NoWayBack" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY)" />
       <!-- An upgrade ends with the earlier version's own uninstall, when app is the new
            version's: that one runs no helper and deletes no files. -->
-      <Custom Action="GoBack" Before="SetAside" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
-      <Custom Action="SetAside" Before="ProcessComponents" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
-      <RemoveFiles Condition="NOT UPGRADINGPRODUCTCODE" />
-      <RemoveFolders Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="GoBack" Before="SetAside" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY)" />
+      <Custom Action="SetAside" Before="ProcessComponents" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY)" />
+      <RemoveFiles Condition="NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY" />
+      <RemoveFolders Condition="NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY" />
       <Custom Action="Carry" Before="InstallFinalize" Condition="(NOT Installed OR REINSTALL) AND NOT REMOVE~=&quot;ALL&quot;" />
-      <Custom Action="Remove" Before="InstallFinalize" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="Remove" Before="InstallFinalize" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY" />
     </InstallExecuteSequence>
 
     <?ifdef FailAfterCopy ?>
-    <CustomAction Id="FailAfterCopy" BinaryRef="VestigeSetupHelper" Execute="deferred" Impersonate="yes" Return="check"
-                  ExeCommand="fail-for-the-test &quot;[INSTALLFOLDER].&quot; --quiet" />
+    <!-- It gets no folder, so it can only fail. -->
+    <CustomAction Id="FailAfterCopy" BinaryRef="VestigeSetupActions" DllEntry="SetAside"
+                  Execute="deferred" Impersonate="yes" Return="check" />
     <InstallExecuteSequence>
       <!-- Not later: an ordinary user's Windows Installer cannot take back RegisterProduct. -->
       <Custom Action="FailAfterCopy" Before="RegisterProduct" Condition="NOT Installed" />
@@ -187,7 +201,6 @@
     <CustomAction Id="StartVestige" Directory="APPFOLDER" ExeCommand="&quot;[APPFOLDER]vestige.exe&quot;"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
     <UI>
-      <Error Id="1722" Message="!(loc.Error1722)" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="StartVestige" Order="1"
                Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
     </UI>

@@ -795,6 +795,8 @@ TEST_F(CleanupBesideAMarkTest, NothingIsTouchedWhileTheInstallerStillRuns)
 {
     write(m_app / "assets/last.png", "the last file");
     ASSERT_TRUE(isStillRunning(callingProgram()));
+    ASSERT_TRUE(isStillRunning(callerOfCallingProgram()));
+    EXPECT_NE(callerOfCallingProgram(), callingProgram());
     ASSERT_TRUE(writeSetAsideMark(m_root, SetAsideMark::EarlierVersion, callingProgram()));
     cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
     EXPECT_EQ(readSetAsideMark(m_root), SetAsideMark::EarlierVersion);

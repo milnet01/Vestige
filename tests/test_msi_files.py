@@ -9,6 +9,7 @@ Run: python3 -I tests/test_msi_files.py
 import contextlib
 import hashlib
 import io
+import itertools
 import pathlib
 import re
 import sys
@@ -23,6 +24,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import build_windows_msi  # noqa: E402  (their folder is added above)
 import build_wix  # noqa: E402
+import msi_wizard_layout as layout  # noqa: E402
 import write_msi_files as msi  # noqa: E402
 
 OURS = ROOT / "packaging" / "windows" / "wix"
@@ -120,22 +122,65 @@ class WizardPages(unittest.TestCase):
         with self.assertRaises(msi.UnknownWizard):
             msi.change_page("LicenseAgreementDlg", root)
 
-    def test_text_beside_a_picture_takes_its_place(self):
-        root = page("WelcomeDlg", '<Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" />'
-                    '<Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="60" '
-                    'Transparent="yes" />')
-        msi.change_page("WelcomeDlg", root)
-        self.assertEqual([c.attrib for c in every(root, "Control")],
-                         [{"Id": "Title", "Type": "Text", "X": "30", "Y": "24", "Width": "384",
-                           "Height": "54"}])
+    def test_a_control_without_a_place_stops_the_build(self):
+        with self.assertRaisesRegex(msi.UnknownWizard, "New has no place"):
+            msi.change_page("WelcomeDlg", page("WelcomeDlg", '<Control Id="New" Type="Text" />'))
 
-    def test_an_error_has_room_for_a_long_message(self):
-        root = page("ErrorDlg", '<Control Id="ErrorText" Type="Text" X="48" Y="15" Width="205" Height="60" />'
-                    '<Control Id="O" Type="PushButton" X="100" Y="80" Width="56" Height="17" />')
-        msi.change_page("ErrorDlg", root)
-        text, button = every(root, "Control")
-        self.assertGreaterEqual(int(text.get("Height")), 120)
-        self.assertGreaterEqual(int(button.get("Y")), int(text.get("Y")) + int(text.get("Height")))
+    def test_only_a_folder_that_is_there_cannot_be_changed(self):
+        root = page("CustomizeDlg", '<Control Id="Browse" Type="PushButton" HideCondition="Installed" '
+                    'DisableCondition="Installed" />')
+        msi.change_page("CustomizeDlg", root)
+        self.assertEqual(every(root, "Control")[0].get("HideCondition"),
+                         "Installed OR (EARLIERFOLDER AND NOT FOLDERAWAY)")
+
+
+class Layout(unittest.TestCase):
+    """The pages' texts themselves are measured in each build, which has WiX's (check_texts)."""
+
+    def test_everything_is_on_its_page_and_nothing_covers_another(self):
+        for name, (size, boxes) in layout.LAYOUT.items():
+            # The rows of a group count from its corner; boxes in one place take turns.
+            places = sorted({box for known, box in boxes.items() if not known.endswith("UseRM")})
+            for x, y, width, height in places:
+                if height:
+                    self.assertLessEqual(x + width, size[0], name)
+                    self.assertLessEqual(y + height, size[1], name)
+            for one, other in itertools.combinations(places, 2):
+                # An open list may cover what is below it.
+                apart = (one[0] + one[2] <= other[0] or other[0] + other[2] <= one[0]
+                         or one[1] + one[3] <= other[1] or other[1] + other[3] <= one[1])
+                self.assertTrue(apart or boxes.get("DirectoryCombo") in (one, other),
+                                f"{name}: {one} and {other}")
+
+    def test_a_page_fits_on_a_screen_at_200_per_cent(self):
+        for name, (size, _) in layout.LAYOUT.items():
+            # A unit is 1/72 inch, so 8/3 of a pixel; the taskbar and the title take 170.
+            self.assertLessEqual(size[1] * 8 / 3, 1080 - 170, name)
+
+    def test_a_text_that_would_be_cut_off_is_found(self):
+        self.assertEqual(layout.misfit("Text", "Vestige is ready.", (200, 20)), "")
+        self.assertIn("high", layout.misfit("Text", "Vestige is ready. " * 4, (200, 20)))
+        self.assertIn("wide", layout.misfit("Text", "C:\\" + "folder" * 12, (200, 60)))
+        self.assertIn("wide", layout.misfit("PushButton", "&Browse for it", (67, 22)))
+
+    def test_the_boxes_that_were_too_small_are_found(self):
+        # Of the first .msi, as a reader of it measured them.
+        self.assertIn("high", layout.misfit("Text", "To change the options, remove Vestige and install it again.",
+                                            (336, 24)))
+        self.assertIn("high", layout.misfit("Text", "Status:", (60, 12)))
+
+    def test_letters_are_as_wide_as_windows_draws_them(self):
+        # Measured with GetTextExtentPoint32 on Wine, in pixels for each of these sizes.
+        # Windows 10 draws them no wider: 438, 542, 642 and 707.
+        text = "Arrow keys choose an option; the space bar changes it."
+        for dots, pixels in {120: 461, 144: 561, 168: 654, 192: 730}.items():
+            self.assertAlmostEqual(layout.width(text, 11, False), pixels * 72 / dots, delta=7)
+            self.assertGreaterEqual(layout.width(text, 11, False) + 0.1, pixels * 72 / dots)
+
+    def test_each_option_has_room_for_its_description(self):
+        package = msi.ET.parse(ROOT / "packaging/windows/vestige.wxs").getroot()
+        descriptions = [f.get("Description") for f in every(package, "Feature")]
+        self.assertEqual(max(descriptions, key=len), layout.SAMPLES["ItemDescription"])
 
 
 class MicrosoftsRules(unittest.TestCase):

@@ -7,6 +7,7 @@
 
 #include "update/setup_folders.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -14,9 +15,13 @@
 namespace Vestige::Update
 {
 
+/// Of the text without the names of folders in it. The wizard's box for it has room for
+/// this and a long name (ErrorDlg in scripts/write_msi_files.py).
+constexpr std::size_t LONGEST_SETUP_MESSAGE = 330;
+
 /// @brief The text for @a result of @a verb, in UTF-8. It says only what holds for
-///        every way to that result, and names what is in the way as the disk is now.
+///        every way to that result, and names what is in the way as the computer is now.
 std::string setupMessage(SetupExit result, std::string_view verb,
-                         const std::filesystem::path& outer);
+                         const std::filesystem::path& outer, const SetupHost& host = {});
 
 }  // namespace Vestige::Update

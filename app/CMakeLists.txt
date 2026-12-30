@@ -45,6 +45,26 @@ if(WIN32)
     # config_path.cpp calls getenv, which MSVC warns about at this level.
     target_compile_definitions(vestige-setup-helper PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(vestige-setup-helper PRIVATE /W4 /WX)
+
+    # The same helper as Windows Installer can call it, for the .msi: in a DLL, which has
+    # the program in it as a resource.
+    set(HELPER_TO_PACK ${CMAKE_CURRENT_BINARY_DIR}/helper_to_pack.exe)
+    add_custom_command(OUTPUT ${HELPER_TO_PACK}
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:vestige-setup-helper> ${HELPER_TO_PACK}
+        DEPENDS vestige-setup-helper)
+    configure_file(setup_actions.rc.in ${CMAKE_CURRENT_BINARY_DIR}/setup_actions.rc @ONLY)
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/setup_actions.rc PROPERTIES
+        OBJECT_DEPENDS ${HELPER_TO_PACK})
+    add_library(vestige-setup-actions MODULE setup_actions.cpp setup_actions.def
+        ${CMAKE_CURRENT_BINARY_DIR}/setup_actions.rc ${HELPER_TO_PACK})
+    target_include_directories(vestige-setup-actions PRIVATE
+        ${CMAKE_SOURCE_DIR}/engine ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(vestige-setup-actions PRIVATE msi)
+    set_target_properties(vestige-setup-actions PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_options(vestige-setup-actions PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4>
+        $<$<COMPILE_LANGUAGE:CXX>:/WX>)
 endif()
 
 # -----------------------------------------------------------------------

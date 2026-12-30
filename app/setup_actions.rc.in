@@ -1,0 +1,2 @@
+#include "setup_actions_resource.h"
+SETUP_HELPER_RESOURCE RCDATA "@HELPER_TO_PACK@"

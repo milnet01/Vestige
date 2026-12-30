@@ -25,6 +25,7 @@
     #define NOMINMAX
   #endif
   #include <windows.h>
+  #include <shlobj.h>
   #include <tlhelp32.h>
 #endif
 
@@ -152,6 +153,21 @@ bool isNamedUnder(const fs::path& program, const fs::path& folder)
     const std::string name = folder.native() + '/';
     return program.native().compare(0, name.size(), name) == 0;
 #endif
+}
+
+/// Whether @a folder is one of @a others or lies in one, also by way of a link or a short
+/// name.
+bool isInOneOf(const fs::path& folder, const std::vector<fs::path>& others)
+{
+    const auto whole = [](const fs::path& path)
+    {
+        std::error_code ec;
+        const fs::path real = fs::weakly_canonical(path, ec);
+        return ec ? path : real;
+    };
+    const fs::path inside = whole(folder) / "app";
+    return std::any_of(others.begin(), others.end(), [&](const fs::path& other)
+                       { return isNamedUnder(inside, whole(other)); });
 }
 
 // ----------------------------------------------------------------- one verb
@@ -671,6 +687,23 @@ std::optional<bool> anyProcessRunsFrom(const fs::path& folder)
     return false;
 }
 
+std::vector<fs::path> foldersOfTheSystem()
+{
+    std::vector<fs::path> folders;
+#ifdef _WIN32
+    for (const KNOWNFOLDERID& id : {FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Windows})
+    {
+        PWSTR path = nullptr;
+        if (SUCCEEDED(::SHGetKnownFolderPath(id, 0, nullptr, &path)))
+        {
+            folders.emplace_back(path);
+        }
+        ::CoTaskMemFree(path);
+    }
+#endif
+    return folders;
+}
+
 std::optional<fs::path> whatIsNotVestiges(const fs::path& outer)
 {
     if (readSetAsideMark(outer) == SetAsideMark::Foreign)
@@ -706,6 +739,30 @@ SetupExit removeInstall(const fs::path& outer, const SetupHost& host)
     return SetupRun(outer, host).removeInstall();
 }
 
+SetupExit rehearse(const fs::path& outer, const SetupHost& host)
+{
+    // An install that is there already can always be repaired and removed.
+    if (!isVestigeFolder(outer / "app") && isInOneOf(outer, host.systemFolders()))
+    {
+        Logger::warning("Setup: " + nameForLog(outer) + " is a folder of the system");
+        return SetupExit::SystemFolder;
+    }
+    const SetupExit result = setAside(outer, host);
+    const SetAsideMark mark = readSetAsideMark(outer);
+    const bool isAside = result == SetupExit::Done
+                         || (result == SetupExit::Failed
+                             && (mark == SetAsideMark::FirstInstall
+                                 || mark == SetAsideMark::EarlierVersion));
+    if (!isAside)
+    {
+        return result;
+    }
+    const SetupExit back = goBack(outer, host);
+    // FolderLeft: an empty app, which the next start of Vestige or its setup clears away.
+    return back == SetupExit::Done || back == SetupExit::FolderLeft ? result
+                                                                   : SetupExit::NotPutBack;
+}
+
 SetupExit runSetupVerb(std::string_view verb, const fs::path& outer, const SetupHost& host)
 {
     if (!outer.is_absolute()
@@ -726,6 +783,10 @@ SetupExit runSetupVerb(std::string_view verb, const fs::path& outer, const Setup
         if (!folder.has_filename())
         {
             folder = folder.parent_path();
+        }
+        if (verb == "rehearse")
+        {
+            return rehearse(folder, host);
         }
         if (verb == "set-aside")
         {

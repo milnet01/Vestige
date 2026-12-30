@@ -442,20 +442,22 @@ jobs:
 
       # 3D_E-S0803: the setup .exe, from the same staged folder as the zip.
       - name: Check that the setup helper needs no other file
-        # Setup runs it alone from a temporary folder, before the C++ runtime is
-        # there. The program may only need what Windows itself has.
+        # Both installers run it alone from a temporary folder, before the C++ runtime
+        # is there; the .msi's is inside a DLL. They may only need what Windows has.
         shell: bash
         run: |
           set -euo pipefail
           VS="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath | tr -d '\r')"
           DUMPBIN="$(printf '%s\n' "$(cygpath -u "$VS")"/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe | sort -V | tail -1)"
-          HELPER="$(find build -maxdepth 4 -iname 'vestige-setup-helper.exe' | head -1)"
-          "$DUMPBIN" -nologo -dependents "$HELPER" | tee dependents.txt
-          grep -qi 'KERNEL32' dependents.txt
-          if grep -iE 'VCRUNTIME|MSVCP|OpenAL32' dependents.txt; then
-            echo "::error::vestige-setup-helper.exe needs a file that Windows does not have"
-            exit 1
-          fi
+          for NAME in vestige-setup-helper.exe vestige-setup-actions.dll; do
+            FOUND="$(find build -maxdepth 4 -iname "$NAME" | head -1)"
+            "$DUMPBIN" -nologo -dependents "$FOUND" | tee dependents.txt
+            grep -qi 'KERNEL32' dependents.txt
+            if grep -iE 'VCRUNTIME|MSVCP|OpenAL32' dependents.txt; then
+              echo "::error::$NAME needs a file that Windows does not have"
+              exit 1
+            fi
+          done
 
       - name: Build the setup .exe
         shell: bash
@@ -489,7 +491,7 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/build_windows_msi.py msi --wix wix \
-            --helper "$(find build -maxdepth 4 -iname 'vestige-setup-helper.exe' | head -1)" \
+            --actions "$(find build -maxdepth 4 -iname 'vestige-setup-actions.dll' | head -1)" \
             --version "$VERSION_STAMP" --stage "vestige-${VERSION_STAMP}-windows-x86_64" --out .
 
       - name: Install and uninstall the .msi

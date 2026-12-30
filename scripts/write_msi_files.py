@@ -9,12 +9,13 @@ writes the list of the staged folder's files, for packaging/windows/vestige.wxs.
 scripts/build_windows_msi.py also takes from here the licence as the wizard shows it, and
 the wizard's pages: WiX's own, changed so that people with low vision can use them.
 """
-import copy
 import hashlib
 import pathlib
 import sys
 import uuid
 import xml.etree.ElementTree as ET
+
+from msi_wizard_layout import LAYOUT, LETTERS, UnknownWizard, check_texts, lay_out
 
 WXS = "http://wixtoolset.org/schemas/v4/wxs"
 MANIFEST = "release-manifest.txt"
@@ -105,14 +106,6 @@ PAGES = ["BrowseDlg", "CancelDlg", "Common", "CustomizeDlg", "DiskCostDlg", "Err
          "MaintenanceTypeDlg", "MaintenanceWelcomeDlg", "MsiRMFilesInUse", "OutOfDiskDlg",
          "OutOfRbDiskDlg", "PrepareDlg", "ProgressDlg", "ResumeDlg", "UserExit",
          "VerifyReadyDlg", "WaitForCostingDlg", "WelcomeDlg", "WixUI_FeatureTree"]
-# Letters of 11 points instead of 8, as in the setup .exe, in a window that still fits on a
-# screen at 225 %: WiX's pages have room to spare.
-PAGE_SCALE = 1.2
-LETTERS = {"8": "11", "9": "12", "12": "17"}
-
-
-class UnknownWizard(Exception):
-    """WiX's pages are not as this script knows them."""
 
 
 def only(found: list, what: str) -> ET.Element:
@@ -145,7 +138,7 @@ def change_page(name: str, root: ET.Element) -> None:
         if not element.attrib["Id"]:
             del element.attrib["Id"]
     # A white picture behind the text: in a dark contrast theme the text is white too.
-    pictures = drop(root, lambda e: e.tag == tag("Control") and e.get("Type") == "Bitmap")
+    drop(root, lambda e: e.tag == tag("Control") and e.get("Type") == "Bitmap")
     if name == "Common":
         binaries = drop(root, lambda e: e.tag == tag("Binary") and e.get("Id") in
                         ("WixUI_Bmp_Banner", "WixUI_Bmp_Dialog"))
@@ -159,24 +152,17 @@ def change_page(name: str, root: ET.Element) -> None:
         for condition in ("DisableCondition", "EnableCondition"):
             del button.attrib[condition]
         licence = control(root, "LicenseText")
-        licence.set("Height", "165")
         # The first one has the keyboard: the arrow keys scroll it, and Enter goes on.
         page = only(list(root.iter(tag("Dialog"))), "the licence page")
         page.remove(licence)
         page.insert(0, licence)
     elif name == "CustomizeDlg":
-        # An upgrade stays in its folder.
+        # The frame round the text beside the options; that text is now below them.
+        drop(root, lambda e: e.get("Id") == "Box")
+        # An upgrade stays in its folder, if that is there.
         button = control(root, "Browse")
         for condition in ("HideCondition", "DisableCondition"):
-            button.set(condition, "Installed OR EARLIERFOLDER")
-    elif name == "ErrorDlg":
-        # Room for the message that Vestige is running, which would end in "...".
-        page = only(list(root.iter(tag("Dialog"))), "the error page")
-        for element in (page, control(root, "ErrorText")):
-            element.set("Height", str(int(element.attrib["Height"]) + 45))
-        for button in root.iter(tag("Control")):
-            if button.get("Type") == "PushButton":
-                button.set("Y", str(int(button.attrib["Y"]) + 45))
+            button.set(condition, "Installed OR (EARLIERFOLDER AND NOT FOLDERAWAY)")
     elif name == "WixUI_FeatureTree":
         go_on = only([p for p in root.iter(tag("Publish"))
                       if "LicenseAccepted" in p.get("Condition", "")], "the licence's condition")
@@ -186,28 +172,29 @@ def change_page(name: str, root: ET.Element) -> None:
     for element in root.iter():
         # Only for text on a picture; its letters stay black in a dark contrast theme.
         element.attrib.pop("Transparent", None)
-        if element.tag not in (tag("Dialog"), tag("Control")):
-            continue
-        # The text that stood beside the picture.
-        if pictures and element.get("X") == "135" and element.get("Width") == "220":
-            element.set("X", "25")
-            element.set("Width", "320")
-            if element.get("Id") == "Title":
-                # It reached into the text below, and would now cover it.
-                element.set("Height", "45")
-        for side in ("X", "Y", "Width", "Height"):
-            if side in element.attrib:
-                element.set(side, str(round(int(element.attrib[side]) * PAGE_SCALE)))
+        if element.get("Type") == "VolumeCostList":
+            # The widths of its columns: the last two have the longest headings.
+            element.set("Text", "{80}{72}{76}{80}{84}")
+    if name in LAYOUT:
+        lay_out(name, only(list(root.iter(tag("Dialog"))), f"the page {name}"))
 
 
-def wizard_pages(wix_source: pathlib.Path) -> dict[str, ET.ElementTree]:
-    """WiX's pages by name, changed."""
+def wizard_texts(*files: pathlib.Path) -> dict[str, str]:
+    """The texts in these .wxl files by their name; those of a later file win."""
+    return {element.attrib["Id"]: element.get("Value", "")
+            for path in files for element in ET.parse(path).getroot()  # noqa: S314 (ours, and one whose hash was checked)
+            if "Id" in element.attrib}
+
+
+def wizard_pages(wix_source: pathlib.Path, our_texts: pathlib.Path) -> dict[str, ET.ElementTree]:
+    """WiX's pages by name, changed. Every text of them fits its box, or the build stops."""
     pages = {}
     for name in PAGES:
         root = ET.parse(wix_source / "src/ext/UI/wixlib" / f"{name}.wxs").getroot()  # noqa: S314 (its hash was checked)
         change_page(name, root)
-        pages[name] = ET.ElementTree(copy.deepcopy(root))
-    return pages
+        pages[name] = root
+    check_texts(pages, wizard_texts(wix_source / "src/ext/UI/wixlib/WixUI_en-us.wxl", our_texts))
+    return {name: ET.ElementTree(root) for name, root in pages.items()}
 
 
 def main() -> int:

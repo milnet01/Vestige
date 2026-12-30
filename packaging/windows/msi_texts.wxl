@@ -8,10 +8,22 @@
   <String Id="LicenseAgreementDlgDescription" Value="Vestige is free to use, change and share under these terms." />
   <String Id="CustomizeDlgTitle" Value="{\WixUI_Font_Title}Options" />
   <String Id="CustomizeDlgDescription" Value="Choose what to install, and where." />
-  <String Id="CustomizeDlgText" Value="Arrow keys choose an option; the space bar changes it." />
+  <String Id="CustomizeDlgText" Value="Arrow keys choose an option; space changes it." />
   <String Id="MaintenanceWelcomeDlgDescription" Value="The Setup Wizard can repair Vestige, or remove it from your computer. Your own files stay. Click Next to continue or Cancel to exit the Setup Wizard." />
   <String Id="MaintenanceTypeDlgTitle" Value="{\WixUI_Font_Title}Repair or remove Vestige" />
   <String Id="MaintenanceTypeDlgChangeDisabledText" Value="To change the options, remove Vestige and install it again." />
-  <!-- Shown when the setup helper refused (TrySetAside and SetAside in vestige.wxs). -->
-  <String Id="Error1722" Value="Vestige stays as it was.&#13;&#10;&#13;&#10;It is running or updating, or another program has one of its files open. Close it, and try again in a few minutes.&#13;&#10;&#13;&#10;If that does not help, Vestige's log says why.{{ Action [2], location: [3], command: [4]}}" />
+  <!-- Below the options there is room for two lines. -->
+  <String Id="UITextSelParentCostPosPos" Value="It needs [1] on your hard drive, and [4] more for [2] of the [3] options below it." />
+  <String Id="UITextSelParentCostPosNeg" Value="It needs [1] on your hard drive. [2] of the [3] options below it free [4]." />
+  <String Id="UITextSelParentCostNegPos" Value="It frees [1] on your hard drive. [2] of the [3] options below it need [4]." />
+  <String Id="UITextSelParentCostNegNeg" Value="It frees [1] on your hard drive, and [4] more from [2] of the [3] options below it." />
+  <String Id="MsiRMFilesInUseUseRM" Value="&amp;Close them, and start them again afterwards." />
+  <String Id="MsiRMFilesInUseDontUseRM" Value="&amp;Do not close them. Restart Windows afterwards." />
+  <!-- WiX's offers to go on without a way back after a failure, which Vestige's setup never does. -->
+  <String Id="OutOfRbDiskDlgText" Value="The highlighted drives have too little free space: while it works, setup keeps a copy of what it replaces." />
+  <String Id="OutOfRbDiskDlgText2" Value="Click No, free some space, and try again. Yes would leave that copy out, and Vestige's setup does not go on without it." />
+  <!-- WiX's says "Your system has not been modified", which setup cannot promise. -->
+  <String Id="FatalErrorTitle" Value="{\WixUI_Font_Bigger}Setup did not finish" />
+  <String Id="FatalErrorDescription1" Value="Your own files are safe. A message before this page said why setup stopped. You can run it again." />
+  <String Id="FatalErrorDescription2" Value="Click the Finish button to exit the Setup Wizard." />
 </WixLocalization>

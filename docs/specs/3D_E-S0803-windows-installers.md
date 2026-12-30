@@ -71,8 +71,8 @@ The setup `.exe` refuses an outer folder it cannot write to, tested by making an
 deleting a file in it. A folder that does not exist yet is made for the test and
 taken away again: in `C:\` an ordinary user may make a folder but not a file. It also refuses
 one below Program Files or Windows' own folder: a Setup started as administrator can
-write there, but the Vestige it leaves cannot. In the `.msi`, Windows
-Installer's own error says so, and it rolls back.
+write there, but the Vestige it leaves cannot. In the `.msi` the helper's `rehearse`
+refuses both.
 
 ### 4.2 The setup helper
 
@@ -83,20 +83,24 @@ installers. It is a new target, `app/setup_helper.cpp`, over functions in
 flash), links the C++ runtime statically and needs no DLL beside it, because
 the installers run it from a temporary folder.
 
-`vestige-setup-helper.exe <verb> <outer folder> [--quiet]`:
+`vestige-setup-helper.exe <verb> <outer folder> --quiet`, or `--say` in its place for
+the `.msi`:
 
 | Verb | What it does |
 |---|---|
+| `rehearse` | `.msi` only, before anything else: `set-aside` and at once `go-back`, so that a refusal has nothing to undo. Exits as `set-aside` does. Exit 4 for a first install in Program Files or Windows' folder. Exit 13 when the install could not be put back where it was: all files are in the folders named `app*`, and the next run puts it back. |
 | `set-aside` | Refuses with exit 3 when a folder is not Vestige's, then with exit 2 while Vestige runs or updates (both below). Else, with a whole `app`: moves an existing `app.old` to `app.old-kept-<n>`, writes the mark, and renames `app` to `app.old`. With a half-made `app`: moves that to `app.old-kept-<n>` and keeps `app.old`, the version to go back to. With no `app`: writes the mark, making the outer folder if needed. Then it makes an `app` that holds only `vestige-folder.txt`, for the installer to fill. If it refuses or fails, `app` is where it was and the mark is deleted; with no `app` of Vestige's, a mark already there stays. If the renames cannot be undone it is exit 1, never 2. |
 | `go-back` | Only if the mark matches the disk: moves the new `app` away, renames `app.old`, if there was an earlier version, back to `app`, deletes the mark, and the outer folder if empty. An `app` in which `planCarry` finds a file of the user's, or a link, becomes `app.old-kept-<n>`; any other is deleted. If the mark names an earlier version and there is no `app.old`, it only deletes the mark. Exit 2, changing nothing, while Vestige runs, also when it was started during the rename, and while another installer the mark names runs. Exit 3 when `app` is not Vestige's. Exit 12 when the new copy could not be deleted: the earlier version is back then, and the message and the log name the folder. |
 | `carry` | Copies the user's files, and moves the links, from `app.old` and every `app.old-kept-<n>` into `app`, then deletes the mark, even if something could not be copied; that is exit 11. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. Exit 1 when `app` is not whole, and, changing nothing, while another installer the mark names runs. |
 | `remove` | After `set-aside`: carries the user's files into the new `app`, moves their links there, and deletes each old folder whose files and links all arrived. Exit 0: nothing of Vestige is left. Exit 10: user files remain in `app`. Exit 11: something could not be copied, so an old folder stays, whatever is in `app`. In both, the newest `release-manifest.txt` is kept in `app`; with no manifest anywhere, `vestige-folder.txt` stays there. Exit 12: all was copied, but something of Vestige's could not be deleted. Exit 1: not finished; every file of the user's is still in `app` or an old folder, and uninstalling again finishes it. So it is when the manifest could not be kept, before anything is deleted, and without the mark, while another installer the mark names runs, or when another helper kept working for 5 minutes. Deletes the updater's folders (3D_E-0729 §4.6), the `app.old-done-*` and the mark, then `app` and the outer folder if empty. |
 
-Any other failure is exit 1. Without `--quiet`, every exit but 0 shows a message
-box (`engine/update/setup_messages.cpp`). It says only what holds for every way to
-that exit, and names the folder or file that is in the way. A quotation
-mark in the folder argument is exit 1 without a box: the caller's quoting went
-wrong and may have swallowed `--quiet`.
+Any other failure is exit 1. The helper never opens a window: one would open behind
+the installer's, and with nobody there it would wait for ever. With `--say` it writes a
+text for every exit but 0 on its output (`engine/update/setup_messages.cpp`), which the
+`.msi` shows (§4.4); the `.exe` has texts of its own. A text says only what holds for
+every way to that exit, names the folder or file that is in the way, and says that
+Vestige or another setup runs only when one does. A quotation mark in the folder argument
+is exit 1: the caller's quoting went wrong.
 
 - **The mark is `vestige-setup.txt`** in the outer folder. Its first line says
   whether there was an earlier version. It guards `go-back`: after a refused
@@ -282,9 +286,13 @@ WiX's pages before they are compiled, and stops the build when one is not as it 
   has the keyboard, so the arrow keys scroll it and Enter goes on.
 - The pictures go: they are white, behind text that a dark theme makes white. The text
   is no longer marked as standing on a picture, which kept it black.
-- Letters of 11 points, as in the `.exe`, and pages larger by a fifth.
-- In an upgrade the Browse button is hidden.
-- The error page is taller, for the message that Vestige is running.
+- Letters of 11 points, as in the `.exe`.
+- Every control gets its place from `scripts/msi_wizard_layout.py`. Windows Installer
+  measures pages in units that grow less than the letters when Windows enlarges
+  everything, so each text has room even where a unit is 0.7 of a point. The build
+  measures every text and stops at one that would be cut off. The pages fit a screen of
+  1080 lines at 200 %.
+- In an upgrade the Browse button is hidden, unless the folder's drive is away.
 
 It differs from the `.exe` in these ways:
 
@@ -307,7 +315,9 @@ Rules:
   it in a failed upgrade. An older package refuses to replace a newer one.
   `AllowSameVersionUpgrades="yes"`: a rebuilt `.msi` of the same version would
   otherwise install as a second entry.
-- The helper runs as the user, from the package itself. Its deferred actions:
+- The helper runs as the user, from the package itself: inside
+  `vestige-setup-actions.dll` (`app/setup_actions.cpp`), which starts it and hands its
+  text to Windows Installer. Its deferred actions:
   `go-back` as the rollback of `set-aside`; `set-aside` before the first action that
   changes anything; `carry` and `remove` as commit actions, which run once nothing
   else can fail: an earlier `carry` would delete `vestige-setup.txt`, and a later
@@ -317,17 +327,24 @@ Rules:
   Neither they nor `go-back` run when rollback is disabled (same page), so an
   error action stops install and uninstall when `RollbackDisabled` is set, and
   `PROMPTROLLBACKCOST=F` keeps a nearly full disk from disabling it.
-- Before Windows Installer changes anything, the helper runs `set-aside` and
-  `go-back` once: Vestige running, or a file held open, is then refused with
-  nothing to undo.
+- Before Windows Installer changes anything, the helper runs `rehearse`: Vestige
+  running, or a file held open, is then refused with nothing to undo.
+- **An exception to §4.2:** an uninstall whose `remove` ends with exit 1 still leaves
+  the list of apps, because the commit actions come after Windows Installer has taken the
+  entry out. The message says to install again in this folder, which finishes it.
+- **The drive is away.** Windows Installer stops with an error of its own when the folder is
+  on a drive that is not there, also in an uninstall. So a first action looks for the drive
+  and, without it, does not take the recorded folder: an upgrade goes to the default folder
+  and Browse is shown; an uninstall clears Windows' entries and leaves the files; a repair
+  refuses, and says to connect the drive.
+- A repair of one option repairs everything, and a removal of Vestige alone removes
+  everything (`REINSTALL` and `REMOVE` become `ALL`): `app` is set aside as a whole.
 - In an upgrade the old package's own uninstall runs last, with
   `UPGRADINGPRODUCTCODE` set. It runs no helper and deletes no files, for `app` is
   the new version's by then.
-- **Messages.** Where the helper refuses it is always quiet, and Windows Installer
-  shows our text for its error 1722, in front and with the keyboard. The other
-  messages, such as where an uninstall left files, are the helper's own. Windows opens
-  them behind the installer's window, in the middle of the screen, so the helper moves
-  them to the top edge. Without windows (`UILevel` 2) the helper gets `--quiet`.
+- **Messages.** Windows Installer shows the helper's text itself, in front and with the
+  keyboard: as an error where the helper refuses, else as a note. With `/quiet` or
+  `/passive` it shows none and nothing waits; its log always has the text.
 - These actions run on install, repair and full uninstall only. `ARPNOMODIFY=1`: a change
   of options would set `app` aside without copying it back.
 - `REINSTALLMODE` is forced to `amus`, so every file is written whatever its
@@ -347,6 +364,13 @@ packages that `build_windows_msi.py tests` makes:
   the same package run again finished the upgrade with the user's file in place.
 - `release-manifest.txt` is the first file in the package.
 - The wizard by keyboard, plain and in a high contrast theme: all texts can be read.
+- A drive that is away, with a letter made by `subst` (§7).
+- **A letter that only the user's session has**, made by `subst`, and most likely a network
+  drive's too, is no good place: Windows Installer's service does not see it. A first
+  install there works. One over an earlier one stops with error 1326, and an uninstall
+  fails, as neither can keep its copies there; both are undone and no file is lost. An
+  uninstall while the letter is away works. After an uninstall that failed, the next one
+  leaves the shortcut and the registry values behind.
 
 Not known:
 
@@ -357,7 +381,10 @@ Not known:
   another install clears. No file is lost.
 - A start of the real Vestige while the `.msi` still works. The rule of §4.2 has unit
   tests; it was not tried with Windows Installer.
-- The wizard at 200 % letters: on Wine some texts were cut off.
+- The wizard on Windows itself with larger letters. It was seen there at 100 %, and on Wine
+  at 175 % with nothing cut off. Measured on Windows 10 without changing its settings, a
+  unit is at least 0.92 of a point from 100 to 250 %, and the letters are no wider than the
+  build reckons.
 
 ### 4.5 Updates
 
@@ -583,7 +610,10 @@ INV-14, INV-15), `tests/test_update_carry.cpp` (INV-14), `tests/test_update_inst
 `tests/test_update_service.cpp` (INV-9), `tests/test_update_core.cpp` (INV-10).
 `tests/test_msi_files.py` checks
 that the written list names each staged file once and gives the same GUIDs twice, how the
-wizard's pages are changed, and that nothing here accepts WiX's agreement.
+wizard's pages are changed, that nothing on a page covers another thing or leaves the
+page, that WiX is built from a checkout with Windows' line ends too, and that nothing here
+accepts WiX's agreement. The wizard's texts are measured in each build of the `.msi`, for
+WiX's own are only there.
 
 The scenario script covers INV-1 to INV-5, INV-7 and INV-11. It takes built
 installers, installs silently (`/VERYSILENT`, `msiexec /qn`), and works on real
