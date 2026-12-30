@@ -32,6 +32,12 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-30 Fixed — a crash on Windows with walking characters
+
+- **Fixed**: on Windows, Vestige could crash when a character that walks by Motion
+  Matching was deleted: on leaving Play, on opening another scene or on closing
+  Vestige. Versions 0.1.77 to 0.1.80 have this fault (3D_E-1860).
+
 ### 2026-12-30 Added — a setup program for Windows
 
 - **Added**: Vestige for Windows now also comes as a setup program:
