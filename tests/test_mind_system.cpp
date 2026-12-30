@@ -504,6 +504,24 @@ TEST_F(MindSystemTest, AfterStopNobodyRemembersAnything_1843)
     EXPECT_EQ(reactionOf(*mindNow()), "care") << "nobody notices anything in the second Play";
 }
 
+// INV-11. The same people, met again in a scene that is loaded.
+TEST_F(MindSystemTest, ALoadedSceneStartsEverybodyAfresh_1843)
+{
+    MindComponent* person = addPerson({0.0f, 0.0f, -5.0f});
+    frame();
+    knockOver();
+    frames(TAKEN_IN);
+    ASSERT_EQ(person->state.memory.size(), 1u);
+    knockOver(glm::vec3(0.0f), 5);
+    ASSERT_EQ(m_minds->getPendingCount(), 1u);
+
+    m_engine.getEventBus().publish(SceneLoadedEvent(m_scene));
+    EXPECT_EQ(m_minds->getPendingCount(), 0u) << "a deed of the last scene is on its way";
+    frames(TAKEN_IN);
+    EXPECT_EQ(person->state.memory.size(), 0u) << "it remembers the last scene";
+    EXPECT_FALSE(person->state.reaction.has_value());
+}
+
 // Somebody whose memory never fades would never be forgiven.
 TEST_F(MindSystemTest, FadedNotesGoAndTheMoodSettles_1843)
 {
