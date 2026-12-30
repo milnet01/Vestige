@@ -21,7 +21,7 @@ namespace Vestige
 ///
 /// Owns the NavMeshBuilder (Recast) and NavMeshQuery (Detour) subsystems.
 /// Navmesh is baked on demand from the editor (not at startup). It answers
-/// path queries only: nothing moves an entity with a NavAgentComponent yet.
+/// path queries only; CrowdSystem walks characters over the navmesh.
 class NavigationSystem : public ISystem
 {
 public:

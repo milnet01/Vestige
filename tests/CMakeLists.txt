@@ -289,6 +289,8 @@ add_executable(vestige_tests
     test_settings_editor_rebind.cpp
     test_navigation_panel.cpp
     test_nav_mesh_query.cpp
+    test_nav_crowd.cpp
+    test_crowd_system.cpp
     test_nav_mesh_builder.cpp
     test_nav_mesh_bake_job.cpp
     test_mesh_renderer.cpp
@@ -614,7 +616,7 @@ target_precompile_headers(vestige_tests PRIVATE
 # which is not timed. A new timing test left off this list stays in the push
 # gate, which is the safe direction.
 set(VESTIGE_PERF_TESTS
-    "FogBenchmarkTest.*:TextRendererPerfTest.*:ReverbZoneSelect.SelectionUnderPerFrameBudget:MotionMatchingBenchmark.*")
+    "FogBenchmarkTest.*:TextRendererPerfTest.*:ReverbZoneSelect.SelectionUnderPerFrameBudget:MotionMatchingBenchmark.*:NavCrowdTest.TwentyWalkersCost_1843:NavCrowdTest.APushingCrowdsCost_1843")
 #
 # The push-gate entry is split into VESTIGE_TEST_SHARDS processes by gtest's own
 # sharding (GTEST_TOTAL_SHARDS / GTEST_SHARD_INDEX), so `ctest -j` runs them side

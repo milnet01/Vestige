@@ -70,6 +70,7 @@ protected:
         m_engine.getSceneManager().setActiveScene("Characters");
         ASSERT_TRUE(m_engine.getPhysicsWorld().initialize());
         m_engine.getPhysicsWorld().setEventBus(m_engine.getEventBus());
+        registerFirstSystems();
         m_walkers = m_engine.getSystemRegistry().registerSystem<MotionMatchingSystem>();
         m_ragdolls = m_engine.getSystemRegistry().registerSystem<RagdollSystem>();
         m_dismemberment = m_engine.getSystemRegistry().registerSystem<DismembermentSystem>();
@@ -81,6 +82,9 @@ protected:
         floor->transform.position.y = -0.5f;
         floor->addComponent<RigidBody>()->shapeSize = glm::vec3(20.0f, 0.5f, 20.0f);
     }
+
+    /// For a test that needs systems which run before the characters'.
+    virtual void registerFirstSystems() {}
 
     void TearDown() override
     {

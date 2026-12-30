@@ -4,7 +4,9 @@
 /// @file nav_mesh_builder.cpp
 /// @brief NavMeshBuilder implementation — Recast navmesh generation.
 #include "navigation/nav_mesh_builder.h"
+#include "animation/motion_matching_component.h"
 #include "core/logger.h"
+#include "navigation/nav_agent_component.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -408,6 +410,19 @@ float millisecondsSince(std::chrono::steady_clock::time_point start)
         .count();
 }
 
+/// Whether an entity walks about, or is worn or carried by one that does.
+bool belongsToACharacter(const Entity& entity)
+{
+    for (const Entity* at = &entity; at; at = at->getParent())
+    {
+        if (at->hasComponent<NavAgentComponent>() || at->hasComponent<MotionMatchingComponent>())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 NavMeshGeometry collectNavMeshGeometry(Scene& scene)
@@ -420,6 +435,12 @@ NavMeshGeometry collectNavMeshGeometry(Scene& scene)
         const auto* meshRenderer = entity.getComponent<MeshRenderer>();
         const Mesh* mesh = meshRenderer ? meshRenderer->getMesh().get() : nullptr;
         if (!mesh || mesh->getIndexCount() == 0 || mesh->getVao() == 0)
+        {
+            return;
+        }
+        // A character walks about: baked in, it would leave a hole where it
+        // stood, and could not set out from there.
+        if (belongsToACharacter(entity))
         {
             return;
         }

@@ -81,6 +81,17 @@ public:
     /// @brief Goes back to the route, to the point it was heading for.
     void followRoute() { m_called = false; }
 
+    /// @brief Takes exactly this step in the next frame, in place of the route and
+    ///        of walk(): for something that works out where the character goes, such
+    ///        as CrowdSystem. Call it every frame; it lasts one. The clip and its
+    ///        speed follow the step, and the character turns the way it goes.
+    /// @param worldTravel On the ground (x, z), in metres. Zero makes it stand.
+    void carry(const glm::vec2& worldTravel) { m_carried = worldTravel; }
+
+    /// @brief True while a step given by carry() was not taken: the character is down,
+    ///        paused, or something else moves it.
+    bool isStepWaiting() const { return m_carried.has_value(); }
+
     /// @brief True once it stands at the last point of a route that does not loop.
     bool isRouteDone() const { return m_routeDone; }
 
@@ -165,6 +176,8 @@ private:
     /// How fast a clip travels, in the joints' units per second; 0 for one that
     /// stays in place.
     float travelSpeedOf(int clipIndex) const;
+    /// The wish that makes it look right while it is carried.
+    static Wish wishForStep(const glm::vec2& worldTravel, float deltaTime);
     void matchPlaybackSpeed(SkeletonAnimator& animator, float modelSpeed) const;
 
     MotionMatcher m_matcher;
@@ -181,6 +194,8 @@ private:
     std::weak_ptr<SkeletonAnimator> m_taken;
     bool m_interrupted = false;
     AnimatorPlayback m_playbackBefore;  ///< What the animator did before it was taken.
+
+    std::optional<glm::vec2> m_carried;  ///< The step carry() asked for.
 
     bool m_called = false;  ///< walk() has replaced the route.
     Wish m_calledWish;

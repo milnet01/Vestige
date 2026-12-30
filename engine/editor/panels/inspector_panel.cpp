@@ -40,6 +40,7 @@
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
 #include "animation/animation_state_machine_component.h"
+#include "navigation/nav_agent_component.h"
 #include "physics/fabric_material.h"
 #include "editor/commands/component_property_command.h"
 #include "editor/commands/particle_property_command.h"
@@ -350,6 +351,36 @@ struct MotionMatchingFields
     bool operator==(const MotionMatchingFields& o) const
     {
         return route == o.route && loopRoute == o.loopRoute && excludedClips == o.excludedClips;
+    }
+};
+
+struct NavAgentFields
+{
+    float radius = 0.0f;
+    float height = 0.0f;
+    float maxSpeed = 0.0f;
+    float maxAcceleration = 0.0f;
+    float restSeconds = 0.0f;
+    std::vector<glm::vec3> rounds;
+
+    static NavAgentFields capture(const NavAgentComponent& c)
+    {
+        return {c.radius, c.height, c.maxSpeed, c.maxAcceleration, c.restSeconds, c.rounds};
+    }
+    void apply(NavAgentComponent& c) const
+    {
+        c.radius = radius;
+        c.height = height;
+        c.maxSpeed = maxSpeed;
+        c.maxAcceleration = maxAcceleration;
+        c.restSeconds = restSeconds;
+        c.rounds = rounds;
+    }
+    bool operator==(const NavAgentFields& o) const
+    {
+        return radius == o.radius && height == o.height && maxSpeed == o.maxSpeed
+            && maxAcceleration == o.maxAcceleration && restSeconds == o.restSeconds
+            && rounds == o.rounds;
     }
 };
 
@@ -971,6 +1002,10 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
     if (entity->hasComponent<MotionMatchingComponent>())
     {
         drawMotionMatching(*entity);
+    }
+    if (entity->hasComponent<NavAgentComponent>())
+    {
+        drawNavAgent(*entity);
     }
     if (entity->hasComponent<DismemberableComponent>())
     {
@@ -3971,6 +4006,80 @@ void InspectorPanel::drawMotionMatching(Entity& entity)
     if (const char* problem = character->problem())
     {
         drawProblem(problem);
+    }
+    ImGui::Spacing();
+}
+
+/// The places a character goes to by itself. A new one is put 2 m on from the last,
+/// the first 2 m from where the character stands.
+static void editRounds(EditTracker& tr, NavAgentComponent& agent)
+{
+    using C = NavAgentComponent;
+    ImGui::TextUnformatted("Rounds (places in the world, one after another)");
+    int removed = -1;
+    for (int i = 0; i < static_cast<int>(agent.rounds.size()); ++i)
+    {
+        ImGui::PushID(i);
+        tr.track(ImGui::DragFloat3("Place", &agent.rounds[static_cast<size_t>(i)].x, 0.1f,
+                                   -C::MAX_COORDINATE, C::MAX_COORDINATE, "%.1f",
+                                   ImGuiSliderFlags_AlwaysClamp));
+        if (ImGui::SmallButton("Remove place"))
+        {
+            removed = i;
+        }
+        ImGui::PopID();
+    }
+    if (removed >= 0)
+    {
+        agent.rounds.erase(agent.rounds.begin() + removed);
+    }
+    ImGui::BeginDisabled(agent.rounds.size() >= C::MAX_ROUNDS);
+    const bool added = ImGui::Button("Add place");
+    ImGui::EndDisabled();
+    if (added)
+    {
+        const glm::vec3 last =
+            agent.rounds.empty() ? agent.getOwner()->getWorldPosition() : agent.rounds.back();
+        agent.rounds.push_back(last + glm::vec3(0.0f, 0.0f, 2.0f));
+    }
+    tr.track(added || removed >= 0);
+}
+
+/// Nav Agent (3D_E-1843), with undo.
+void InspectorPanel::drawNavAgent(Entity& entity)
+{
+    auto* agent = entity.getComponent<NavAgentComponent>();
+    if (!agent || !drawComponentHeader("Nav Agent"))
+    {
+        return;
+    }
+    using Body = NavWalkerBody;
+    static SectionUndo<NavAgentComponent, NavAgentFields> s_undo;
+    s_undo.begin(*agent);
+    EditTracker tr;
+    ImGui::PushID("NavAgent");
+    tr.track(ImGui::DragFloat("Radius", &agent->radius, 0.01f, Body::MIN_RADIUS, Body::MAX_RADIUS,
+                              "%.2f", ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Keeps people apart. How close it passes to walls is set\n"
+                          "by the radius the navmesh was baked with.");
+    }
+    tr.track(ImGui::DragFloat("Height", &agent->height, 0.01f, Body::MIN_HEIGHT, Body::MAX_HEIGHT,
+                              "%.2f", ImGuiSliderFlags_AlwaysClamp));
+    tr.track(ImGui::DragFloat("Top speed (m/s)", &agent->maxSpeed, 0.05f, 0.0f, Body::MAX_SPEED,
+                              "%.2f", ImGuiSliderFlags_AlwaysClamp));
+    tr.track(ImGui::DragFloat("Acceleration (m/s2)", &agent->maxAcceleration, 0.1f, 0.0f,
+                              Body::MAX_ACCELERATION, "%.1f", ImGuiSliderFlags_AlwaysClamp));
+    editRounds(tr, *agent);
+    tr.track(ImGui::DragFloat("Rests at each (s)", &agent->restSeconds, 0.1f, 0.0f,
+                              NavAgentComponent::MAX_REST, "%.1f", ImGuiSliderFlags_AlwaysClamp));
+    ImGui::PopID();
+    s_undo.end(tr, *agent, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Nav Agent property");
+    if (!entity.hasComponent<MotionMatchingComponent>())
+    {
+        drawProblem("Will not walk: it needs a Motion Matching component as well.");
     }
     ImGui::Spacing();
 }

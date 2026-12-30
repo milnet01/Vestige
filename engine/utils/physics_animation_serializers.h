@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file physics_animation_serializers.h
-/// @brief Registry entries for RigidBody, Joint, Breakable, IK, AnimationStateMachine,
-///        Interactable and Freezable components.
+/// @brief Registry entries for the physics and animation components, and for NavAgent.
 #pragma once
 
 namespace Vestige

@@ -6,6 +6,7 @@
 ///        the camera, pressure plate and every 2D component.
 #include "animation/sprite_animation.h"
 #include "editor/play_snapshot.h"
+#include "navigation/nav_agent_component.h"
 #include "renderer/sprite_atlas.h"
 #include "resource/resource_manager.h"
 #include "scene/camera_2d_component.h"
@@ -21,10 +22,12 @@
 #include "scene/tilemap_component.h"
 #include "sprite_test_helpers.h"
 #include "utils/entity_serializer.h"
+#include "utils/json_field.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -334,6 +337,86 @@ TEST(SceneComponentSerializers, PlayThenStopKeepsEveryField)
     const Entity* restored = scene.findEntityById(id);
     ASSERT_NE(restored, nullptr);
     expectFilled(*restored, atlas);
+}
+
+TEST(SceneComponentSerializers, WhereACharacterGoesIsKept_1843)
+{
+    ResourceManager resources;
+    Scene scene("Save");
+    Entity* figure = scene.createEntity("Figure");
+    auto* agent = figure->addComponent<NavAgentComponent>();
+    agent->radius = 0.3f;
+    agent->height = 1.5f;
+    agent->maxSpeed = 1.2f;
+    agent->maxAcceleration = 6.0f;
+    agent->restSeconds = 4.0f;
+    agent->rounds = {{1.0f, 0.5f, -2.0f}, {3.0f, 0.0f, 4.0f}};
+    agent->walkTo({9.0f, 0.0f, 9.0f});
+    agent->state = NavWalkState::WALKING;
+    const auto saved = nlohmann::json::parse(
+        EntitySerializer::serializeEntity(*figure, resources).dump());
+
+    Scene reopened("Open");
+    const JsonField::Scope scope("the reopened scene");
+    const Entity* loaded = EntitySerializer::deserializeEntity(saved, reopened, resources);
+    ASSERT_NE(loaded, nullptr);
+    const auto* kept = loaded->getComponent<NavAgentComponent>();
+    ASSERT_NE(kept, nullptr) << "it is not saved";
+    EXPECT_EQ(scope.warnings(), 0);
+    EXPECT_EQ(kept->radius, 0.3f);
+    EXPECT_EQ(kept->height, 1.5f);
+    EXPECT_EQ(kept->maxSpeed, 1.2f);
+    EXPECT_EQ(kept->maxAcceleration, 6.0f);
+    EXPECT_EQ(kept->restSeconds, 4.0f);
+    EXPECT_EQ(kept->rounds, agent->rounds);
+    // Where it was going belongs to the Play that sent it there.
+    EXPECT_FALSE(kept->getGoal().has_value());
+    EXPECT_EQ(kept->state, NavWalkState::STANDING);
+}
+
+TEST(SceneComponentSerializers, BadValuesOfACharactersWalkAreLimitedOrLeftOut_1843)
+{
+    ResourceManager resources;
+    Scene scene("Save");
+    Entity* figure = scene.createEntity("Figure");
+    figure->addComponent<NavAgentComponent>();
+    auto saved = EntitySerializer::serializeEntity(*figure, resources);
+    ASSERT_TRUE(saved["components"].contains("NavAgent")) << "it is not saved";
+    auto& values = saved["components"]["NavAgent"];
+    values["radius"] = -1.0;
+    values["height"] = "tall";
+    values["maxSpeed"] = 1.0e6;
+    values["maxAcceleration"] = -5.0;
+    values["restSeconds"] = -2.0;
+    values["rounds"] = nlohmann::json::parse(
+        R"([[1, 2], [1, 2, "x"], 7, [1, 2, 3], [1e9, 0, 0], [null, 0, 0]])");
+
+    Scene reopened("Open");
+    {
+        const JsonField::Scope scope("the bad scene");
+        const Entity* loaded = EntitySerializer::deserializeEntity(saved, reopened, resources);
+        ASSERT_NE(loaded, nullptr);
+        const auto& agent = *loaded->getComponent<NavAgentComponent>();
+        EXPECT_GE(scope.warnings(), 9);
+        EXPECT_EQ(agent.radius, NavWalkerBody::MIN_RADIUS);
+        EXPECT_EQ(agent.height, NavAgentComponent().height);
+        EXPECT_EQ(agent.maxSpeed, NavWalkerBody::MAX_SPEED);
+        EXPECT_EQ(agent.maxAcceleration, 0.0f);
+        EXPECT_EQ(agent.restSeconds, 0.0f);
+        ASSERT_EQ(agent.rounds.size(), 2u);
+        EXPECT_EQ(agent.rounds[0], glm::vec3(1.0f, 2.0f, 3.0f));
+        EXPECT_EQ(agent.rounds[1], glm::vec3(NavAgentComponent::MAX_COORDINATE, 0.0f, 0.0f));
+    }
+
+    values["rounds"] = nlohmann::json::array();
+    for (std::size_t i = 0; i < NavAgentComponent::MAX_ROUNDS + 5; ++i)
+    {
+        values["rounds"].push_back({1.0, 0.0, 0.0});
+    }
+    const Entity* loaded = EntitySerializer::deserializeEntity(saved, reopened, resources);
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->getComponent<NavAgentComponent>()->rounds.size(),
+              NavAgentComponent::MAX_ROUNDS);
 }
 
 // 3D_E-1852: 2D scenes saved before the camera could stop at the level's ends

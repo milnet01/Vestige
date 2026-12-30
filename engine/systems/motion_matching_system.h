@@ -29,7 +29,7 @@ class StaticColliderBodies;
 /// Characters of one model share one motion database, built on a worker; until
 /// it is ready they go on with their own clip. A character keeps its height
 /// above the ground under it, up and down slopes and steps. It does not steer
-/// round anything, and walks through walls. Nor does it fall: past an edge with
+/// round anything, and walks through walls, unless CrowdSystem leads it. Nor does it fall: past an edge with
 /// no ground within reach below, it walks on through the air at the same height.
 ///
 /// Who has the animator: motion matching goes before an AnimationStateMachine.

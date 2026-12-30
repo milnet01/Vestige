@@ -302,7 +302,8 @@ TEST_F(DomainSystemTest, NavAgentComponentDefaults)
     EXPECT_FLOAT_EQ(comp.radius, 0.4f);
     EXPECT_FLOAT_EQ(comp.height, 1.8f);
     EXPECT_FLOAT_EQ(comp.maxSpeed, 3.5f);
-    EXPECT_TRUE(comp.hasReachedDestination());
+    EXPECT_EQ(comp.state, NavWalkState::STANDING);
+    EXPECT_FALSE(comp.getGoal());
 }
 
 TEST_F(DomainSystemTest, NavMeshConfigDefaults)

@@ -18,6 +18,7 @@
 #include "animation/facial_animation_component.h"
 #include "animation/ik_component.h"
 #include "animation/motion_matching_component.h"
+#include "navigation/nav_agent_component.h"
 #include "physics/joint_component.h"
 #include "physics/rigid_body.h"
 #include "renderer/material.h"
@@ -193,6 +194,10 @@ std::vector<EditedComponent> editedComponents()
         {"MotionMatching", [](Entity& e)
          { e.getComponent<MotionMatchingComponent>()->route.resize(1); },
          {{"MotionMatching", "$0", "Left, ahead", "$0", ""}, {"MotionMatching", "$0", "Speed (m/s)"}}},
+        {"NavAgent", [](Entity& e) { e.getComponent<NavAgentComponent>()->rounds.resize(1); },
+         {{"NavAgent", "Radius"}, {"NavAgent", "Height"}, {"NavAgent", "Top speed (m/s)"},
+          {"NavAgent", "Acceleration (m/s2)"}, {"NavAgent", "Rests at each (s)"},
+          {"NavAgent", "$0", "Place", "$1", ""}}},
         {"Interactable", asIs, {{"Max Grab Mass"}, {"Throw Impulse"}, {"Grab Distance"},
                                 {"Hold Distance"}, {"Hold Stiffness"}, {"Hold Damping"}}},
         {"Freezable", asIs, {{"Freeze Duration"}, {"Time Scale"}}},

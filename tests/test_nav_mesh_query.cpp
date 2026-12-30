@@ -19,11 +19,8 @@
 
 #include <gtest/gtest.h>
 
-#include "navigation/nav_mesh_builder.h"
+#include "nav_ground_helpers.h"
 #include "navigation/nav_mesh_query.h"
-
-#include <DetourNavMesh.h>
-#include <DetourNavMeshBuilder.h>
 
 #include <memory>
 #include <vector>
@@ -39,6 +36,7 @@ constexpr unsigned int kDtBufferTooSmall = 1u << 4;
 }
 
 using namespace Vestige;
+using Vestige::Test::makeStrip;
 
 // =============================================================================
 // Phase 10.9 Slice 3 S8 — isPartialPathStatus helper.
@@ -140,56 +138,15 @@ TEST(NavMeshPartialStatus, SuccessWithAFullBufferIsPartial_C247)
     EXPECT_FALSE(detail::isPartialPathStatus(kDtFailure | kDtBufferTooSmall));
 }
 
-/// A straight strip of @a length square polygons, 1 m along X and 4 m wide.
-static std::unique_ptr<dtNavMesh, NavMeshDeleter> makeStrip(int length)
+TEST(NavMeshPartialStatus, EachReasonToStopShortHasItsName_1843)
 {
-    constexpr int VERTS_PER_POLY = 4;
-    constexpr unsigned short NO_NEIGHBOUR = 0xffff;
-    std::vector<unsigned short> verts;
-    for (int x = 0; x <= length; ++x)
-    {
-        const auto column = static_cast<unsigned short>(x);
-        verts.insert(verts.end(), {column, 0, 0, column, 0, 4});
-    }
-    std::vector<unsigned short> polys;
-    for (int i = 0; i < length; ++i)
-    {
-        const auto first = static_cast<unsigned short>(2 * i);
-        const auto at = [first](int offset) { return static_cast<unsigned short>(first + offset); };
-        const auto before = i > 0 ? static_cast<unsigned short>(i - 1) : NO_NEIGHBOUR;
-        const auto after = i + 1 < length ? static_cast<unsigned short>(i + 1) : NO_NEIGHBOUR;
-        polys.insert(polys.end(), {at(0), at(1), at(3), at(2),
-                                   before, NO_NEIGHBOUR, after, NO_NEIGHBOUR});
-    }
-    std::vector<unsigned char> areas(static_cast<size_t>(length), 0);
-    std::vector<unsigned short> flags(static_cast<size_t>(length), 1);
-
-    dtNavMeshCreateParams params = {};
-    params.verts = verts.data();
-    params.vertCount = static_cast<int>(verts.size() / 3);
-    params.polys = polys.data();
-    params.polyAreas = areas.data();
-    params.polyFlags = flags.data();
-    params.polyCount = length;
-    params.nvp = VERTS_PER_POLY;
-    params.walkableHeight = 1.8f;
-    params.walkableRadius = 0.4f;
-    params.walkableClimb = 0.4f;
-    params.bmax[0] = static_cast<float>(length);
-    params.bmax[1] = 1.0f;
-    params.bmax[2] = 4.0f;
-    params.cs = 1.0f;
-    params.ch = 1.0f;
-    params.buildBvTree = true;
-
-    unsigned char* data = nullptr;
-    int size = 0;
-    std::unique_ptr<dtNavMesh, NavMeshDeleter> mesh(dtAllocNavMesh());
-    if (!dtCreateNavMeshData(&params, &data, &size) || !initNavMeshTakingData(*mesh, data, size))
-    {
-        return nullptr;
-    }
-    return mesh;
+    EXPECT_EQ(detail::pathGapOf(kDtSuccess), PathGap::NONE);
+    EXPECT_EQ(detail::pathGapOf(kDtFailure | kDtPartialResult), PathGap::NONE);
+    EXPECT_EQ(detail::pathGapOf(kDtSuccess | kDtBufferTooSmall), PathGap::TOO_LONG);
+    EXPECT_EQ(detail::pathGapOf(kDtSuccess | kDtPartialResult), PathGap::NO_WAY);
+    EXPECT_EQ(detail::pathGapOf(kDtSuccess | kDtPartialResult | kDtBufferTooSmall),
+              PathGap::NO_WAY);
+    EXPECT_EQ(detail::pathGapOf(kDtSuccess | kDtPartialResult | kDtOutOfNodes), PathGap::GAVE_UP);
 }
 
 TEST(NavMeshQueryWithStatus, APathTooLongForOneQueryIsPartial_C247)
@@ -210,4 +167,25 @@ TEST(NavMeshQueryWithStatus, APathTooLongForOneQueryIsPartial_C247)
     ASSERT_FALSE(longPath.waypoints.empty());
     EXPECT_LT(longPath.waypoints.back().x, 300.0f);
     EXPECT_TRUE(longPath.partial) << "it stops short, and must say so";
+    EXPECT_EQ(shortPath.gap, PathGap::NONE);
+    EXPECT_EQ(longPath.gap, PathGap::TOO_LONG);
+
+    const PathResult cutPath =
+        query.findPathWithStatus(glm::vec3(0.5f, 0.0f, 2.0f), glm::vec3(100.5f, 0.0f, 2.0f), 20);
+    ASSERT_FALSE(cutPath.waypoints.empty());
+    EXPECT_NEAR(cutPath.waypoints.back().x, 20.0f, 0.01f);
+    EXPECT_EQ(cutPath.gap, PathGap::TOO_LONG);
+}
+
+// A search has room for 2048 polygons. Past that it cannot know.
+TEST(NavMeshQueryWithStatus, ASearchThatGaveUpSaysSo_1843)
+{
+    const auto strip = makeStrip(3000);
+    ASSERT_NE(strip, nullptr);
+    NavMeshQuery query;
+    ASSERT_TRUE(query.initialize(strip.get()));
+    const PathResult path =
+        query.findPathWithStatus(glm::vec3(0.5f, 0.0f, 2.0f), glm::vec3(2999.5f, 0.0f, 2.0f));
+    EXPECT_TRUE(path.partial);
+    EXPECT_EQ(path.gap, PathGap::GAVE_UP);
 }

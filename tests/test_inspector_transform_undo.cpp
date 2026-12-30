@@ -18,6 +18,7 @@
 #include "editor/panels/hierarchy_panel.h"
 #include "editor/panels/inspector_panel.h"
 #include "editor/selection.h"
+#include "navigation/nav_agent_component.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
 #include "physics/ragdoll_component.h"
@@ -530,6 +531,26 @@ TEST_F(InspectorSectionUndoTest, MotionMatchingEditsAreUndoable_1248)
     EXPECT_GT(walker->route[0].offset.y, 0.5f);
     m_history.undo();
     EXPECT_TRUE(walker->route.empty());
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+TEST_F(InspectorSectionUndoTest, NavAgentRoundsAreUndoable_1843)
+{
+    m_windowHeight = 470.0f;
+    auto* agent = m_entity->addComponent<NavAgentComponent>();
+    frame();
+    const auto idOf = [this](const char* label)
+    {
+        return ImHashStr(label, 0, itemId("NavAgent"));
+    };
+    const auto add = locateAnywhere(idOf("Add place"));
+    ASSERT_TRUE(add.has_value()) << "the Nav Agent section is not drawn";
+    click(*add);
+    ASSERT_EQ(agent->rounds.size(), 1u);
+    EXPECT_NE(agent->rounds[0], m_entity->getWorldPosition());
+    ASSERT_TRUE(m_history.canUndo()) << "the button was not recorded";
+    m_history.undo();
+    EXPECT_TRUE(agent->rounds.empty());
     EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
 }
 
