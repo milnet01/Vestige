@@ -42,6 +42,18 @@ version that has one.
   to the middle 56 % of a 16:9 screen. Scenes you already made play as before
   (3D_E-1852).
 
+### 2026-12-30 Fixed — a Windows update that fails
+
+- **Fixed**: if a Windows update fails while another program has some of Vestige's
+  files open, a message says where those files are. Vestige puts them back at the
+  next start, also files you had changed (part of 3D_E-S0803).
+- **Fixed**: if the old version cannot be put back at all, a message says where it
+  is and what to do (part of 3D_E-S0803).
+- **Changed**: an update stops, and says why, when a folder named like Vestige's old
+  version is not known to be Vestige's (part of 3D_E-S0803).
+- **Fixed**: after a Windows update, Vestige only cleans up folders it can prove are
+  its own (part of 3D_E-S0803).
+
 ## [0.1.80] - 2026-12-30
 
 **Theme:** Updating on Windows works again, figures keep their size, and light looks right
