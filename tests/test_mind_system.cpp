@@ -8,8 +8,10 @@
 #include "people_test_helpers.h"
 #include "test_helpers.h"
 
+#include "animation/motion_matching_component.h"
 #include "editor/play_snapshot.h"
 #include "mind/mind_component.h"
+#include "navigation/nav_agent_component.h"
 #include "renderer/camera.h"
 #include "systems/mind_system.h"
 
@@ -97,6 +99,17 @@ protected:
         body->motionType = motion;
         body->shapeSize = halfSize;
         return wall;
+    }
+
+    /// Gives somebody a figure to look at: a mesh as tall as a person, hung below it.
+    /// The physics world makes a fixed box of it.
+    void addFigure(Entity& person)
+    {
+        Entity* figure = m_scene->createEntity("Figure");
+        ASSERT_TRUE(m_scene->reparentEntity(figure->getId(), person.getId()));
+        figure->transform.position = glm::vec3(0.0f, 0.9f, 0.0f);
+        figure->transform.scale = glm::vec3(0.5f, 1.8f, 0.5f);
+        figure->addComponent<MeshRenderer>(m_resources.getCubeMesh(), nullptr);
     }
 
     void doDeed(const std::string& name, std::uint32_t doer, std::uint32_t whom,
@@ -208,6 +221,43 @@ TEST_F(MindSystemTest, AWallHidesWhoDidIt_1843)
     EXPECT_TRUE(knowsThePlayerDidIt(*open));
     EXPECT_FALSE(knowsThePlayerDidIt(*behindWall)) << "it sees through a wall";
     EXPECT_EQ(behindWall->state.memory.size(), 1u) << "it heard nothing";
+}
+
+// INV-5. A person's mesh or body can be a fixed box, with its eyes inside. All of
+// these are too far off to hear anything.
+TEST_F(MindSystemTest, PeopleWithFixedBoxesHideNothing_1843)
+{
+    MindComponent* plain = addPerson({0.0f, 0.0f, -16.0f});
+    addFigure(*plain->getOwner());
+    MindComponent* walkerOff = addPerson({-6.0f, 0.0f, -14.0f});
+    addFigure(*walkerOff->getOwner());
+    walkerOff->getOwner()->addComponent<MotionMatchingComponent>()->setEnabled(false);
+    MindComponent* fixedBody = addPerson({6.0f, 0.0f, -14.0f});
+    fixedBody->getOwner()->addComponent<RigidBody>()->shapeSize = glm::vec3(0.3f, 1.8f, 0.3f);
+
+    // One looks past somebody with a mind, one past a walker without.
+    MindComponent* pastPerson = addPerson({16.0f, 0.0f, 0.0f}, "proud", -90.0f);
+    addFigure(*addPerson({8.0f, 0.0f, 0.0f})->getOwner());
+    MindComponent* pastWalker = addPerson({-16.0f, 0.0f, 0.0f}, "proud", 90.0f);
+    Entity* walker = m_scene->createEntity("Walker");
+    walker->transform.position = glm::vec3(-8.0f, 0.0f, 0.0f);
+    walker->addComponent<NavAgentComponent>();
+    addFigure(*walker);
+    // The control: the same figure below something that is nobody.
+    MindComponent* pastStatue = addPerson({11.0f, 0.0f, -11.0f}, "proud", -45.0f);
+    Entity* statue = m_scene->createEntity("Statue");
+    statue->transform.position = glm::vec3(5.5f, 0.0f, -5.5f);
+    addFigure(*statue);
+
+    frames(A_SECOND);
+    knockOver();
+    frames(TAKEN_IN);
+    EXPECT_TRUE(knowsThePlayerDidIt(*plain)) << "its own mesh blinds it";
+    EXPECT_TRUE(knowsThePlayerDidIt(*walkerOff)) << "its own mesh blinds it";
+    EXPECT_TRUE(knowsThePlayerDidIt(*fixedBody)) << "its own body blinds it";
+    EXPECT_TRUE(knowsThePlayerDidIt(*pastPerson)) << "a person hides the deed";
+    EXPECT_TRUE(knowsThePlayerDidIt(*pastWalker)) << "a walker hides the deed";
+    EXPECT_FALSE(knowsThePlayerDidIt(*pastStatue)) << "a figure has no fixed box here";
 }
 
 TEST_F(MindSystemTest, WhoDidItIsNoWitness_1843)

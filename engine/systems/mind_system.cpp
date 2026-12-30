@@ -5,6 +5,7 @@
 /// @brief MindSystem implementation.
 #include "systems/mind_system.h"
 
+#include "animation/motion_matching_component.h"
 #include "core/engine.h"
 #include "core/engine_paths.h"
 #include "core/logger.h"
@@ -91,7 +92,15 @@ bool isFacing(const Entity& person, const glm::vec3& place)
     return glm::dot(ahead, toPlace) >= lengths * std::cos(glm::radians(VIEW_HALF_ANGLE));
 }
 
-/// What hides a deed: what stands still, but not the thing the deed was done to.
+/// Whether an entity is somebody who walks or thinks, so not a part of the scenery.
+bool isSomebody(const Entity& entity)
+{
+    return entity.hasComponent<MindComponent>() || entity.hasComponent<NavAgentComponent>()
+        || entity.hasComponent<MotionMatchingComponent>();
+}
+
+/// What hides a deed: what stands still, but not the thing the deed was done to, nor
+/// people. A person whose mesh has a fixed box would else look out from inside it.
 class SightBlockers final : public JPH::BodyFilter
 {
 public:
@@ -100,19 +109,16 @@ public:
     bool ShouldCollideLocked(const JPH::Body& body) const override
     {
         return body.GetObjectLayer() == ObjectLayers::STATIC && !body.IsSensor()
-            && !isPartOfWhom(unpackEntity(body.GetUserData()));
+            && !isSeenPast(unpackEntity(body.GetUserData()));
     }
 
 private:
-    bool isPartOfWhom(std::uint32_t entity) const
+    /// Whether an entity belongs to somebody, or to the thing the deed was done to.
+    bool isSeenPast(std::uint32_t entity) const
     {
-        if (m_whom == MindRef::NOBODY)
-        {
-            return false;
-        }
         for (const Entity* part = m_scene.findEntityById(entity); part; part = part->getParent())
         {
-            if (part->getId() == m_whom)
+            if ((m_whom != MindRef::NOBODY && part->getId() == m_whom) || isSomebody(*part))
             {
                 return true;
             }

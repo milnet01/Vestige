@@ -131,7 +131,9 @@ Their entries in `people.json`; `mood` is the usual pleasure and excitement:
    `STATIC` layer stops, from eye height to 0.1 m short of the position, so that
    the ground it was done on does not hide it. At most
    `MAX_RAYS_PER_FRAME = 16` are cast in a frame; the rest wait a frame.
-   The thing it was done to does not block it.
+   Neither the thing it was done to blocks it, nor a person's own body or mesh,
+   the witness's included. A person here is an entity with a `Mind`, `NavAgent` or
+   `MotionMatching` component, and all below it.
 3. Seen: a note of full strength that names the doer. Only heard: half the
    strength, doer `NOBODY`. Neither: nothing.
 4. At most `MAX_PENDING = 512` deeds-to-witnesses wait at once; past that the
@@ -415,7 +417,7 @@ Each builds, passes its tests and can be merged alone.
 - **INV-5** — A person with a wall between it and the deed gets no note of who did
   it; the same person without the wall does.
   *Test:* `tests/test_mind_system.cpp`, in sight distance, facing it, with and
-  without the wall.
+  without the wall, and with people whose mesh or body is a fixed box.
   *Breaks when:* the ray is left out, or other people or the thing itself block it.
 - **INV-6** — News told is weaker (0.6), marked `TOLD`, and stops after 2 hops; an
   interrupted talk passes nothing on.
