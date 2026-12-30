@@ -234,6 +234,35 @@ TEST_F(NavCrowdTest, AStandingPlayerIsWalkedRound_1843)
     EXPECT_EQ(m_crowd.getPosition(obstacle), player) << "nobody pushes the player";
 }
 
+// Near is meant by the way that is left. These two are near only in a straight line.
+TEST_F(NavCrowdTest, BelowItsGoalOnTheFloorAboveItHasNotArrived_1843)
+{
+    build(groundWithUpperFloor());
+    const int walker = addWalker({-3.0f, 0.0f, 0.0f});
+    const glm::vec3 goal(-3.0f, 3.0f, 0.0f);
+    m_crowd.walkTo(walker, goal);
+    // About 21 m by the stairs, at 1.4 m/s.
+    EXPECT_LT(secondsUntilAllArrive(40.0f), 20.0f);
+    EXPECT_LT(glm::distance(m_crowd.getPosition(walker), goal), 0.5f) << "it is not upstairs";
+}
+
+TEST_F(NavCrowdTest, HeldUpBehindAWallFromItsGoalItHasNotArrived_1843)
+{
+    build(groundWithDoorway(1.2f));
+    const glm::vec3 start(-0.5f, 0.0f, 5.0f);
+    const glm::vec3 goal(0.5f, 0.0f, 5.0f);
+    const int walker = addWalker(start);
+    m_crowd.walkTo(walker, goal);
+    for (int i = 0; i < 300; ++i)
+    {
+        m_crowd.place(walker, start);  // it cannot get past the people round it
+        step();
+        ASSERT_EQ(m_crowd.getState(walker), NavWalkState::WALKING) << "after " << i << " frames";
+    }
+    EXPECT_LT(secondsUntilAllArrive(40.0f), 12.0f);
+    EXPECT_LT(glm::distance(m_crowd.getPosition(walker), goal), 0.35f);
+}
+
 // Those who come first stand on the goal. The others stop beside them.
 TEST_F(NavCrowdTest, PeopleWithOneGoalGatherRoundIt_1843)
 {

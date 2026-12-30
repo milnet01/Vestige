@@ -82,6 +82,35 @@ dtCrowdAgentParams paramsFor(const NavWalkerBody& body, unsigned char updateFlag
     return params;
 }
 
+/// The way an agent still has to walk (m), as far round as it leads; infinity while
+/// that is not known, or while more corners lie ahead than Detour looks at.
+float wayLeft(const dtCrowdAgent& agent)
+{
+    constexpr float FAR_OFF = std::numeric_limits<float>::infinity();
+    if (agent.targetState != DT_CROWDAGENT_TARGET_VALID
+        || agent.corridor.getLastPoly() != agent.targetRef)
+    {
+        return FAR_OFF;
+    }
+    if (agent.ncorners == 0)
+    {
+        return 0.0f;  // Detour leaves out a corner that has been reached
+    }
+    if (!(agent.cornerFlags[agent.ncorners - 1] & DT_STRAIGHTPATH_END))
+    {
+        return FAR_OFF;
+    }
+    float left = 0.0f;
+    glm::vec3 from = toVec3(agent.npos);
+    for (int i = 0; i < agent.ncorners; ++i)
+    {
+        const glm::vec3 corner = toVec3(&agent.cornerVerts[i * 3]);
+        left += distanceOnGround(from, corner);
+        from = corner;
+    }
+    return left;
+}
+
 /// The ground between two agents (m). Below zero they are pressed together.
 float gapBetween(const dtCrowdAgent& a, const dtCrowdAgent& b)
 {
@@ -457,7 +486,8 @@ void NavCrowd::noteProgress(int id, float deltaTime)
         setPushing(id, false);
         return;
     }
-    const float distance = distanceOnGround(toVec3(agent.npos), toVec3(agent.targetPos));
+    // Not straight to the goal, which can be close by behind a wall or on the floor above.
+    const float distance = wayLeft(agent);
     // Where it is tells, not its speed: one that jostles in a crush has speed too.
     walker.heldUpSeconds += deltaTime;
     if (distanceOnGround(toVec3(agent.npos), walker.passed)

@@ -73,6 +73,21 @@ inline NavMeshGeometry groundWithDoorway(float width)
     return geometry;
 }
 
+/// The same with a floor 3 m above part of it, and stairs of 0.3 m a step up to that.
+/// The floor lies from x = -6 to 2, over the ground; the stairs lead up to it from x = 6.
+inline NavMeshGeometry groundWithUpperFloor()
+{
+    NavMeshGeometry geometry = openGround();
+    addBox(geometry, {-6.0f, 2.8f, -5.0f}, {2.0f, 3.0f, 5.0f});
+    for (int i = 0; i < 10; ++i)
+    {
+        const float high = 6.0f - 0.4f * static_cast<float>(i);
+        addBox(geometry, {high - 0.4f, 0.0f, 3.0f},
+               {high, 0.3f * static_cast<float>(i + 1), 5.0f});
+    }
+    return geometry;
+}
+
 /// A rectangle of ground at height 0, its corners in whole metres.
 struct GroundCell
 {
