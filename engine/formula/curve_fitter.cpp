@@ -550,6 +550,28 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
             isFlat = std::fabs(eq.gradient[j])
                 <= static_cast<double>(config.gradientThreshold) * dataLength;
         }
+        // A coefficient that moves no prediction also has no gradient, wherever
+        // its best value is. Unless the fit is exact, that is not convergence.
+        std::string unseen;
+        if (isFlat && currentError > roundingError(sumSqObserved))
+        {
+            for (size_t j = 0; j < N; ++j)
+            {
+                if (eq.matrix[j * N + j] == 0.0)
+                    unseen += (unseen.empty() ? "'" : ", '") + coeffNames[j] + "'";
+            }
+        }
+        if (!unseen.empty())
+        {
+            if (relativeStep == 0.0f)
+            {
+                relativeStep = WIDE_RELATIVE_STEP;  // a larger change may show
+                continue;
+            }
+            result.statusMessage = "Failed: a small change of " + unseen
+                + " does not show in the predictions; try another starting value";
+            break;
+        }
         if (isFlat)
         {
             result.converged = true;

@@ -888,3 +888,29 @@ TEST(CurveFitter, AConvergedLineIsTheBestLine_1701)
     // In an optimised build a third of these used to stop just short of the line.
     EXPECT_GE(converged, fits * 95 / 100) << "of " << fits;
 }
+
+/// Near ten million a float steps by 1, so a small change of b, which starts at
+/// 0, leaves every prediction as it was: no gradient, and still 50 too low.
+TEST(CurveFitter, ACoefficientWhoseChangeDoesNotShowIsNotConverged_1849)
+{
+    const auto offsetFormula = []
+    {
+        return makeFormula("offset", {{"x", FormulaValueType::FLOAT, "", 1.0f}}, {{"b", 0.0f}},
+                           binOp("+", var("x"), var("b")));
+    };
+    std::vector<DataPoint> above;
+    std::vector<DataPoint> exact;
+    for (int i = 0; i < 20; ++i)
+    {
+        const float x = 1.0e7f + 100.0f * static_cast<float>(i);
+        above.push_back({{{"x", x}}, x + 50.0f});
+        exact.push_back({{{"x", x}}, x});
+    }
+    const FitResult stuck = CurveFitter::fit(offsetFormula(), above, {{"b", 0.0f}});
+    EXPECT_FALSE(stuck.converged) << stuck.statusMessage;
+    EXPECT_NE(stuck.statusMessage.find("'b'"), std::string::npos) << stuck.statusMessage;
+
+    // With nothing left to improve, no gradient is the answer.
+    const FitResult done = CurveFitter::fit(offsetFormula(), exact, {{"b", 0.0f}});
+    EXPECT_TRUE(done.converged) << done.statusMessage;
+}

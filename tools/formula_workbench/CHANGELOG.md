@@ -4,6 +4,11 @@ All notable changes to the Formula Workbench are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A fit no coefficient can change is no longer "converged" (3D_E-1849).** It
+  now fails and names the coefficients whose change does not show.
+
 ## [1.21.0] - 2026-12-29
 
 ### Added
