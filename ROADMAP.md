@@ -30465,6 +30465,15 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
   Its licence (MS-RL) asks us to offer the source of every WiX file we ship.
   State 2026-12-30: spec and slice 1 (the helper program that protects the user's
   files) are in main. Next is slice 2, the .exe, then the .msi.
+  2026-12-30: slice 2, the setup .exe, is in main: built with Inno
+  Setup, eight languages, shows the licence without a tick box. Two
+  independent reviews, all findings fixed; 111 scenario checks passed on
+  Windows 10. Left: slice 3, the .msi. By hand before this closes: a
+  contrast theme and a screen reader on real Windows, the workflows on
+  GitHub, and a setup copy updating itself to the next release. Known
+  and unexplained: starting a second setup while the first asks "Exit
+  Setup?" can show an access violation; no file is harmed (spec section
+  6).
   Kind: implement.
 
 - 📋 [3D_E-S0804] **Linux AppImage or Flatpak packaging**

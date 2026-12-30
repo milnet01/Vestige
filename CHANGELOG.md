@@ -32,6 +32,18 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-30 Added — a setup program for Windows
+
+- **Added**: Vestige for Windows now also comes as a setup program:
+  `vestige-<version>-windows-x86_64-setup.exe`. It needs no administrator rights,
+  adds Vestige to the Start menu, can open `.scene` files with a double-click, and
+  speaks eight languages (part of 3D_E-S0803).
+- **Added**: uninstalling Vestige, or installing a new version over it, keeps the
+  scenes, prefabs and other files you made or changed. If a setup fails or you
+  cancel it, the version you had is still there (part of 3D_E-S0803).
+- **Fixed**: the Windows downloads now bring Microsoft's C++ runtime, so the
+  "missing vcruntime140.dll" error is gone (part of 3D_E-S0803).
+
 ### 2026-12-30 Added — a scene remembers its colour look
 
 - **Added**: a scene remembers its loaded colour look, also when you turned it off.
