@@ -1,0 +1,164 @@
+diff --git a/src/wix/WixToolset.Core/CommandLine/CommandLine.cs b/src/wix/WixToolset.Core/CommandLine/CommandLine.cs
+index 655a97c..1368242 100644
+--- a/src/wix/WixToolset.Core/CommandLine/CommandLine.cs
++++ b/src/wix/WixToolset.Core/CommandLine/CommandLine.cs
+@@ -15,7 +15,6 @@ namespace WixToolset.Core.CommandLine
+         {
+             this.ServiceProvider = serviceProvider;
+             this.Messaging = serviceProvider.GetService<IMessaging>();
+-            this.AcceptedEulaValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+         }
+ 
+         private IServiceProvider ServiceProvider { get; }
+@@ -26,8 +25,6 @@ namespace WixToolset.Core.CommandLine
+ 
+         private bool SuppressLogo { get; set; }
+ 
+-        private HashSet<string> AcceptedEulaValues { get; }
+-
+         public ICommandLineCommand CreateCommand(string[] args)
+         {
+             var arguments = this.ServiceProvider.GetService<ICommandLineArguments>();
+@@ -128,12 +125,6 @@ namespace WixToolset.Core.CommandLine
+                 extension.PostParse();
+             }
+ 
+-            if (command != null && this.RequiresEulaAcceptance(command) && !EulaCommand.IsAccepted(this.AcceptedEulaValues))
+-            {
+-                parser.ReportErrorArgument("eula", CoreErrors.AcceptEulaRequired());
+-                command = null;
+-            }
+-
+             // If we hit an error, do not return a command.
+             if (!String.IsNullOrEmpty(parser.ErrorArgument))
+             {
+@@ -169,14 +160,6 @@ namespace WixToolset.Core.CommandLine
+                     case "-version":
+                         command = new VersionCommand();
+                         break;
+-
+-                    case "accepteula":
+-                    case "-accepteula":
+-                    {
+-                        var value = parser.GetNextArgumentOrError(arg);
+-                        this.AcceptedEulaValues.Add(value);
+-                        return true;
+-                    }
+                 }
+             }
+             else
+@@ -187,10 +170,6 @@ namespace WixToolset.Core.CommandLine
+                         command = new BuildCommand(this.ServiceProvider);
+                         break;
+ 
+-                    case "eula":
+-                        command = new EulaCommand(this.ServiceProvider);
+-                        break;
+-
+                     default:
+                         foreach (var extension in extensions)
+                         {
+@@ -242,14 +221,6 @@ namespace WixToolset.Core.CommandLine
+                 case "verbose":
+                     this.Messaging.ShowVerboseMessages = true;
+                     return true;
+-
+-                case "accepteula":
+-                case "-accepteula":
+-                {
+-                    var value = parser.GetNextArgumentOrError(arg);
+-                    this.AcceptedEulaValues.Add(value);
+-                    return true;
+-                }
+             }
+ 
+             if (parameter.StartsWith("sw"))
+@@ -271,13 +242,6 @@ namespace WixToolset.Core.CommandLine
+             return false;
+         }
+ 
+-        private bool RequiresEulaAcceptance(ICommandLineCommand command)
+-        {
+-            return !(command is HelpCommand) &&
+-                   !(command is VersionCommand) &&
+-                   !(command is EulaCommand);
+-        }
+-
+         private void ParseSuppressWarning(string parameter, int offset, ICommandLineParser parser)
+         {
+             var paramArg = parameter.Substring(offset);
+diff --git a/src/wix/WixToolset.Core/CommandLine/HelpCommand.cs b/src/wix/WixToolset.Core/CommandLine/HelpCommand.cs
+index 868b698..e8218b5 100644
+--- a/src/wix/WixToolset.Core/CommandLine/HelpCommand.cs
++++ b/src/wix/WixToolset.Core/CommandLine/HelpCommand.cs
+@@ -37,12 +37,10 @@ namespace WixToolset.Core.CommandLine
+                     new CommandLineHelpSwitch("--help", "-h", "Show command line help."),
+                     new CommandLineHelpSwitch("--version", "Display WiX Toolset version in use."),
+                     new CommandLineHelpSwitch("--nologo", "Suppress displaying the logo information."),
+-                    new CommandLineHelpSwitch("--acceptEula", "Accept the EULA for this invocation without creating an acceptance file."),
+                 },
+                 Commands = new[]
+                 {
+-                    new CommandLineHelpCommand("build", "Build a wixlib, package, or bundle."),
+-                    new CommandLineHelpCommand("eula", "Accept the WiX Toolset EULA.")
++                    new CommandLineHelpCommand("build", "Build a wixlib, package, or bundle.")
+                 },
+                 Notes = "Run 'wix [command] -h' for more information on a command."
+             };
+diff --git a/src/wix/WixToolset.Core/CoreErrors.cs b/src/wix/WixToolset.Core/CoreErrors.cs
+index 73228e4..1789de3 100644
+--- a/src/wix/WixToolset.Core/CoreErrors.cs
++++ b/src/wix/WixToolset.Core/CoreErrors.cs
+@@ -8,16 +8,6 @@ namespace WixToolset.Core
+ 
+     internal static class CoreErrors
+     {
+-        public static Message AcceptEulaRequired()
+-        {
+-            return Message(null, Ids.AcceptEulaRequired, "You must accept the Open Source Maintenance Fee (OSMF) EULA to use WiX Toolset v{0}. For instructions, see https://wixtoolset.org/osmf/", SomeVerInfo.Major);
+-        }
+-
+-        public static Message InvalidEulaAcceptanceValue(ISet<string> eulaIds)
+-        {
+-            return Message(null, Ids.InvalidEulaAcceptanceValue, "Unknown EULA identifier: '{0}'. For details about the Open Source Maintenance Fee (OSMF) EULA and acceptance instructions, see https://wixtoolset.org/osmf/", String.Join(", ", eulaIds));
+-        }
+-
+         public static Message UnableToCopyFile(SourceLineNumber sourceLineNumbers, string source, string destination, string detail)
+         {
+             return Message(sourceLineNumbers, Ids.UnableToCopyFile, "Unable to copy file from: {0}, to: {1}. Error detail: {2}", source, destination, detail);
+@@ -928,8 +918,6 @@ namespace WixToolset.Core
+             UnableToMoveFile = 7012,
+             UnableToOpenFile = 7013,
+             BackendNotFound = 7014,
+-            AcceptEulaRequired = 7015,
+-            InvalidEulaAcceptanceValue = 7016,
+         } // last available is 7099. 7100 is WindowsInstallerBackendWarnings.
+     }
+ }
+diff --git a/src/wix/wix/Program.cs b/src/wix/wix/Program.cs
+index 8e42212..ef676c5 100644
+--- a/src/wix/wix/Program.cs
++++ b/src/wix/wix/Program.cs
+@@ -6,10 +6,7 @@ namespace WixToolset.Tools
+     using System.Runtime.InteropServices;
+     using System.Threading;
+     using System.Threading.Tasks;
+-    using WixToolset.Converters;
+     using WixToolset.Core;
+-    using WixToolset.Core.Burn;
+-    using WixToolset.Core.ExtensionCache;
+     using WixToolset.Core.WindowsInstaller;
+     using WixToolset.Data;
+     using WixToolset.Extensibility;
+@@ -46,10 +43,7 @@ namespace WixToolset.Tools
+             try
+             {
+                 var serviceProvider = WixToolsetServiceProviderFactory.CreateServiceProvider()
+-                                                                      .AddWindowsInstallerBackend()
+-                                                                      .AddBundleBackend()
+-                                                                      .AddExtensionCacheManager()
+-                                                                      .AddConverter();
++                                                                      .AddWindowsInstallerBackend();
+ 
+                 return await Run(serviceProvider, listener, args, cts.Token);
+             }
