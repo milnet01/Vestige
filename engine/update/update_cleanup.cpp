@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <exception>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <system_error>
@@ -35,6 +37,22 @@ bool isRealFolder(const fs::path& path)
 {
     std::error_code ec;
     return fs::symlink_status(path, ec).type() == fs::file_type::directory;
+}
+
+constexpr const char* PROGRAM_NAME = "vestige.exe";
+
+/// Whether @a folder holds Vestige's program or its release manifest. A name like
+/// `<install>.old` proves nothing: the user, or another program, may have such a folder.
+bool isVestigeFolder(const fs::path& folder)
+{
+    std::error_code ec;
+    if (fs::is_regular_file(fs::symlink_status(folder / PROGRAM_NAME, ec)))
+    {
+        return true;
+    }
+    std::ifstream in(folder / RELEASE_MANIFEST_NAME, std::ios::binary);
+    const std::string text(std::istreambuf_iterator<char>(in), {});
+    return parseReleaseManifest(text).count(PROGRAM_NAME) > 0;
 }
 
 /// The folders named `<prefix><number>`, highest number first.
@@ -84,10 +102,22 @@ std::vector<fs::path> previousInstalls(const fs::path& installDir)
     {
         folders.insert(folders.begin(), latest);
     }
+    const auto isAnothers = [](const fs::path& folder)
+    {
+        const bool isOurs = isVestigeFolder(folder);
+        if (!isOurs)
+        {
+            Logger::info("Update: a folder beside Vestige is named like a previous version but is"
+                         " not known to be one, so it is left alone");
+        }
+        return !isOurs;
+    };
+    folders.erase(std::remove_if(folders.begin(), folders.end(), isAnothers), folders.end());
     return folders;
 }
 
-/// Deletes @a path and what it holds. A link is deleted, never followed.
+/// Deletes @a path and what it holds. A link is deleted, never followed. The program and
+/// the manifest go last, so that a delete cut short leaves the proof of whose it is.
 void deleteTree(const fs::path& path, const StopSignal& stop)
 {
     std::error_code ec;
@@ -101,10 +131,21 @@ void deleteTree(const fs::path& path, const StopSignal& stop)
         {
             entries.push_back(it->path());
         }
-        for (const fs::path& entry : entries)
+        const auto isNoProof = [](const fs::path& entry)
+        { return entry.filename() != PROGRAM_NAME && entry.filename() != RELEASE_MANIFEST_NAME; };
+        const auto proofs = std::partition(entries.begin(), entries.end(), isNoProof);
+        bool isEmpty = true;
+        for (auto entry = entries.begin(); entry != proofs; ++entry)
         {
-            deleteTree(entry, stop);
+            deleteTree(*entry, stop);
+            isEmpty = isEmpty && !fs::exists(fs::symlink_status(*entry, ec));
         }
+        if (!isEmpty)
+        {
+            return;
+        }
+        std::for_each(proofs, entries.end(),
+                      [&stop](const fs::path& proof) { deleteTree(proof, stop); });
     }
     if (stop.requested())
     {
@@ -125,7 +166,10 @@ void deleteCarriedInstalls(const fs::path& installDir, const StopSignal& stop)
 {
     for (const fs::path& folder : numberedFolders(withSuffix(installDir, ".old-done-")))
     {
-        deleteTree(folder, stop);
+        if (isVestigeFolder(folder) || fs::is_empty(folder))
+        {
+            deleteTree(folder, stop);
+        }
     }
 }
 

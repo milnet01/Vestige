@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "profiler/cpu_profiler.h"
 #include "profiler/performance_profiler.h"
 #include "profiler/profile_log.h"
 #include "test_helpers.h"
@@ -186,6 +187,7 @@ TEST(ProfileLog, FrameMsIsTheIntervalsOwnFramesSoAHitchShows)
 // fails that way. The log warns once, goes on trying, and says what it lost.
 TEST(ProfileLog, FailedWritesAreWarnedOfOnceAndCountedAtTheEnd)
 {
+    getCpuProfiler().clear();  // shared: a scope an earlier test left would add a row
     PerformanceProfiler profiler;
     ProfileLog log;
     const std::size_t failures = Testing::countWarningsContaining("Profile log: writing failed");
@@ -213,6 +215,7 @@ TEST(ProfileLog, TheLogGoesOnAfterAWriteThatStoppedInsideARow)
     // In a process of its own: the limit would stop this one's own output too.
     EXPECT_EXIT(
         {
+            getCpuProfiler().clear();  // shared: a scope an earlier test left would add a row
             PerformanceProfiler profiler;
             ProfileLog log;
             log.open(path);
@@ -232,11 +235,13 @@ TEST(ProfileLog, TheLogGoesOnAfterAWriteThatStoppedInsideARow)
 
     std::ifstream in(path);
     std::vector<std::string> lines;
+    std::string all;
     for (std::string line; std::getline(in, line);)
     {
+        all += line + '\n';
         lines.push_back(line);
     }
-    ASSERT_EQ(lines.size(), 3u);
+    ASSERT_EQ(lines.size(), 3u) << all;
     EXPECT_EQ(lines[0], "time_s,category,name,depth,ms,fps");
     EXPECT_EQ(lines[1], "2.00,frame,total,0,16.000,1.0");
     EXPECT_EQ(lines[2].rfind("2.00,cpu,total,0,", 0), 0u) << lines[2];

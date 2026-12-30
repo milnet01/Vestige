@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1853 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1854 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -26034,6 +26034,22 @@ until every batch is done.
   Source: measured-2026-12-29.
   Priority: 2 — the 60 FPS rule counts single frames.
   Lanes: renderer, performance.
+
+- ✅ [3D_E-1854] **The clean-up after a Windows update leaves alone what is not known to be Vestige's.**
+  Found by the cold review of the installer helper; 0.1.79 has the same
+  faults. Without a release manifest in the old folder, a changed file
+  outside the editor's save folders, and any .exe or .dll beside the
+  program, was deleted with it. A folder named like a previous version
+  was cleaned up by its name alone.
+
+  Now only an exact copy counts as shipped, and a folder must hold
+  vestige.exe or a manifest that lists it. A delete removes those two
+  last.
+  Shipped 2026-12-30. Red without the fix: three UpdateCarryTest cases.
+  Green with it: Linux, and 100 repeats of the Windows build under Wine.
+  **Layman:** After an update on Windows, Vestige keeps every file it cannot tell apart from yours, and leaves a neighbouring folder alone unless it holds Vestige itself.
+  Kind: fix.
+  Source: code-review-2026-12-30.
 
 ## 0.3.0 — An editor a builder can use
 
