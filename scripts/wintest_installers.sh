@@ -38,7 +38,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 [[ -n "$TESTS$REAL" ]] || die "give --tests or --real"
-[[ -z "$TESTS" || -f "$TESTS/setup-0.0.2-fails.exe" ]] || die "no test installers in $TESTS"
+[[ -z "$TESTS" || -f "$TESTS/setup-0.0.2-incomplete.exe" ]] || die "no test installers in $TESTS"
 [[ -z "$REAL" || ( -f "$REAL" && -f "$STAGE/release-manifest.txt" ) ]] \
     || die "--real needs the installer and, with --stage, its staged folder"
 
@@ -53,39 +53,39 @@ folder="$home\\$REMOTE_NAME"
 
 cleanup() {
     remote "schtasks /delete /tn $TASK_NAME /f" >/dev/null 2>&1 || true
-    remote "rmdir /s /q $folder" >/dev/null 2>&1 || true
+    remote "rmdir /s /q \"$folder\"" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-remote "(if exist $folder rmdir /s /q $folder) & mkdir $folder"
+remote "(if exist \"$folder\" rmdir /s /q \"$folder\") & mkdir \"$folder\""
 arguments="-Ordinary"
 scp -q "$REPO_ROOT/scripts/test_windows_installers.ps1" "$HOST:$REMOTE_NAME/"
 if [[ -n "$TESTS" ]]; then
     scp -q -r "$TESTS" "$HOST:$REMOTE_NAME/tests"
-    arguments+=" -Tests $folder\\tests"
+    arguments+=" -Tests \"$folder\\tests\""
 fi
 if [[ -n "$REAL" ]]; then
     scp -q "$REAL" "$HOST:$REMOTE_NAME/real-setup.exe"
     scp -q -r "$STAGE" "$HOST:$REMOTE_NAME/stage"
-    arguments+=" -Real $folder\\real-setup.exe -Stage $folder\\stage -OpenEditor"
+    arguments+=" -Real \"$folder\\real-setup.exe\" -Stage \"$folder\\stage\" -OpenEditor"
 fi
 runner="$(mktemp)"
 printf '%s\r\n' '@echo off' \
-    "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $folder\\test_windows_installers.ps1 $arguments > $folder\\results.txt 2>&1" \
-    "> $folder\\done.txt echo EXIT=%ERRORLEVEL%" > "$runner"
+    "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"$folder\\test_windows_installers.ps1\" $arguments > \"$folder\\results.txt\" 2>&1" \
+    "> \"$folder\\done.txt\" echo EXIT=%ERRORLEVEL%" > "$runner"
 scp -q "$runner" "$HOST:$REMOTE_NAME/run.cmd"
 rm -f "$runner"
 
 # /it: in that user's session, without administrator rights. The start time is never
 # reached: the next line starts it.
-remote "schtasks /create /tn $TASK_NAME /tr \"$folder\\run.cmd\" /sc once /st 00:00 /it /ru $user /f" >/dev/null 2>&1 \
+remote "schtasks /create /tn $TASK_NAME /tr \"\\\"$folder\\run.cmd\\\"\" /sc once /st 00:00 /it /ru \"$user\" /f" >/dev/null 2>&1 \
     || die "could not create the scheduled task"
 remote "schtasks /run /tn $TASK_NAME" >/dev/null 2>&1 || die "could not start the scheduled task"
 result=""
 for ((waited = 0; waited < TIMEOUT_S; waited += 10)); do
     sleep 10
-    result="$(remote "type $folder\\done.txt 2>nul" 2>/dev/null | tr -d '\r ' || true)"
+    result="$(remote "type \"$folder\\done.txt\" 2>nul" 2>/dev/null | tr -d '\r ' || true)"
     [[ -n "$result" ]] && break
 done
-remote "type $folder\\results.txt" | tr -d '\r' || true
+remote "type \"$folder\\results.txt\"" | tr -d '\r' || true
 [[ -n "$result" ]] || die "not finished after ${TIMEOUT_S} s"
 [[ "$result" == "EXIT=0" ]] || die "the test ended with ${result#EXIT=}"
