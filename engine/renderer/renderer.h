@@ -42,7 +42,6 @@
 
 #include <glm/glm.hpp>
 
-#include <filesystem>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -350,13 +349,13 @@ public:
     /// @brief Gets the current anti-aliasing mode.
     AntiAliasMode getAntiAliasMode() const;
 
-    /// @brief Enables or disables color grading.
+    /// @brief Enables or disables color grading (ColorGradingLut::setEnabled()).
     void setColorGradingEnabled(bool enabled);
 
     /// @brief Checks if color grading is enabled.
     bool isColorGradingEnabled() const;
 
-    /// @brief Cycles to the next color grading LUT preset.
+    /// @brief The next step of F8's round (ColorGradingLut::nextPreset()).
     void nextColorGradingPreset();
 
     /// @brief Gets the name of the current color grading preset.
@@ -376,12 +375,9 @@ public:
     ColorGradeLoad loadColorGradingLut(const std::string& filePath, const std::string& name,
                                        CubeFileSource source);
 
-    /// @brief The loaded .cube file whose look is in use (ColorGradingLut::getLookFile()).
-    std::filesystem::path getColorLookFile() const;
-
-    /// @brief Turns color grading off, back at the neutral preset
-    ///        (ColorGradingLut::useNeutral()).
-    void useNeutralColorLook(const std::filesystem::path& unreadFile = {});
+    /// @brief The color grading looks, or null before loadShaders().
+    ColorGradingLut* getColorGradingLut() { return m_colorGradingLut.get(); }
+    const ColorGradingLut* getColorGradingLut() const { return m_colorGradingLut.get(); }
 
     /// @brief The folder loadShaders() was given.
     const std::string& getAssetPath() const { return m_assetPath; }

@@ -10,6 +10,7 @@
 #include "editor/play_snapshot.h"
 
 #include "core/event_bus.h"
+#include "renderer/color_grading_lut.h"  // ColorLookState
 
 #include <functional>
 #include <utility>
@@ -19,12 +20,13 @@ namespace Vestige
 
 class EventBus;
 class PhysicsWorld;
+class Renderer;
 class ResourceManager;
 class SceneManager;
 
 /// @brief Follows ScenePlaybackChangedEvent: entering Play copies the active
 ///        scene and resumes physics and animation; leaving it pauses both and
-///        puts the copy back. The engine makes one only when it has an editor.
+///        puts the copy back, with the colour look of that moment. The engine makes one only when it has an editor.
 class PlaySession
 {
 public:
@@ -39,6 +41,9 @@ public:
     ///        Another scene opened while the copy is held drops the copy, so
     ///        leaving Play never overwrites it.
     void attach(EventBus& bus);
+
+    /// @brief Gives the renderer whose colour look is kept with the copy; may be null.
+    void setRenderer(Renderer* renderer) { m_renderer = renderer; }
 
     /// @brief Copies the active scene when Play is already on and no copy is
     ///        held: a start in Play announces no change.
@@ -56,6 +61,8 @@ private:
     ResourceManager& m_resources;
     PhysicsWorld& m_physics;
     ScenePlaybackGate m_gate;
+    Renderer* m_renderer = nullptr;
+    ColorLookState m_lookBeforePlay;  ///< Goes with m_snapshot.
     EventBus* m_bus = nullptr;
     SubscriptionId m_unloadSub = 0;
     PlaySnapshot m_snapshot;

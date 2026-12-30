@@ -89,7 +89,7 @@ Key abstractions:
 | `RadiosityBaker` | class | Iterative multi-bounce gathering — re-captures the SH grid with the previous bounce visible until energy delta < threshold. `engine/renderer/radiosity_baker.h:34` |
 | `Taa` | class | Halton-sequence sub-pixel jitter, history FBO, neighborhood AABB clamp, per-object motion vectors. `engine/renderer/taa.h:28` |
 | `Smaa` | class | SMAA 1× HIGH: luma edge detect → blend-weight (area + search LUT) → neighborhood blend. `engine/renderer/smaa.h:25` |
-| `ColorGradingLut` | class | 3D LUT preset registry; loads `.cube` files, blends to neutral by intensity. `getLookFile()` names the loaded one, which a scene saves (`engine/editor/scene_color_look.h`). `engine/renderer/color_grading_lut.h:27` |
+| `ColorGradingLut` | class | 3D LUT preset registry; loads `.cube` files, blends to neutral by intensity. `getSceneLookFile()` names the loaded one that belongs to the scene, in use or not; a scene saves it (`engine/editor/scene_color_look.h`). `engine/renderer/color_grading_lut.h:27` |
 | `colorVisionMatrix` | free function | Returns the 3×3 RGB simulation matrix for protanopia / deuteranopia / tritanopia (Machado 2009). `engine/renderer/color_vision_filter.h:43` |
 | `Fog` types | structs + free functions | `FogMode` (Linear / Exp / Exp²), `FogParams`, `HeightFogParams`, `SunInscatterParams`, `applyFogAccessibilitySettings()`. `engine/renderer/fog.h` |
 | `MeshPool` / `IndirectBuffer` / `InstanceBuffer` | classes | Mega-VBO/IBO + `glMultiDrawElementsIndirect` command buffer + per-instance mat4 VBO. `engine/renderer/mesh_pool.h:31`, `engine/renderer/indirect_buffer.h:33`, `engine/renderer/instance_buffer.h:17` |

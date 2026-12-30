@@ -3092,19 +3092,6 @@ ColorGradeLoad Renderer::loadColorGradingLut(const std::string& filePath, const 
     return result;
 }
 
-std::filesystem::path Renderer::getColorLookFile() const
-{
-    return m_colorGradingLut ? m_colorGradingLut->getLookFile() : std::filesystem::path{};
-}
-
-void Renderer::useNeutralColorLook(const std::filesystem::path& unreadFile)
-{
-    if (m_colorGradingLut)
-    {
-        m_colorGradingLut->useNeutral(unreadFile);
-    }
-}
-
 void Renderer::setDirectionalLightEnabled(bool isEnabled)
 {
     m_hasDirectionalLight = isEnabled;

@@ -817,15 +817,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                     bool colorGrading = renderer->isColorGradingEnabled();
                     if (ImGui::MenuItem("Color Grading", "F8", colorGrading))
                     {
-                        if (colorGrading)
-                        {
-                            renderer->setColorGradingEnabled(false);
-                        }
-                        else
-                        {
-                            renderer->setColorGradingEnabled(true);
-                            renderer->nextColorGradingPreset();
-                        }
+                        const ColorLookSceneSettings before = captureColorLook(*renderer);
+                        renderer->setColorGradingEnabled(!colorGrading);
+                        m_fileMenu.markIfColorLookChanged(before);
                     }
                     if (ImGui::BeginMenu("Load Color Grade"))
                     {

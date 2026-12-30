@@ -26,15 +26,25 @@ struct ColorLookSceneSettings
     /// Path as AssetPath::toKey() gives it: below the asset folder where the
     /// file lies there. Empty: the scene has no loaded look.
     std::string file;
+    /// False when the user turned the look off or chose a built-in one. The
+    /// scene keeps it, to be turned on again.
+    bool isInUse = true;
+
+    bool operator==(const ColorLookSceneSettings& other) const
+    {
+        return file == other.file && isInUse == other.isInUse;
+    }
+    bool operator!=(const ColorLookSceneSettings& other) const { return !(*this == other); }
 };
 
-/// @brief The loaded look the renderer uses now.
+/// @brief The scene's loaded look, and whether it shows now.
 ColorLookSceneSettings captureColorLook(const Renderer& renderer);
 
-/// @brief Gives the renderer a scene's look. A scene without one drops the last
-///        scene's loaded look and leaves a built-in look alone. A look that
-///        cannot be loaded gives the neutral one, and its path stays with the
-///        scene (ColorGradingLut::useNeutral()).
+/// @brief Gives the renderer the look of a scene that replaces the last one,
+///        whose loaded looks are forgotten. A scene without a loaded look leaves
+///        a built-in one alone; one whose look is not in use shows neutral
+///        colours. A look that cannot be loaded gives neutral colours too, and
+///        stays with the scene (ColorGradingLut::setUnreadSceneLook()).
 /// @return What to tell the user when it could not be loaded, or empty.
 std::string applyColorLook(const ColorLookSceneSettings& look, Renderer& renderer);
 

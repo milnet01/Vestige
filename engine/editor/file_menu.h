@@ -297,6 +297,10 @@ public:
     void reportLoad(const std::filesystem::path& path, const SceneSerializerResult& result,
                     const std::string& whereKept = {});
 
+    /// @brief Marks the scene changed when what it saves of the colour look is no
+    ///        longer @p before. Call it after a change made in Edit mode.
+    void markIfColorLookChanged(const ColorLookSceneSettings& before);
+
     /// @brief Adds @a problem to what reportLoad() shows; nothing for an empty one.
     void addLoadProblem(const std::string& problem);
 

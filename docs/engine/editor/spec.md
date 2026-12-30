@@ -226,7 +226,7 @@ static SceneMetadata SceneSerializer::readMetadata(
 static constexpr int CURRENT_FORMAT_VERSION = 5;
 ```
 
-A scene that uses a loaded colour look has a `color_look` block, whose `file` is the `.cube` path relative to the assets folder, as other scene assets are (`engine/editor/scene_color_look.h`). A scene without the block opens with the look as it was, unless that look is another scene's file: then the neutral look returns. A file that is missing, damaged or outside the allowed folders gives a warning in the editor and the neutral look; the block stays, so the next save does not lose it.
+A scene with a loaded colour look has a `color_look` block. Its `file` is the `.cube` path relative to the assets folder, as other scene assets are (`engine/editor/scene_color_look.h`). `in_use: false` says that the user turned the look off or chose a built-in one; without it the look is in use. The look belongs to the scene until another file is loaded or the scene is replaced, which forgets every loaded file. The tick in the Render menu turns the same look on again. A scene whose look is not in use opens with neutral colours. A scene without the block leaves a built-in look as it was; built-in looks are not saved. A file that is missing, damaged or outside the allowed folders gives a warning in the editor and neutral colours, and the block stays. A change made in Edit mode marks the scene changed when it changes the block. A change made in Play is undone when Play stops (`PlaySession`).
 
 ```cpp
 // engine/editor/entity_actions.h:23 — namespace EntityActions

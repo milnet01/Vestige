@@ -636,6 +636,14 @@ const ColorLookSceneSettings* FileMenu::currentLookPtr(ColorLookSceneSettings& s
     return &storage;
 }
 
+void FileMenu::markIfColorLookChanged(const ColorLookSceneSettings& before)
+{
+    if (m_renderer && captureColorLook(*m_renderer) != before)
+    {
+        markDirty();
+    }
+}
+
 void FileMenu::applyLoadedLook(const ColorLookSceneSettings& look)
 {
     if (m_renderer)

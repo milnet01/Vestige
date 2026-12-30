@@ -34,22 +34,26 @@ static fs::path absoluteAssetRoot(const Renderer& renderer)
 ColorLookSceneSettings captureColorLook(const Renderer& renderer)
 {
     ColorLookSceneSettings look;
-    const fs::path file = renderer.getColorLookFile();
-    if (!file.empty())
+    const ColorGradingLut* const looks = renderer.getColorGradingLut();
+    if (looks != nullptr && !looks->getSceneLookFile().empty())
     {
-        look.file = AssetPath::toKey(absoluteAssetRoot(renderer), file.string());
+        look.file = AssetPath::toKey(absoluteAssetRoot(renderer),
+                                     looks->getSceneLookFile().string());
+        look.isInUse = looks->isSceneLookInUse();
     }
     return look;
 }
 
 std::string applyColorLook(const ColorLookSceneSettings& look, Renderer& renderer)
 {
+    ColorGradingLut* const looks = renderer.getColorGradingLut();
+    if (looks == nullptr)
+    {
+        return {};
+    }
+    looks->forgetLoadedLooks();
     if (look.file.empty())
     {
-        if (!renderer.getColorLookFile().empty())
-        {
-            renderer.useNeutralColorLook();
-        }
         return {};
     }
 
@@ -57,9 +61,10 @@ std::string applyColorLook(const ColorLookSceneSettings& look, Renderer& rendere
     if (renderer.loadColorGradingLut(file.string(), file.stem().string(), CubeFileSource::PROJECT)
         != ColorGradeLoad::FAILED)
     {
+        looks->setEnabled(look.isInUse);
         return {};
     }
-    renderer.useNeutralColorLook(file);
+    looks->setUnreadSceneLook(file, look.isInUse);
     const std::string outside = colorLookOutsideAssetsNote(file);
     const std::string problem = "The colour look \"" + file.filename().string()
         + "\" of this scene could not be loaded, so its colours are neutral.\n\n"
@@ -83,7 +88,12 @@ std::string colorLookOutsideAssetsNote(const fs::path& file)
 
 json colorLookToJson(const ColorLookSceneSettings& look)
 {
-    return {{"file", look.file}};
+    json block = {{"file", look.file}};
+    if (!look.isInUse)
+    {
+        block["in_use"] = false;
+    }
+    return block;
 }
 
 int colorLookFromJson(const json& sceneJson, ColorLookSceneSettings& out)
@@ -101,6 +111,13 @@ int colorLookFromJson(const json& sceneJson, ColorLookSceneSettings& out)
         return 1;
     }
     out.file = file->get<std::string>();
+    const auto inUse = block->find("in_use");
+    if (inUse != block->end() && !inUse->is_boolean())
+    {
+        Logger::warning("Scene load: color_look.in_use is not true or false; taken as true");
+        return 1;
+    }
+    out.isInUse = inUse == block->end() || inUse->get<bool>();
     return 0;
 }
 

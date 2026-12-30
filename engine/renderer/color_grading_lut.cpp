@@ -6,10 +6,12 @@
 #include "renderer/color_grading_lut.h"
 #include "renderer/color_grading_presets.h"
 #include "utils/cube_loader.h"
+#include "utils/load_guard.h"
 #include "core/logger.h"
 
 #include <algorithm>
 #include <system_error>
+#include <utility>
 
 namespace Vestige
 {
@@ -31,14 +33,11 @@ ColorGradingLut::~ColorGradingLut()
 
 ColorGradingLut::ColorGradingLut(ColorGradingLut&& other) noexcept
     : m_presets(std::move(other.m_presets))
-    , m_currentPreset(other.m_currentPreset)
+    , m_look(std::move(other.m_look))
     , m_intensity(other.m_intensity)
-    , m_enabled(other.m_enabled)
-    , m_unreadFile(std::move(other.m_unreadFile))
 {
-    other.m_currentPreset = 0;
+    other.m_look = ColorLookState{};
     other.m_intensity = 1.0f;
-    other.m_enabled = false;
 }
 
 ColorGradingLut& ColorGradingLut::operator=(ColorGradingLut&& other) noexcept
@@ -56,15 +55,12 @@ ColorGradingLut& ColorGradingLut::operator=(ColorGradingLut&& other) noexcept
 
         // Transfer all state
         m_presets = std::move(other.m_presets);
-        m_currentPreset = other.m_currentPreset;
+        m_look = std::move(other.m_look);
         m_intensity = other.m_intensity;
-        m_enabled = other.m_enabled;
-        m_unreadFile = std::move(other.m_unreadFile);
 
         // Zero the source
-        other.m_currentPreset = 0;
+        other.m_look = ColorLookState{};
         other.m_intensity = 1.0f;
-        other.m_enabled = false;
     }
     return *this;
 }
@@ -106,14 +102,17 @@ std::string colorGradeLoadMessage(ColorGradeLoad result, const std::string& name
 ColorGradeLoad ColorGradingLut::loadCubeFile(const std::string& filePath, const std::string& name,
                                              CubeFileSource source)
 {
+    // What the guard returns for a refused file.
+    static_assert(ColorGradeLoad{} == ColorGradeLoad::FAILED);
+    return loadOrRefuse("Colour look", filePath,
+                        [&] { return readCubeFile(filePath, name, source); });
+}
+
+ColorGradeLoad ColorGradingLut::readCubeFile(const std::string& filePath, const std::string& name,
+                                             CubeFileSource source)
+{
     CubeData data = CubeLoader::load(filePath, source);
     if (data.size == 0)
-    {
-        return ColorGradeLoad::FAILED;
-    }
-
-    GLuint texId = createTexture3D(data.rgbaData, data.size);
-    if (texId == 0)
     {
         return ColorGradeLoad::FAILED;
     }
@@ -132,23 +131,33 @@ ColorGradeLoad ColorGradingLut::loadCubeFile(const std::string& filePath, const 
         preset.namedFile = filePath;
     }
     preset.name = name.empty() ? (data.title.empty() ? filePath : data.title) : name;
-    preset.textureId = texId;
     preset.size = data.size;
+    // All that may run out of memory comes before the texture, which nothing
+    // would free.
+    ColorLookState look{0, m_look.isOn, preset.namedFile, false};
+    const std::string message = "Color grading: loaded external LUT '" + preset.name + "'";
+    m_presets.reserve(m_presets.size() + 1);
+
+    preset.textureId = createTexture3D(data.rgbaData, data.size);
+    if (preset.textureId == 0)
+    {
+        return ColorGradeLoad::FAILED;
+    }
     const auto place = std::find_if(m_presets.begin(), m_presets.end(),
         [&preset](const LutPreset& other) { return other.file == preset.file; });
-    m_currentPreset = static_cast<int>(place - m_presets.begin());
-    m_unreadFile.clear();
+    look.preset = static_cast<int>(place - m_presets.begin());
     if (place == m_presets.end())
     {
-        m_presets.push_back(preset);
+        m_presets.push_back(std::move(preset));
     }
     else
     {
         glDeleteTextures(1, &place->textureId);
-        *place = preset;
+        *place = std::move(preset);
     }
+    m_look = std::move(look);
 
-    Logger::info("Color grading: loaded external LUT '" + preset.name + "'");
+    Logger::info(message);
     return data.hasOtherInputRange ? ColorGradeLoad::LOADED_OTHER_RANGE : ColorGradeLoad::LOADED;
 }
 
@@ -159,7 +168,7 @@ void ColorGradingLut::bind(unsigned int unit) const
         return;
     }
 
-    glBindTextureUnit(unit, m_presets[static_cast<size_t>(m_currentPreset)].textureId);
+    glBindTextureUnit(unit, m_presets[static_cast<size_t>(m_look.preset)].textureId);
 }
 
 void ColorGradingLut::nextPreset()
@@ -168,28 +177,62 @@ void ColorGradingLut::nextPreset()
     {
         return;
     }
-    m_currentPreset = (m_currentPreset + 1) % static_cast<int>(m_presets.size());
-    m_unreadFile.clear();
+    const int next = (m_look.isOn ? m_look.preset : 0) + 1;
+    select(next % static_cast<int>(m_presets.size()));
+    m_look.isOn = m_look.preset != 0;
 }
 
-std::filesystem::path ColorGradingLut::getLookFile() const
+void ColorGradingLut::select(int index)
 {
-    if (!m_unreadFile.empty())
+    m_look.preset = index;
+    m_look.isUnreadInUse = false;
+    const std::filesystem::path& file = m_presets[static_cast<size_t>(index)].namedFile;
+    if (!file.empty())
     {
-        return m_unreadFile;
+        m_look.sceneFile = file;
     }
-    if (!m_enabled || m_presets.empty())
-    {
-        return {};
-    }
-    return m_presets[static_cast<size_t>(m_currentPreset)].namedFile;
 }
 
-void ColorGradingLut::useNeutral(const std::filesystem::path& unreadFile)
+bool ColorGradingLut::isSceneLookInUse() const
 {
-    m_currentPreset = 0;
-    m_enabled = false;
-    m_unreadFile = unreadFile;
+    if (m_look.isUnreadInUse)
+    {
+        return true;
+    }
+    return m_look.isOn && !m_look.sceneFile.empty() && !m_presets.empty()
+        && m_presets[static_cast<size_t>(m_look.preset)].namedFile == m_look.sceneFile;
+}
+
+void ColorGradingLut::forgetLoadedLooks()
+{
+    m_look.sceneFile.clear();
+    m_look.isUnreadInUse = false;
+    // The built-in looks come first, so theirs keep their places.
+    const auto firstLoaded = std::find_if(m_presets.begin(), m_presets.end(),
+        [](const LutPreset& preset) { return !preset.file.empty(); });
+    if (m_look.preset >= static_cast<int>(firstLoaded - m_presets.begin()))
+    {
+        m_look.preset = 0;
+        m_look.isOn = false;
+    }
+    for (auto preset = firstLoaded; preset != m_presets.end(); ++preset)
+    {
+        glDeleteTextures(1, &preset->textureId);
+    }
+    m_presets.erase(firstLoaded, m_presets.end());
+}
+
+void ColorGradingLut::setUnreadSceneLook(const std::filesystem::path& file, bool isInUse)
+{
+    m_look = ColorLookState{0, false, file, isInUse};
+}
+
+void ColorGradingLut::restoreState(const ColorLookState& state)
+{
+    if (state.preset < static_cast<int>(m_presets.size()))
+    {
+        m_look = state;
+    }
 }
 
 std::string ColorGradingLut::getCurrentPresetName() const
@@ -198,12 +241,12 @@ std::string ColorGradingLut::getCurrentPresetName() const
     {
         return "None";
     }
-    return m_presets[static_cast<size_t>(m_currentPreset)].name;
+    return m_presets[static_cast<size_t>(m_look.preset)].name;
 }
 
 int ColorGradingLut::getCurrentPresetIndex() const
 {
-    return m_currentPreset;
+    return m_look.preset;
 }
 
 int ColorGradingLut::getPresetCount() const
@@ -223,13 +266,21 @@ void ColorGradingLut::setIntensity(float intensity)
 
 bool ColorGradingLut::isEnabled() const
 {
-    return m_enabled;
+    return m_look.isOn;
 }
 
 void ColorGradingLut::setEnabled(bool enabled)
 {
-    m_enabled = enabled;
-    m_unreadFile.clear();
+    m_look.isOn = enabled;
+    m_look.isUnreadInUse = false;
+    if (!enabled || m_look.preset != 0 || m_presets.size() < 2)
+    {
+        return;
+    }
+    const auto sceneLook = std::find_if(m_presets.begin(), m_presets.end(),
+        [this](const LutPreset& preset)
+        { return !preset.namedFile.empty() && preset.namedFile == m_look.sceneFile; });
+    select(sceneLook != m_presets.end() ? static_cast<int>(sceneLook - m_presets.begin()) : 1);
 }
 
 GLuint ColorGradingLut::createTexture3D(const std::vector<unsigned char>& data, int size)
