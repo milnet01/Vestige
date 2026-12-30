@@ -6,6 +6,7 @@
 #include "utils/config_path.h"
 
 #include <cstdlib>
+#include <exception>
 #include <string>
 
 #ifdef _WIN32
@@ -111,6 +112,23 @@ fs::path getConfigDir()
 fs::path getConfigFile(const std::string& filename)
 {
     return getConfigDir() / filename;
+}
+
+fs::path getRunFilesDir(std::string_view packageStamp)
+{
+    return packageStamp == "windows-zip" ? getConfigDir() : fs::path();
+}
+
+std::string getLogDir(const fs::path& runFilesDir)
+{
+    try
+    {
+        return (runFilesDir / "logs").string();
+    }
+    catch (const std::exception&)
+    {
+        return "logs";
+    }
 }
 
 } // namespace ConfigPath

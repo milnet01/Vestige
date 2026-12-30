@@ -6,9 +6,13 @@
 /// 
 /// Reads `stand-in.txt` beside itself, "<role> <milliseconds> <exit code>
 /// [<an option it does not know>]", and adds its role to `started.txt` in the folder above, and to `arguments.txt`
-/// there "<role>|<working folder>|<each argument>...". The role "new" runs the
-/// clean-up a new version runs, from three seconds in, as the engine does. Given
+/// there "<role>|<working folder>|<each argument>...". It first puts
+/// back what a failed update left, as main.cpp does. One that is told to run for ten seconds or more runs the clean-up, from three seconds in, as
+/// the engine does. Given
 /// the option it does not know, it exits with 2 at once, as the engine does.
+/// 
+/// Two arguments, for the installers' tests, write nothing: `--help` exits 0 at
+/// once, `--stay <milliseconds>` exits 0 after that long.
 #include "update/update_cleanup.h"
 #include "utils/asset_locator.h"
 
@@ -22,6 +26,17 @@
 
 int main(int argc, char** argv)
 {
+    const std::string option = argc > 1 ? argv[1] : "";
+    if (option == "--help")
+    {
+        return 0;
+    }
+    if (option == "--stay" && argc > 2)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(argv[2])));
+        return 0;
+    }
+
     const std::filesystem::path folder = Vestige::executableDir();
     std::string role;
     int milliseconds = 0;
@@ -46,9 +61,10 @@ int main(int argc, char** argv)
         return 2;
     }
 
+    Vestige::Update::putBackAtStart(Vestige::Update::InstallKind::WindowsZip, folder);
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     std::unique_ptr<Vestige::Update::UpdateCleanup> cleanup;
-    if (role == "new")
+    if (milliseconds >= 10'000)
     {
         std::this_thread::sleep_for(std::chrono::seconds(3));
         cleanup = std::make_unique<Vestige::Update::UpdateCleanup>(

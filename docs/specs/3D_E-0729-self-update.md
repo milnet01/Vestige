@@ -246,9 +246,21 @@ any rename fails, the process cannot be created, or its last start exits within
 20 s with a non-zero code; then the helper puts `.old` back, deletes the staging
 folder and starts the old `vestige.exe` the same way. Windows will not rename a folder
 while a file in it is open, so the helper tries for 15 s, then moves the old
-files back one by one around the open one. The
+files back one by one around the open one. First it puts `vestige-folder.txt` in
+`.old`, which says whose folder it is once only that one file is left in it. A file of the
+user's with that name is moved back like the others, never overwritten; where it cannot
+be, `.old` gets a copy of the manifest instead of the note. What is left in `.old`
+is named in a message. Where the
+new `vestige.exe` itself is held open, nothing moves back: the old version is
+started from `.old`, and a message names that folder and says how to put it back.
+The Windows installers take what is left in the install folder for a half-made copy,
+because it has no manifest. The helper
+deletes the staging folder last, after the wait: that folder is how the Windows
+installers know that an update is at work (3D_E-S0803 §4.2). The
 editor exits once the helper has started. The helper never deletes a `.old` it
-finds: it renames it to a free `<install>.old-kept-<n>`. The helper starts
+finds: it renames it to a free `<install>.old-kept-<n>`. One that is not Vestige's
+by point 5 below stops the update before anything is changed, and the message
+names it. The helper starts
 with a hidden console, never `DETACHED_PROCESS`: without a console, Windows
 PowerShell ends at once with exit code 0 and runs nothing. Versions 0.1.76 to
 0.1.79 start it that way, so on Windows they are updated by hand (3D_E-1755).
@@ -262,26 +274,50 @@ seconds after the first frame:
 1. The zip's top folder holds `release-manifest.txt`, one
    `<sha256>  <path>` line per shipped file. If the old folder has one, a user
    file is one it does not list, or whose content differs from its hash.
-2. If it has none (0.1.76 and earlier), every file is the user's that the new
-   folder does not hold with the same content. A folder without `vestige.exe` and
-   without a manifest that lists it is not known to be Vestige's: it is neither
-   carried from nor deleted, whatever its name.
+2. If it has none, every file is the user's, unless the new version's manifest
+   lists it with this content. In doubt a file is copied, never dropped. No released
+   version makes such a folder by itself: 0.1.76, the last without the list, cannot
+   swap (3D_E-1755).
 3. Each is copied to the same path, through a temporary folder
-   `<install>.update-carry-<random>` and read back. A path taken by other content is
+   `<install>.update-carry-<random>`, written through to the disk and read back,
+   since the original is deleted later. A path taken by other content is
    never overwritten: the file goes to `your-files-from-<n>/<path>` in the
    install folder, and the log names it. Links and junctions are not followed.
 4. The old folder is never changed before the helper's watch is over. After a
    further 40 s, a folder whose user files are all in the new one is renamed to
    `<install>.old-done-<n>` and deleted; a second start is a new process, which
-   counts from its own beginning. The folder's links are made again first where
-   Windows allows it, or named in the log. If a file could not be copied, the
-   folder stays and the next start tries again.
+   counts from its own beginning. The folder's links are moved first, by the same
+   rule as files. A link that cannot be moved is logged with its target and
+   stays in the folder, and each start tries again. The files there are deleted all
+   the same, as they would otherwise bring back, at every start, what the user has
+   since deleted. If a file could not be copied, the folder stays and the next
+   start tries again.
+5. A name proves nothing. Only a folder that is empty, or holds `vestige.exe`, a
+   manifest that lists it, or `vestige-folder.txt` with Vestige's text, is carried
+   from or deleted, `.old-done-<n>` included. Any other is left alone, and the log
+   names it (3D_E-S0803 §4.2).
+6. In an install folder named `app`, which the Windows installers fill file by
+   file, all this waits until every file its manifest lists is there: setup may
+   still need `app.old`. It also waits while the installer that made
+   `vestige-setup.txt` runs. Then that file is deleted too, if setup wrote it
+   (3D_E-S0803 §4.2).
+7. Before all of this, a file that the helper could not put back, because its place
+   was held open, moves from `.old` to that place, if the install folder holds
+   the program of the same version. The user's changed ones do so too. What stood there
+   goes to `your-files-from-<n>/<path>`. Until it is done `.old` stays. It is
+   already tried in `main()`, before Vestige looks for its assets (`putBackAtStart`),
+   since it may not reach its first frame without the file; not while setup is at
+   work. A wrong or missing library can still stop Windows before `main()`; setup or
+   the zip then repairs it.
 
 Closing the editor stops this work at once; the next start finishes it.
 
 **Leftovers.** `UpdateCleanup` first deletes what a failed or interrupted
-update left: `.vestige-update-*.part` beside the AppImage, `<install>.update-*`
-beside a Windows install. Only what last changed over a day ago goes, because
+update left: `.vestige-update-*.part` beside the AppImage, and beside a
+Windows install the folders named as the updater names them:
+`<install>.update-<version>`, `.update-carry-<number>` and `.update-failed`, if they
+are Vestige's by the rule in point 5; the updater puts `vestige-folder.txt` in each it
+makes. An update stops when something else has its folder's name. Only what last changed over a day ago goes, because
 another running copy may be updating with a newer one.
 
 **Tarball and None.** No install. The dialog shows the notes and an *Open
@@ -361,7 +397,8 @@ relaunches or shows the error.
   folder stays whole while the helper may go back to it.
   `scripts/wintest_update_swap.sh` runs the helper on the `wintest` box: a new
   build that fails after 10 s leaves the old folder back and running, also
-  while another program holds one of its files open.
+  while another program holds one of its files open; the next start then puts
+  back what the helper could not.
   *Breaks when:* the rename happens before verification, or `<install>.old` is
   deleted during the helper's 20 s watch.
 
@@ -392,8 +429,7 @@ relaunches or shows the error.
   *Breaks when:* the migration is skipped or defaults the mode to `On`.
 
 - **INV-9** — A Windows update loses no file the user added to, or changed in,
-  the install folder, except one changed outside the folders in §4.6 step 2
-  when the old version has no manifest.
+  the install folder.
   *Test:* `tests/test_update_carry.cpp`; `tests/test_release_manifest.py` pins
   the list the release script writes to the one the C++ code reads.
   *Breaks when:* `.old` is deleted with a file in it that was not copied, or a

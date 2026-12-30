@@ -163,6 +163,24 @@ TEST(ConfigPath, GetConfigFileAppendsFilename)
     EXPECT_EQ(file.parent_path(), ConfigPath::getConfigDir());
 }
 
+// 3D_E-S0803
+TEST(ConfigPath, OnlyAWindowsReleaseWritesItsRunFilesInTheSettingsFolder)
+{
+    EXPECT_EQ(ConfigPath::getRunFilesDir("windows-zip"), ConfigPath::getConfigDir());
+    EXPECT_EQ(ConfigPath::getRunFilesDir("linux"), fs::path());
+    EXPECT_EQ(ConfigPath::getRunFilesDir(""), fs::path());
+}
+
+TEST(ConfigPath, ALogFolderWithoutATextNameFallsBackToTheStartFolder)
+{
+    EXPECT_EQ(ConfigPath::getLogDir({}), "logs");
+    EXPECT_EQ(fs::path(ConfigPath::getLogDir("settings")), fs::path("settings") / "logs");
+#ifdef _WIN32
+    // Half a character: no text has it.
+    EXPECT_EQ(ConfigPath::getLogDir(fs::path(std::wstring(1, wchar_t{0xD800}))), "logs");
+#endif
+}
+
 // ===== AtomicWrite ============================================
 
 TEST(AtomicWrite, WritesFileSuccessfully)

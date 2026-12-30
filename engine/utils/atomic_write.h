@@ -85,6 +85,10 @@ constexpr bool wasWritten(Status s)
     return s == Status::Ok || s == Status::DirFsyncFailed;
 }
 
+/// @brief Returns once the contents of @a path, a file this program may write, are
+///        on the disk and would survive a power cut. False when that failed.
+bool flushFile(const std::filesystem::path& path);
+
 /// @brief Human-readable label for a Status, for logging.
 const char* describe(Status s);
 
@@ -103,6 +107,10 @@ namespace TestHooks
 ///        firing once. Subsequent writes behave normally.
 /// @param writesBefore How many writes still behave normally before that one.
 void forceNextWriteFailure(Status status, int writesBefore = 0);
+
+/// @brief Causes the next call to `flushFile` to return false.
+/// @param flushesBefore How many calls still behave normally before that one.
+void forceNextFlushFailure(int flushesBefore = 0);
 
 /// @brief Resets any pending forced failure. Call from test TearDown
 ///        to avoid leaking state between tests.

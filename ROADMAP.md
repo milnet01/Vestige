@@ -30434,8 +30434,8 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
   its fee agreement does not apply. Before relying on that build: take out its
   agreement check, and make sure the build fetches no ready-made WiX program.
   Its licence (MS-RL) asks us to offer the source of every WiX file we ship.
-  State 2026-12-29: spec and slice 1 (the helper program that protects the user's
-  files) are on branch lane-1229c-inst, not in main. Next is slice 2, the .exe.
+  State 2026-12-30: spec and slice 1 (the helper program that protects the user's
+  files) are in main. Next is slice 2, the .exe, then the .msi.
   Kind: implement.
 
 - 📋 [3D_E-S0804] **Linux AppImage or Flatpak packaging**

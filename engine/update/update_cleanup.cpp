@@ -6,13 +6,12 @@
 #include "update/update_cleanup.h"
 
 #include "core/logger.h"
+#include "update/setup_session.h"
 #include "update/update_carry.h"
+#include "update/update_folders.h"
 
 #include <algorithm>
 #include <exception>
-#include <fstream>
-#include <iterator>
-#include <random>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -26,173 +25,8 @@ namespace Vestige::Update
 namespace
 {
 
-/// `<path><suffix>`, whatever language the path is in.
-fs::path withSuffix(fs::path path, const std::string& suffix)
-{
-    path += suffix;
-    return path;
-}
-
-bool isRealFolder(const fs::path& path)
-{
-    std::error_code ec;
-    return fs::symlink_status(path, ec).type() == fs::file_type::directory;
-}
-
-constexpr const char* PROGRAM_NAME = "vestige.exe";
-
-/// Whether @a folder holds Vestige's program or its release manifest. A name like
-/// `<install>.old` proves nothing: the user, or another program, may have such a folder.
-bool isVestigeFolder(const fs::path& folder)
-{
-    std::error_code ec;
-    if (fs::is_regular_file(fs::symlink_status(folder / PROGRAM_NAME, ec)))
-    {
-        return true;
-    }
-    std::ifstream in(folder / RELEASE_MANIFEST_NAME, std::ios::binary);
-    const std::string text(std::istreambuf_iterator<char>(in), {});
-    return parseReleaseManifest(text).count(PROGRAM_NAME) > 0;
-}
-
-/// The folders named `<prefix><number>`, highest number first.
-std::vector<fs::path> numberedFolders(const fs::path& prefix)
-{
-    const fs::path::string_type start = prefix.filename().native();
-    std::vector<std::pair<unsigned long, fs::path>> found;
-    std::error_code ec;
-    fs::directory_iterator it(prefix.parent_path(), ec);
-    for (; !ec && it != fs::directory_iterator(); it.increment(ec))
-    {
-        const fs::path::string_type name = it->path().filename().native();
-        if (name.size() <= start.size() || name.size() > start.size() + 6
-            || name.compare(0, start.size(), start) != 0)
-        {
-            continue;
-        }
-        unsigned long number = 0;
-        bool digitsOnly = true;
-        for (std::size_t i = start.size(); i < name.size(); ++i)
-        {
-            digitsOnly = digitsOnly && name[i] >= '0' && name[i] <= '9';
-            number = number * 10 + static_cast<unsigned long>(name[i] - '0');
-        }
-        if (digitsOnly && isRealFolder(it->path()))
-        {
-            found.emplace_back(number, it->path());
-        }
-    }
-    std::sort(found.begin(), found.end(),
-              [](const auto& a, const auto& b) { return a.first > b.first; });
-    std::vector<fs::path> folders;
-    for (auto& entry : found)
-    {
-        folders.push_back(std::move(entry.second));
-    }
-    return folders;
-}
-
-/// Previous versions that may hold the user's files, newest first: the one the
-/// last update replaced, then those the swap helper moved aside.
-std::vector<fs::path> previousInstalls(const fs::path& installDir)
-{
-    std::vector<fs::path> folders = numberedFolders(withSuffix(installDir, ".old-kept-"));
-    const fs::path latest = withSuffix(installDir, ".old");
-    if (isRealFolder(latest))
-    {
-        folders.insert(folders.begin(), latest);
-    }
-    const auto isAnothers = [](const fs::path& folder)
-    {
-        const bool isOurs = isVestigeFolder(folder);
-        if (!isOurs)
-        {
-            Logger::info("Update: a folder beside Vestige is named like a previous version but is"
-                         " not known to be one, so it is left alone");
-        }
-        return !isOurs;
-    };
-    folders.erase(std::remove_if(folders.begin(), folders.end(), isAnothers), folders.end());
-    return folders;
-}
-
-/// Deletes @a path and what it holds. A link is deleted, never followed. The program and
-/// the manifest go last, so that a delete cut short leaves the proof of whose it is.
-void deleteTree(const fs::path& path, const StopSignal& stop)
-{
-    std::error_code ec;
-    const fs::file_type type = fs::symlink_status(path, ec).type();
-    if (type == fs::file_type::directory)
-    {
-        fs::permissions(path, fs::perms::owner_all, fs::perm_options::add, ec);
-        std::vector<fs::path> entries;
-        fs::directory_iterator it(path, ec);
-        for (; !ec && it != fs::directory_iterator(); it.increment(ec))
-        {
-            entries.push_back(it->path());
-        }
-        const auto isNoProof = [](const fs::path& entry)
-        { return entry.filename() != PROGRAM_NAME && entry.filename() != RELEASE_MANIFEST_NAME; };
-        const auto proofs = std::partition(entries.begin(), entries.end(), isNoProof);
-        bool isEmpty = true;
-        for (auto entry = entries.begin(); entry != proofs; ++entry)
-        {
-            deleteTree(*entry, stop);
-            isEmpty = isEmpty && !fs::exists(fs::symlink_status(*entry, ec));
-        }
-        if (!isEmpty)
-        {
-            return;
-        }
-        std::for_each(proofs, entries.end(),
-                      [&stop](const fs::path& proof) { deleteTree(proof, stop); });
-    }
-    if (stop.requested())
-    {
-        return;
-    }
-    fs::remove(path, ec);
-    if (ec && type == fs::file_type::regular)
-    {
-        // Windows refuses to delete a read-only file.
-        fs::permissions(path, fs::perms::owner_write, fs::perm_options::add, ec);
-        fs::remove(path, ec);
-    }
-}
-
-/// Previous versions whose files were all carried, renamed so that a delete
-/// cut short is never mistaken for a folder to carry from.
-void deleteCarriedInstalls(const fs::path& installDir, const StopSignal& stop)
-{
-    for (const fs::path& folder : numberedFolders(withSuffix(installDir, ".old-done-")))
-    {
-        if (isVestigeFolder(folder) || fs::is_empty(folder))
-        {
-            deleteTree(folder, stop);
-        }
-    }
-}
-
-bool renameToDone(const fs::path& folder, const fs::path& installDir)
-{
-    std::error_code ec;
-    fs::path done;
-    int n = 1;
-    do
-    {
-        done = withSuffix(installDir, ".old-done-" + std::to_string(n++));
-    } while (fs::symlink_status(done, ec).type() != fs::file_type::not_found);
-    fs::rename(folder, done, ec);
-    return !ec;
-}
-
-/// A new folder beside the install for unfinished copies. Its name is one
-/// sweepStaleUpdateFiles() removes, should this process be killed.
-fs::path unfinishedCopiesDir(const fs::path& installDir)
-{
-    std::random_device random;
-    return withSuffix(installDir, ".update-carry-" + std::to_string(random()));
-}
+/// How long to try again where another program holds a file for a moment.
+constexpr std::chrono::milliseconds PATIENCE{1'000};
 
 }  // namespace
 
@@ -203,51 +37,127 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     {
         return;
     }
-    deleteCarriedInstalls(installDir, stop);
-
-    std::vector<std::pair<fs::path, CarryPlan>> carried;
-    const fs::path tempDir = unfinishedCopiesDir(installDir);
-    for (const fs::path& oldDir : previousInstalls(installDir))
+    // The Windows installers copy into `app` file by file, so it can be half-made.
+    // Setup then needs the previous version to go back to.
+    const bool isFromSetup = isInstallersFolder(installDir);
+    // The installer may still fail, and then needs app.old and its mark.
+    if (isFromSetup && isAnotherSetupAtWork(installDir.parent_path(), {}))
     {
-        CarryPlan plan = planCarry(oldDir, installDir, stop);
-        const CarryResult result = carryUserFiles(plan, oldDir, installDir, tempDir, stop);
-        if (result.copied > 0)
+        Logger::info("Vestige's setup is still at work; what it leaves is tidied at the next"
+                     " start");
+        return;
+    }
+    // Before the look at the manifest, which may be one of these files.
+    std::vector<fs::path> notPutBack;
+    for (const fs::path& folder : previousInstalls(installDir))
+    {
+        if (!putBackFiles(folder, installDir, stop))
         {
-            Logger::info("Update: copied " + std::to_string(result.copied)
-                         + " of your files from the previous version's folder, "
-                         + std::to_string(result.keptBeside) + " of them under another name");
-        }
-        if (stop.requested())
-        {
-            break;
-        }
-        if (result.complete)
-        {
-            carried.emplace_back(oldDir, std::move(plan));
-        }
-        else
-        {
-            Logger::warning("Update: the previous version's folder is kept, because not every file"
-                            " in it could be copied; the next start tries again");
+            notPutBack.push_back(folder);
         }
     }
+    if (isFromSetup)
+    {
+        if (!isCompleteInstall(installDir))
+        {
+            Logger::warning("Some of Vestige's own files are missing; run its setup again");
+            return;
+        }
+        // The copy is whole. With the note, a file missing later would make it look cut off.
+        removeNote(installDir);
+    }
+    for (const fs::path& other : unprovenFolders(installDir))
+    {
+        Logger::info("Update: " + nameForLog(other.filename())
+                     + " beside Vestige is not known to be Vestige's, so it is left alone");
+    }
+    deleteDoneFolders(installDir, stop);
+
+    std::vector<CarrySource> sources;
+    for (const fs::path& folder : previousInstalls(installDir))
+    {
+        // What is still to be put back must not go to your-files-from-<n> meanwhile.
+        const bool isPutBack =
+            std::find(notPutBack.begin(), notPutBack.end(), folder) == notPutBack.end();
+        sources.push_back(
+            {folder, isPutBack ? planCarry(folder, installDir, stop) : CarryPlan()});
+    }
+    const fs::path tempDir = unfinishedCopiesDir(installDir);
+    const CarryResult result = carryUserFiles(sources, installDir, tempDir, stop);
     std::error_code ec;
     fs::remove_all(tempDir, ec);
+    if (result.copied > 0)
+    {
+        Logger::info("Update: copied " + std::to_string(result.copied)
+                     + " of your files from the previous version");
+    }
+    // Setup's helper may have copied them, where the user could not see it. Said
+    // until the old folder goes, so once for a Vestige that runs that long.
+    if (result.keptBeside > 0)
+    {
+        Logger::warning("Update: " + std::to_string(result.keptBeside)
+                        + " file(s) you made or changed did not replace the ones now in use. Yours"
+                          " are in the folders your-files-from-1 and on, in the Vestige folder");
+    }
+    if (isFromSetup && !stop.requested())
+    {
+        clearSetAsideMark(installDir.parent_path(), PATIENCE);
+    }
 
-    if (carried.empty() || !stop.waitFor(watchTime))
+    const auto isIncomplete = [](const CarrySource& source) { return !source.hasArrived; };
+    const auto kept = std::remove_if(sources.begin(), sources.end(), isIncomplete);
+    if (kept != sources.end() && !stop.requested())
+    {
+        Logger::warning("Update: a previous version's folder is kept, because not every file"
+                        " in it could be copied; the next start tries again");
+    }
+    sources.erase(kept, sources.end());
+    if (sources.empty() || !stop.waitFor(watchTime))
     {
         return;
     }
-    for (const auto& [oldDir, plan] : carried)
+    for (const CarrySource& source : sources)
     {
-        carryLinks(plan, oldDir, installDir);
-        if (!renameToDone(oldDir, installDir))
+        if (!moveLinks(source, installDir))
+        {
+            // The link waits there for the next start. The files go: they would bring
+            // back what the user has since deleted.
+            noteAsVestiges(source.folder);
+            deleteTree(source.folder, stop, Links::Keep);
+        }
+        else if (!renameToDone(source.folder, installDir, PATIENCE))
         {
             Logger::warning("Update: the previous version's folder is in use; the next start"
                             " deletes it");
         }
     }
-    deleteCarriedInstalls(installDir, stop);
+    deleteDoneFolders(installDir, stop);
+}
+
+void putBackAtStart(InstallKind kind, const fs::path& installDir,
+                    const std::function<void()>& openLog)
+{
+    const fs::path old = withSuffix(installDir, ".old");
+    if (kind != InstallKind::WindowsZip || !isLeftByGoingBack(old)
+        || (isInstallersFolder(installDir) && isAnotherSetupAtWork(installDir.parent_path(), {})))
+    {
+        return;
+    }
+    // Nothing here may keep Vestige from starting: without this it may still work.
+    try
+    {
+        openLog();
+        if (!putBackFiles(old, installDir, StopSignal()))
+        {
+            Logger::warning("Update: some of Vestige's own files are still in "
+                            + nameForLog(old.filename())
+                            + ", because another program has a file open; the next start tries again");
+        }
+    }
+    catch (const std::exception& e)
+    {
+        Logger::warning(std::string("Update: putting files back stopped early: ") + e.what());
+    }
 }
 
 UpdateCleanup::UpdateCleanup(InstallKind kind, fs::path installDir, fs::path appimagePath,
