@@ -55,6 +55,11 @@ version that has one.
   cancel it, the version you had is still there (part of 3D_E-S0803).
 - **Fixed**: the Windows downloads now bring Microsoft's C++ runtime, so the
   "missing vcruntime140.dll" error is gone (part of 3D_E-S0803).
+- **Added**: Vestige for Windows also comes as an `.msi`, for those who prefer
+  Windows Installer packages. It installs for you only, needs no administrator
+  rights, and keeps your files when you upgrade, repair or uninstall. It is in
+  English. It does not update itself: Vestige tells you of a new version and opens
+  the download page (part of 3D_E-S0803).
 
 ### 2026-12-30 Added — a scene remembers its colour look
 

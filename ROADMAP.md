@@ -30492,6 +30492,15 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
   and unexplained: starting a second setup while the first asks "Exit
   Setup?" can show an access violation; no file is harmed (spec section
   6).
+  2026-12-30: slice 3, the .msi, is in main (6feb3268): WiX 7.0.1 built
+  from its own source without the agreement check. Two independent
+  reviews, all findings fixed or named in the spec; 241 scenario checks
+  passed on Windows 10 for each kind, as an ordinary user and as an
+  administrator. The workflow steps of the setup .exe passed on GitHub
+  (run 52806159183). Left before this closes: the .msi steps green on
+  GitHub, a contrast theme and a screen reader on real Windows, the
+  wizard on Windows with large letters, and a setup copy updating itself
+  to the next release.
   Kind: implement.
 
 - 📋 [3D_E-S0804] **Linux AppImage or Flatpak packaging**
