@@ -396,7 +396,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady state.
 
 ## 12. Accessibility
 
-`engine/audio` is **the highest-stakes accessibility surface in the engine** — for partially-sighted users (per project memory) and Deaf / hard-of-hearing users, audio output and audio-cue substitution are the difference between a navigable product and an unusable one. Phase 10.7 designed the integration; this section enumerates the contract.
+`engine/audio` is **the highest-stakes accessibility surface in the engine** — for partially-sighted users and Deaf / hard-of-hearing users, audio output and audio-cue substitution are the difference between a navigable product and an unusable one. Phase 10.7 designed the integration; this section enumerates the contract.
 
 **Separate buses (Game Accessibility Guideline + Xbox Accessibility Guideline 105):**
 

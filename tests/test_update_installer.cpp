@@ -382,7 +382,10 @@ TEST(UpdateRelaunch, WindowsArgumentsAreQuotedToReadBackTheSame_1549)
     const std::vector<std::wstring> arguments = {
         L"--assets", L"C:\\my maps\\", L"", L"say \"hi\"", L"a\\\"b", L"C:\\x\\y"};
     const std::wstring line = joinWindowsArguments(arguments);
-    EXPECT_EQ(line, LR"("--assets" "C:\my maps\\" "" "say \"hi\"" "a\\\"b" "C:\x\y")");
+    // Not inside the macro: Visual Studio 2022 garbles a raw string there that
+    // holds both quotes and backslashes.
+    const std::wstring expected = LR"("--assets" "C:\my maps\\" "" "say \"hi\"" "a\\\"b" "C:\x\y")";
+    EXPECT_EQ(line, expected);
 #ifdef _WIN32
     int count = 0;
     wchar_t** read = CommandLineToArgvW((L"vestige.exe " + line).c_str(), &count);

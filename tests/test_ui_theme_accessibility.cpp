@@ -294,7 +294,7 @@ TEST(UISystemTheme, TogglingReducedMotionOffRestoresTransitionDuration)
 // walnut-ink background — below WCAG 1.4.11's 3:1 bar for non-text UI
 // components. `textDisabled` at #5C5447 gives ~2.4:1 against the same
 // background — below the 4.5:1 threshold the ROADMAP targets for
-// comfort on the partially-sighted primary user. Plumbline has the same
+// comfort for people with low vision. Plumbline has the same
 // shape with different numerics. High-contrast mode must clear WCAG 2.2
 // AAA (>= 7:1) since it exists specifically to serve the strongest
 // accessibility tier.

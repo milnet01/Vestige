@@ -107,7 +107,7 @@ Compared five options: **ImGuiFileDialog** (aiekick, MIT, ~1,500 stars, most fea
 - **Unreal (Ctrl+W):** Applies automatic ~10-unit offset.
 - **Naming:** Unity uses `Object (1)`, Blender uses `Object.001`, Unreal uses `Object2`.
 
-**Decision:** Duplicate at same position with small X offset (+0.5m) to avoid exact overlap while keeping it visible. Use `Object (1)` naming convention (Unity style — most readable for our user).
+**Decision:** Duplicate at same position with small X offset (+0.5m) to avoid exact overlap while keeping it visible. Use `Object (1)` naming convention (Unity style — most readable for people with low vision).
 
 ### Visibility & Locking (Blender, Unity, Unreal)
 

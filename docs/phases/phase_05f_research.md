@@ -392,7 +392,7 @@ clipper.End();
 
 ### 5.3 Accessibility Considerations
 
-Since the Vestige user is partially sighted:
+For people with low vision:
 - Colors alone must not be the only indicator -- also prepend level tags like `[WARN]`, `[ERROR]`.
 - Ensure sufficient contrast against the dark background.
 - Consider making the Fatal level use a colored background (not just text color) for maximum visibility.

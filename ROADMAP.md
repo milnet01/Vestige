@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1850 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1853 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -2687,7 +2687,27 @@ Small, isolated fixes with no upstream dependencies. Every downstream slice bene
 - ✅ [3D_E-S0142] **F10. `SystemRegistry::initializeAll` partial-init cleanup: on failure of system N, shutdown the initialized 0..N-1 prefix in reverse before returning false. Prevents GL/AL/Jolt resource leak through destructor-only cleanup. Shipped 2026-04-24 (red `bd6ebe8`, green `840c651`). `initializeAll()` now tracks a local `initializedCount` of systems that returned true from `initialize()`; on the first failure a reverse loop over `[0, initializedCount)` calls `shutdown()` + `setActive(false)` on each and logs `SystemRegistry: rolling back 'Name'` before returning false. System N itself gets no `shutdown()` — its `initialize()` returned false, meaning the resource contract was never established (matches the existing single-system convention so subsystems don't need shutdown-without-init defensiveness). `m_initialized` stays false on the failure path so a subsequent `shutdownAll()` remains a clean no-op; `clear()` still runs destructors exactly once. Five RED tests in `tests/test_system_registry.cpp` — three of them (`...ShutsDownPrefixInReverseOnFailure_F10`, `...ShutsDownEveryPrecedingOnFailure_F10`, `...FailureDeactivatesPrefix_F10`) fail on shipping code; the other two (`...FailureOnFirstSystemShutsDownNothing_F10`, `...FailureLeavesRegistryReInitable_F10`) pass as-is and pin the invariants. Net +19 / -0 lines in one file; 2791 / 2791 pass (1 pre-existing skip unchanged; +5 new tests vs. F9).**
   Kind: implement.
 
-- ✅ [3D_E-S0143] **F11. "Max strobe Hz" slider honesty at `settings_editor_panel.cpp:516` — drop slider max to `3.0f` OR render "Capped at WCAG 2.2 SC 2.3.1 ceiling of 3 Hz in safe mode" helper text. Current UI persists 7.00 while F5 enforces 3.0 — partially-sighted user is being lied to. Shipped 2026-04-24 (red `c6db868`, green `5d52006`). `SettingsEditorPanel::SAFE_MODE_STROBE_HZ_SLIDER_MAX` added to the panel header and initialised to `WCAG_MAX_STROBE_HZ` (3.0 Hz, per WCAG 2.2 SC 2.3.1 "Three Flashes or Below Threshold"); slider call at `settings_editor_panel.cpp:516` refactored to consume the constant so the panel header and the runtime clamp in `PhotosensitiveSafety::clampStrobeHz` now share one source of truth. Safe-mode slider values above 3 Hz that were previously persisted and silently discarded are no longer reachable. Settings-schema `validate()` still clamps the persisted field to `[0, 30]` — F11 closes the narrower "what can the safe-mode UI offer" gap which is strictly tighter. Two RED tests in `tests/test_settings.cpp` (`SafeModeStrobeSliderMaxEqualsWcagCeiling_F11`, `SafeModeStrobeSliderMaxIs3Hz_F11`) both failed at runtime on the deliberately-encoded 10.0 lie; both pass post-fix. Net +3 / -1 lines in one header; 2793/2793 pass (1 pre-existing skip unchanged; +2 new tests vs. F10). Slice 1 status post-F11: 11 of 12 shipped (F12 remains). Next: Slice 2 (Phase 10.7 completion) — Slice 1 can close alongside in parallel.**
+- ✅ [3D_E-S0143] **F11. "Max strobe Hz" slider honesty at `settings_editor_panel.cpp:516` — drop slider max to `3.0f` OR render "Capped at WCAG 2.2 SC 2.3.1 ceiling of 3 Hz in safe mode" helper text.**
+  Current UI persists 7.00 while F5 enforces 3.0 — people with low
+  vision are being lied to. Shipped 2026-04-24 (red `c6db868`, green
+  `5d52006`). `SettingsEditorPanel::SAFE_MODE_STROBE_HZ_SLIDER_MAX`
+  added to the panel header and initialised to `WCAG_MAX_STROBE_HZ` (3.0
+  Hz, per WCAG 2.2 SC 2.3.1 "Three Flashes or Below Threshold"); slider
+  call at `settings_editor_panel.cpp:516` refactored to consume the
+  constant so the panel header and the runtime clamp in
+  `PhotosensitiveSafety::clampStrobeHz` now share one source of truth.
+  Safe-mode slider values above 3 Hz that were previously persisted and
+  silently discarded are no longer reachable. Settings-schema
+  `validate()` still clamps the persisted field to `[0, 30]` — F11
+  closes the narrower "what can the safe-mode UI offer" gap which is
+  strictly tighter. Two RED tests in `tests/test_settings.cpp`
+  (`SafeModeStrobeSliderMaxEqualsWcagCeiling_F11`,
+  `SafeModeStrobeSliderMaxIs3Hz_F11`) both failed at runtime on the
+  deliberately-encoded 10.0 lie; both pass post-fix. Net +3 / -1 lines
+  in one header; 2793/2793 pass (1 pre-existing skip unchanged; +2 new
+  tests vs. F10). Slice 1 status post-F11: 11 of 12 shipped (F12
+  remains). Next: Slice 2 (Phase 10.7 completion) — Slice 1 can close
+  alongside in parallel.
   Kind: implement.
 
 - ✅ [3D_E-S0144] **F12. Close `entity_serializer` component-registry gap (~18 unregistered types: `ClothComponent`, `RigidBody`, `BreakableComponent`, `CameraComponent`, `SkeletonAnimator`, `TilemapComponent`, 2D physics/camera/sprite components, `InteractableComponent`, `PressurePlateComponent`, `GPUParticleEmitter`, `FacialAnimator`, `TweenManager`, `LipSyncPlayer`, `NavAgentComponent`, `CameraMode`). Either register via F3's registry OR emit a loud save-time warning for entities owning unregistered components. F3 registered 8; reality has ~26. Silent data-loss round-tripping save→load today. Shipped 2026-04-24. Took the warning path — registering 18 new round-trip implementations in one slice multiplies bug surface, while the drop-detection is a 16-line addition to `serializeEntity` that makes every silent-drop loud without touching any component. `serializeEntity` now counts registry hits while walking the `ComponentSerializerRegistry`; when `Entity::getComponentTypeIds().size()` exceeds that hit count, it emits `Logger::warning("EntitySerializer: entity '<name>' has N component(s) whose type is not registered with ComponentSerializerRegistry — silently dropped from the serialised output. Register via ComponentSerializerRegistry::instance().registerEntry(...) or relocate to engine/experimental/.")`. The warning names the entity and the drop count so an operator reviewing saves can tell "1 dropped on HeroRig" from "3 dropped on WaterfallEmitter" at a glance. Individual component types migrate into the registry in their own slices (CameraMode already deferred to Slice 10; `RigidBody` / `ClothComponent` gated on their owning systems' own remediation slices). Tests: 4 new `EntitySerializerUnregisteredComponentWarning.*` in `test_entity_serializer_registry.cpp` using two test-local `Component` subclasses (`UnregisteredTestComponent`, `OtherUnregisteredTestComponent`) the registry never knows about; 3 failed at runtime on shipping code (single-unregistered warns, multi-unregistered warns with count, two-entities each warn independently); 1 passed vacuously (registered-only silent case). 2866/2867 pass; +4 vs P8's 2862 (1 pre-existing skip unchanged). Scope boundary: the warning names the entity but not the component types — detection is count-based, not name-based, because `Component` has no `getTypeName()` virtual today. Adding that would force a 26-subclass override patch for marginal warning-text improvement; the entity name + drop count is sufficient for operators to locate the affected scene and identify the missing component types via `getComponentTypeIds()` in a debugger. Child entities are checked as they're recursed into `serializeEntity`, so a parent with zero unregistered components doesn't mask a child that has some. Slice 1 complete — F1…F12 all shipped.**
@@ -2747,7 +2767,26 @@ Crash vectors + accessibility claims that passed tests but leak to real users.
 - ✅ [3D_E-S0160] **S8. `NavMeshQuery::findPath` surfaces `DT_PARTIAL_RESULT` (tuple return or out-param). Agents currently arrive silently 20m short of unreachable targets; AI has no hook to re-plan or notify. Shipped 2026-04-24. Introduced `PathResult { waypoints, partial }` + `findPathWithStatus(start, end)` overload in `nav_mesh_query.h/.cpp`. Existing `findPath` forwards to the new overload and drops the flag — `NavigationSystem::findPath` call site unchanged. Bit-extraction lives in `detail::isPartialPathStatus(dtStatus)`, exposed so the Detour-status-to-bool translation is unit-testable without building a live Recast/Detour nav mesh. The helper treats `DT_FAILURE` as dominant: a failed query never reports partial even if the partial bit is incidentally set (failure means no waypoints at all, and "partial path" semantically requires a valid-but-short path). 8 new tests in `tests/test_nav_mesh_query.cpp`: 5 `NavMeshPartialStatus.*` pin the helper (success-without-partial, success-with-partial, failure-with-partial, success-with-DT_OUT_OF_NODES, bare-partial-without-success); 3 `NavMeshQueryWithStatus.*` pin the uninitialised-query contract + legacy overload backward-compat. 2890/2891 pass post-fix.**
   Kind: implement.
 
-- ✅ [3D_E-S0161] **S9. `UITheme` default contrast — bump `textDisabled` and `panelStroke` defaults to satisfy WCAG 1.4.11 (3:1 non-text) and 1.4.3 (4.5:1 text-disabled comfort). Current Vellum `panelStroke` alpha 0.22 yields ≈1.8:1 over base. Load-bearing for partially-sighted primary user. Shipped 2026-04-24. Introduced `Vestige::ui_contrast::` free-function namespace with `relativeLuminance`, `contrastRatio`, `compositeOver` — pure-math WCAG 2.2 helpers so palette correctness is arithmetically verifiable in CI rather than "by eye". Vellum `textDisabled` (0.361, 0.329, 0.278) → (0.560, 0.520, 0.440), contrast 2.4 → 4.84:1; `panelStroke.a` 0.22 → 0.48, composited contrast 1.6 → 3.23:1; `panelStrokeStrong.a` 0.48 → 0.72 to preserve the hover-vs-rest distinction post-bump. Plumbline `textDisabled` (0.290, 0.282, 0.271) → (0.570, 0.550, 0.520), contrast 2.1 → 5.82:1; `panelStroke.a` 0.12 → 0.45, composited 1.3 → 3.96:1; strong 0.36 → 0.68. High-contrast register already passed; now pinned. Visible design shift (panel borders are plainly visible rather than decorative hairlines) — intentional per the partially-sighted-primary-user priority. 16 new tests (8 `UIContrast.*` helper-math: luminance endpoints, black-on-white=21, symmetry, composite alpha-0/-1/-half; 8 `UIThemeContrast.*` palette-WCAG across Vellum + Plumbline + HighContrast, plus the hover-louder-than-rest invariant on both registers). 2906/2907 pass post-fix.**
+- ✅ [3D_E-S0161] **S9. `UITheme` default contrast — bump `textDisabled` and `panelStroke` defaults to satisfy WCAG 1.4.11 (3:1 non-text) and 1.4.3 (4.5:1 text-disabled comfort).**
+  Current Vellum `panelStroke` alpha 0.22 yields ≈1.8:1 over base.
+  Load-bearing for people with low vision. Shipped 2026-04-24.
+  Introduced `Vestige::ui_contrast::` free-function namespace with
+  `relativeLuminance`, `contrastRatio`, `compositeOver` — pure-math WCAG
+  2.2 helpers so palette correctness is arithmetically verifiable in CI
+  rather than "by eye". Vellum `textDisabled` (0.361, 0.329, 0.278) →
+  (0.560, 0.520, 0.440), contrast 2.4 → 4.84:1; `panelStroke.a` 0.22 →
+  0.48, composited contrast 1.6 → 3.23:1; `panelStrokeStrong.a` 0.48 →
+  0.72 to preserve the hover-vs-rest distinction post-bump. Plumbline
+  `textDisabled` (0.290, 0.282, 0.271) → (0.570, 0.550, 0.520), contrast
+  2.1 → 5.82:1; `panelStroke.a` 0.12 → 0.45, composited 1.3 → 3.96:1;
+  strong 0.36 → 0.68. High-contrast register already passed; now pinned.
+  Visible design shift (panel borders are plainly visible rather than
+  decorative hairlines) — intentional, so that people with low vision
+  can see them. 16 new tests (8 `UIContrast.*` helper-math: luminance
+  endpoints, black-on-white=21, symmetry, composite alpha-0/-1/-half; 8
+  `UIThemeContrast.*` palette-WCAG across Vellum + Plumbline +
+  HighContrast, plus the hover-louder-than-rest invariant on both
+  registers). 2906/2907 pass post-fix.
   Kind: implement.
 
 ##### Slice 4: Rendering correctness
@@ -25943,6 +25982,59 @@ until every batch is done.
   Priority: 4 — two clicks put it back.
   Lanes: tools, formula.
 
+- 📋 [3D_E-1851] **The local Windows check uses the same compiler version as GitHub's.**
+  Where: scripts/local-ci.sh, .github/workflows/ci.yml.
+  What: on 2026-12-29 the local Windows build passed and GitHub's failed. Here
+  MSVC is 14.51, on GitHub's runner 14.44, which garbles a raw string with
+  quotes and backslashes inside a test macro.
+  Fix: move GitHub's job to a runner with the compiler we use here, or build
+  here with GitHub's.
+  Done when: both name the same MSVC toolset version, and the local check says
+  so when they differ.
+  **Layman:** A Windows build can pass on this computer and still fail on GitHub, because the two use different versions of Microsoft's compiler.
+  Kind: test.
+  Source: in-session-2026-12-29.
+  Priority: 3 — each miss costs a second full check and a red main.
+  Lanes: ci.
+
+- 🚧 [3D_E-1852] **The ready-made 2D games: a shorter jump, a full-width shooter, a camera that stays in the level.**
+  Chosen by the user on 2026-12-29:
+  - Side-scroller: a full jump takes about 1.7 s, not 2.4 s, at the same height.
+  - Shoot-'em-up: the ship uses the full width of the picture, not the middle 56 %.
+  - Side-scroller: the camera stops at the level's ends.
+  Scenes people already made play as before.
+  Branch lane-1229e-twod.
+  Done when: a test measures each by stepping the game.
+  State 2026-12-29: the jump is done and in main. The other two have no code yet.
+  Plan for them:
+  - `stepScene2D` gets the picture's aspect ratio (0 = unknown, no view limit); the
+    engine passes the renderer's width and height.
+  - Both are new saved fields, off by default and set only by the templates, in
+    clone() and in scene_component_serializers.cpp.
+  - Camera: `keepViewInBoundsX` on Camera2DComponent; a level narrower than the
+    picture is centred. Apply it after the follow step and in findCamera2DView.
+  - Ship: `useViewWidth` and a side margin of 0.5 on ShmupController2DComponent.
+  - To settle: the star backdrop is 40 wide, so at 32:9 the ship would fly past it.
+  **Layman:** The two ready-made 2D games feel less floaty, use the whole screen and no longer show the emptiness past the level.
+  Kind: enhancement.
+  Source: user-decision-2026-12-29.
+  Priority: 3 — the user's choice, small.
+  Lanes: scene, 2d.
+
+- 📋 [3D_E-1853] **A few single frames of the meadow flight take longer than 16.667 ms.**
+  Measured 2026-12-29 on a quiet machine, Release, 1080p, after the system
+  updates: every second held 60 FPS (the slowest averaged about 121), but 1 frame
+  in run 1 (17.8 ms) and 3 in run 2 (longest 37.5 ms) were late.
+  Guesses, not proven: run 1 had an empty shader cache; in run 2 every CPU part of
+  the longest frame was slow at once, as if another program took the processor.
+  Next: four warm runs on a quiet machine. Late frames again mean a fault of ours.
+  Done when: four warm runs have no late frame, or the cause is found and fixed.
+  **Layman:** Now and then one picture comes a little late during the test flight. Find out if that is Vestige or the computer.
+  Kind: investigate.
+  Source: measured-2026-12-29.
+  Priority: 2 — the 60 FPS rule counts single frames.
+  Lanes: renderer, performance.
+
 ## 0.3.0 — An editor a builder can use
 
 Breaks: the scene format. Editor work changes what a scene stores.
@@ -29047,6 +29139,8 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   docs/specs/3D_E-1807-resolution-and-upscaling.md. Slice 1 is better
   enlarging (FSR 1). One question is with the user: on a screen above
   1080p, should the default be fast (recommended) or sharpest?
+  Decided by the user, 2026-12-29: on a screen sharper than full HD a game draws
+  in full HD and enlarges the picture by default. Players can choose native.
   **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
   Kind: feature.
   Source: user-request-2026-12-28.
@@ -30312,6 +30406,8 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
   its fee agreement does not apply. Before relying on that build: take out its
   agreement check, and make sure the build fetches no ready-made WiX program.
   Its licence (MS-RL) asks us to offer the source of every WiX file we ship.
+  State 2026-12-29: spec and slice 1 (the helper program that protects the user's
+  files) are on branch lane-1229c-inst, not in main. Next is slice 2, the .exe.
   Kind: implement.
 
 - 📋 [3D_E-S0804] **Linux AppImage or Flatpak packaging**
@@ -31103,6 +31199,15 @@ Biblical rendition of the Tabernacle as described in Exodus 25-40.
   same event gives different reactions by personality and that a memory is
   told on and fades, and the user has watched it and judged whether it feels
   alive. Then decide whether to grow it.
+  State 2026-12-29, not in main. Branch lane-1229d-npc (ab0413a5): `--street-demo`
+  shows walking figures to be timed; tested, not yet timed on a quiet machine.
+  Branch lane-1229d-npc-wip (062a96b1): people walk the navmesh with Detour's
+  crowd module; do not merge, 4 tests fail. The main one: twenty people going one
+  way through a 1.2 m doorway never all arrive, cause unknown. Next step: print
+  the walkers that have not arrived at the end of NavCrowdTest.TwentyGetThroughADoorway.
+  Open: the walking component is not saved in scenes, so after Play stops people
+  stand still on the next Play; saving it changes the scene format and belongs in
+  the spec that step 3 needs.
   **Layman:** A small test street where five kinds of people see the same event and react differently, remember it, and tell each other.
   Kind: implement.
   Source: user-request-2026-12-29.
