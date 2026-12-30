@@ -6,17 +6,23 @@ WiX is built without its fee agreement (3D_E-S0803).
 
 Run: python3 -I tests/test_msi_files.py
 """
+import contextlib
+import hashlib
+import io
 import pathlib
 import re
 import sys
 import tempfile
 import unittest
+import urllib.error
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import build_windows_msi  # noqa: E402  (their folder is added above)
+import build_wix  # noqa: E402
 import write_msi_files as msi  # noqa: E402
 
 OURS = ROOT / "packaging" / "windows" / "wix"
@@ -142,6 +148,49 @@ class MicrosoftsRules(unittest.TestCase):
             self.assertIn("ICE30", build_windows_msi.rules_left_out(stage))
 
 
+def write_what_a_patch_expects(patch, folder):
+    """The files a patch changes, as far as its text shows them; the rest is filled up."""
+    files, lines = {}, None
+    for line in patch.splitlines():
+        if line.startswith("--- "):
+            lines = files.setdefault(line[4:].split("\t")[0].removeprefix("a/"), [])
+        elif line.startswith("@@ "):
+            start = int(re.match(r"@@ -(\d+)", line)[1])
+            lines += [f"filler {n}" for n in range(len(lines) + 1, start)]
+        elif line.startswith((" ", "-")) and lines is not None:
+            lines.append(line[1:])
+    for name, lines in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes("\n".join([*lines, "the end", ""]).encode("utf-8"))
+
+
+class Downloads(unittest.TestCase):
+    DATA = b"what was asked for"
+    HASH = hashlib.sha256(DATA).hexdigest()
+
+    def fetch(self, *answers):
+        """fetch() with these answers of the network, one for each try; how many it used."""
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(build_wix.urllib.request, "urlopen", side_effect=answers) as asked, \
+                mock.patch("time.sleep"), contextlib.redirect_stdout(io.StringIO()):
+            to = pathlib.Path(folder) / "file"
+            build_wix.fetch("https://example.invalid/file", self.HASH, to)
+            self.assertEqual(to.read_bytes(), self.DATA)
+        self.assertTrue(all(call.kwargs.get("timeout") for call in asked.call_args_list))
+        return asked.call_count
+
+    def test_a_fault_of_the_network_is_tried_again(self):
+        self.assertEqual(self.fetch(urllib.error.URLError("no route"), TimeoutError(), io.BytesIO(self.DATA)), 3)
+
+    def test_it_gives_up_in_the_end(self):
+        with self.assertRaises(SystemExit):
+            self.fetch(*[urllib.error.URLError("no route")] * 20)
+
+    def test_other_bytes_stop_the_build_at_once(self):
+        with self.assertRaisesRegex(SystemExit, "sha256"):
+            self.fetch(io.BytesIO(b"something else"), io.BytesIO(self.DATA))
+
+
 class NoAgreement(unittest.TestCase):
     """WiX's makers ask a fee for what they built. We use their source, and accept nothing."""
 
@@ -155,6 +204,25 @@ class NoAgreement(unittest.TestCase):
                  # The patch takes such lines out.
                  if accepts.search(line) and not (path.suffix == ".patch" and line.startswith("-"))]
         self.assertEqual(found, [])
+
+    def test_the_patch_applies_whatever_line_ends_a_checkout_gave_it(self):
+        ours = (OURS / "no-fee-agreement.patch").read_bytes().replace(b"\r\n", b"\n")
+        with tempfile.TemporaryDirectory() as folder:
+            temp = pathlib.Path(folder)
+            for name, patch in (("lf", ours), ("crlf", ours.replace(b"\n", b"\r\n"))):
+                source = temp / name
+                write_what_a_patch_expects(ours.decode("utf-8"), source)
+                eula = source / "src/wix/WixToolset.Core/CommandLine/EulaCommand.cs"
+                eula.parent.mkdir(parents=True, exist_ok=True)
+                eula.touch()
+                (temp / "no-fee-agreement.patch").write_bytes(patch)
+                with mock.patch.object(build_wix, "OURS", temp):
+                    build_wix.take_out_the_agreement(source)
+                self.assertNotIn("RequiresEulaAcceptance", "".join(
+                    p.read_text(encoding="utf-8") for p in source.rglob("*.cs")))
+
+    def test_git_leaves_the_patch_as_it_is(self):
+        self.assertIn("*.patch -text", (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines())
 
     def test_the_build_names_no_package_and_no_place_to_get_one(self):
         project = (OURS / "wix.csproj").read_text(encoding="utf-8")

@@ -5,6 +5,9 @@ built, under an agreement that nobody here has accepted. Programs built from the
 need no agreement, so `scripts/build_wix.py` compiles WiX 7.0.1 from its source, and uses
 nothing ready-made from WiX's makers: no tool, NuGet package or extension.
 
+One file in that source is used as it came: `darice.cub`, Microsoft's rules for a package,
+with which `wix msi validate` checks the finished `.msi`. Nothing of it is shipped.
+
 - `no-fee-agreement.patch` takes the question for that agreement out of WiX's source,
   and the parts we do not build. It contains WiX's code, so it is under WiX's licence,
   `LICENSE-MS-RL.txt`, © .NET Foundation and contributors.

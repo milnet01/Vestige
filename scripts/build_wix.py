@@ -21,12 +21,14 @@ Microsoft's compiler from msvc-wine (MSVC_WINE_BIN, default ~/tools/msvc-wine/ms
 Nothing is installed.
 """
 import hashlib
+import http.client
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 import zipfile
 
@@ -52,9 +54,21 @@ def fail(why: str) -> SystemExit:
 
 
 def fetch(url: str, sha256: str, to: pathlib.Path) -> None:
-    print(f"fetching {url}", flush=True)
-    with urllib.request.urlopen(url) as answer, open(to, "wb") as out:  # noqa: S310 (both https URLs are above)
-        shutil.copyfileobj(answer, out)
+    """Download it. A fault of the network is tried again; other bytes than those asked for
+    stop the build at once, as they would come again."""
+    for wait in (5, 20, 60, None):
+        print(f"fetching {url}", flush=True)
+        try:
+            # The time limit is for each wait on the network, not for the whole download.
+            with (urllib.request.urlopen(url, timeout=60) as answer,  # noqa: S310 (both https URLs are above)
+                  open(to, "wb") as out):
+                shutil.copyfileobj(answer, out)
+            break
+        except (OSError, http.client.HTTPException) as error:
+            if wait is None:
+                raise fail(f"{url} could not be fetched: {error}") from error
+            print(f"  {error}; again in {wait} seconds", flush=True)
+            time.sleep(wait)
     with open(to, "rb") as data:
         found = hashlib.file_digest(data, "sha256").hexdigest()
     if found != sha256:
@@ -78,8 +92,11 @@ def unpack_source(archive: pathlib.Path, source: pathlib.Path) -> None:
 def take_out_the_agreement(source: pathlib.Path) -> None:
     # Without a repository above it, git takes the folder as it is.
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(source.parent))
-    subprocess.run(["git", "apply", "-p1", str(OURS / "no-fee-agreement.patch")],
-                   cwd=source, env=env, check=True)
+    # WiX's source has the line ends of its archive. The patch may have got others from a
+    # checkout on Windows, and git would then not find the lines it is to change.
+    patch = (OURS / "no-fee-agreement.patch").read_bytes().replace(b"\r\n", b"\n")
+    subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "-p1", "-"],
+                   input=patch, cwd=source, env=env, check=True)
     (source / "src/wix/WixToolset.Core/CommandLine/EulaCommand.cs").unlink()
 
 
