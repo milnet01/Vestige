@@ -25,13 +25,13 @@ namespace Vestige
 /// transform — there is no duplicate position field. Unlike a reverb zone
 /// (which is authored by hand), a probe carries a **baked** impulse response:
 /// the offline image-source baker (B2/B3) walks the static geometry, computes
-/// the room's echo at this point, and writes a `.wav` sidecar whose path lands
-/// in `bakedIrPath`. At runtime (B4) `ReverbSystem` picks the probe the listener is at
+/// the room's echo at this point, and writes a `.wav` that the bake's index beside
+/// the scene names, with this place. At runtime (B4) `ReverbSystem` picks the probe the listener is at
 /// (`acousticProbeIndexAt`) and convolves its baked IR, preferring it over any authored zone.
 ///
 /// The probe's reach is a scalar `influenceRadius` (a deliberate simplification
 /// of `LightProbe`'s influence AABB — probes are point-like), used later by the
-/// runtime blend. Baking has not run until `bakedIrPath` is non-empty.
+/// runtime blend. `ReverbSystem::bakedProbeAt` tells whether a probe is baked.
 class AcousticProbeComponent : public Component
 {
 public:
@@ -41,8 +41,7 @@ public:
     ///        it, a nearer probe (or an authored zone) wins.
     float influenceRadius = 10.0f;
 
-    /// @brief Baked impulse-response path (relative, sandbox-validated on load),
-    ///        written by the offline baker (B3). Empty ⇒ not yet baked.
+    /// @brief Kept with the scene, and read by nothing: the bake does not set it.
     std::string bakedIrPath;
 
     /// @brief Deep copy (config only — no engine/AL state to duplicate).

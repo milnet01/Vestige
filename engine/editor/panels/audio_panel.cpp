@@ -34,6 +34,7 @@
 #include <implot.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -670,10 +671,14 @@ void AudioPanel::drawZonesTab(Scene* scene)
                 ImGui::SliderFloat("Influence radius", &probe->influenceRadius,
                                    0.1f, 100.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
             });
-            // Baked IR path is written by the bake, not hand-edited — show it.
-            ImGui::Text("Baked IR: %s",
-                        probe->bakedIrPath.empty() ? "(not baked)"
-                                                   : probe->bakedIrPath.c_str());
+            // A bake writes its index, not the scene, so the system that reads
+            // the index knows. A probe moved since the bake is not in it.
+            const LoadedAcousticProbe* baked = m_reverbSystem != nullptr
+                ? m_reverbSystem->bakedProbeAt(selected->getWorldPosition()) : nullptr;
+            const std::string irFile =
+                baked != nullptr ? std::filesystem::path(baked->irPath).filename().string()
+                                 : std::string("(not baked)");
+            ImGui::Text("Baked IR: %s", irFile.c_str());
             if (ImGui::Button("Remove acoustic probe"))
             {
                 removeAcousticProbe(*scene, m_selectedAcousticProbeEntity);
