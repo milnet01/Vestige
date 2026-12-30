@@ -31227,15 +31227,12 @@ Biblical rendition of the Tabernacle as described in Exodus 25-40.
   same event gives different reactions by personality and that a memory is
   told on and fades, and the user has watched it and judged whether it feels
   alive. Then decide whether to grow it.
-  State 2026-12-29, not in main. Branch lane-1229d-npc (ab0413a5): `--street-demo`
-  shows walking figures to be timed; tested, not yet timed on a quiet machine.
-  Branch lane-1229d-npc-wip (062a96b1): people walk the navmesh with Detour's
-  crowd module; do not merge, 4 tests fail. The main one: twenty people going one
-  way through a 1.2 m doorway never all arrive, cause unknown. Next step: print
-  the walkers that have not arrived at the end of NavCrowdTest.TwentyGetThroughADoorway.
-  Open: the walking component is not saved in scenes, so after Play stops people
-  stand still on the next Play; saving it changes the scene format and belongs in
-  the spec that step 3 needs.
+  State 2026-12-30: the walking is in main. Characters with a Nav Agent component
+  walk the navmesh with Detour's crowd module, round each other and the player,
+  and scenes keep their rounds. Left of this step: personalities, memory and the
+  event, which need a spec first; the speed on a quiet machine (20 walkers took 87
+  to 102 us on a busy one, budget 100); figures of people, as the stand-in is a
+  creature with a tail.
   **Layman:** A small test street where five kinds of people see the same event and react differently, remember it, and tell each other.
   Kind: implement.
   Source: user-request-2026-12-29.

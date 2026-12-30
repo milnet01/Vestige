@@ -32,6 +32,18 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-30 Added — characters that walk to places
+
+- **Added**: characters can walk to places over the navmesh, the map of where one
+  can walk. They step round each other and round the player, and one that is held
+  up in a doorway or a crowd squeezes past. The figures of the market street
+  (`--street-demo`) do so now (part of 3D_E-1843).
+- **Added**: a Nav Agent component in the editor's Add Component list, with the
+  places a character goes to, its speed and how long it rests. Scenes keep it
+  (part of 3D_E-1843).
+- **Changed**: a navmesh bake leaves out characters that have a Nav Agent or a
+  Motion Matching component, with what they wear (part of 3D_E-1843).
+
 ### 2026-12-30 Fixed — the 2D starter games
 
 - **Fixed**: the side-scroller starter's camera stops at the ends of the level, so
