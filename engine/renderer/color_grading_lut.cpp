@@ -34,6 +34,7 @@ ColorGradingLut::ColorGradingLut(ColorGradingLut&& other) noexcept
     , m_currentPreset(other.m_currentPreset)
     , m_intensity(other.m_intensity)
     , m_enabled(other.m_enabled)
+    , m_unreadFile(std::move(other.m_unreadFile))
 {
     other.m_currentPreset = 0;
     other.m_intensity = 1.0f;
@@ -58,6 +59,7 @@ ColorGradingLut& ColorGradingLut::operator=(ColorGradingLut&& other) noexcept
         m_currentPreset = other.m_currentPreset;
         m_intensity = other.m_intensity;
         m_enabled = other.m_enabled;
+        m_unreadFile = std::move(other.m_unreadFile);
 
         // Zero the source
         other.m_currentPreset = 0;
@@ -124,12 +126,18 @@ ColorGradeLoad ColorGradingLut::loadCubeFile(const std::string& filePath, const 
     {
         preset.file = filePath;
     }
+    preset.namedFile = std::filesystem::absolute(filePath, error).lexically_normal();
+    if (error)
+    {
+        preset.namedFile = filePath;
+    }
     preset.name = name.empty() ? (data.title.empty() ? filePath : data.title) : name;
     preset.textureId = texId;
     preset.size = data.size;
     const auto place = std::find_if(m_presets.begin(), m_presets.end(),
         [&preset](const LutPreset& other) { return other.file == preset.file; });
     m_currentPreset = static_cast<int>(place - m_presets.begin());
+    m_unreadFile.clear();
     if (place == m_presets.end())
     {
         m_presets.push_back(preset);
@@ -161,6 +169,27 @@ void ColorGradingLut::nextPreset()
         return;
     }
     m_currentPreset = (m_currentPreset + 1) % static_cast<int>(m_presets.size());
+    m_unreadFile.clear();
+}
+
+std::filesystem::path ColorGradingLut::getLookFile() const
+{
+    if (!m_unreadFile.empty())
+    {
+        return m_unreadFile;
+    }
+    if (!m_enabled || m_presets.empty())
+    {
+        return {};
+    }
+    return m_presets[static_cast<size_t>(m_currentPreset)].namedFile;
+}
+
+void ColorGradingLut::useNeutral(const std::filesystem::path& unreadFile)
+{
+    m_currentPreset = 0;
+    m_enabled = false;
+    m_unreadFile = unreadFile;
 }
 
 std::string ColorGradingLut::getCurrentPresetName() const
@@ -200,6 +229,7 @@ bool ColorGradingLut::isEnabled() const
 void ColorGradingLut::setEnabled(bool enabled)
 {
     m_enabled = enabled;
+    m_unreadFile.clear();
 }
 
 GLuint ColorGradingLut::createTexture3D(const std::vector<unsigned char>& data, int size)

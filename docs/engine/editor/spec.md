@@ -223,8 +223,10 @@ static std::string SceneSerializer::serializeToString(
     const Scene&, const ResourceManager&);
 static SceneMetadata SceneSerializer::readMetadata(
     const std::filesystem::path&);                     // peek without loading
-static constexpr int CURRENT_FORMAT_VERSION = 1;
+static constexpr int CURRENT_FORMAT_VERSION = 5;
 ```
+
+A scene that uses a loaded colour look has a `color_look` block, whose `file` is the `.cube` path relative to the assets folder, as other scene assets are (`engine/editor/scene_color_look.h`). A scene without the block opens with the look as it was, unless that look is another scene's file: then the neutral look returns. A file that is missing, damaged or outside the allowed folders gives a warning in the editor and the neutral look; the block stays, so the next save does not lose it.
 
 ```cpp
 // engine/editor/entity_actions.h:23 — namespace EntityActions

@@ -611,6 +611,12 @@ static void migrateV3toV4(json& /*sceneJson*/)
     // No-op: v4 only adds an optional `fog` block; absence == no fog.
 }
 
+/// @brief v4 → v5 migration (3D_E-1838): v5 only adds an optional block.
+static void migrateV4toV5(json& /*sceneJson*/)
+{
+    // No-op: without a `color_look` block the scene has no loaded look.
+}
+
 static bool migrateScene(json& sceneJson, int fromVersion)
 {
     if (fromVersion > SceneSerializer::CURRENT_FORMAT_VERSION)
@@ -629,6 +635,10 @@ static bool migrateScene(json& sceneJson, int fromVersion)
     if (fromVersion < 4)
     {
         migrateV3toV4(sceneJson);
+    }
+    if (fromVersion < 5)
+    {
+        migrateV4toV5(sceneJson);
     }
 
     return true;
@@ -903,7 +913,8 @@ SceneSerializerResult SceneSerializer::saveScene(
 ///        The terrain block does not name its side files yet.
 static json buildFullSceneJson(const Scene& scene, const ResourceManager& resources,
                                const FoliageManager* environment, const Terrain* terrain,
-                               const MusicSceneSettings* music, const FogSceneSettings* fog)
+                               const MusicSceneSettings* music, const FogSceneSettings* fog,
+                               const ColorLookSceneSettings* look)
 {
     json sceneJson = buildSceneJson(scene, resources);
     if (environment)
@@ -927,6 +938,12 @@ static json buildFullSceneJson(const Scene& scene, const ResourceManager& resour
     if (fog)
     {
         sceneJson["fog"] = fogSettingsToJson(*fog);
+    }
+
+    // 3D_E-1838: the colour look the user loaded.
+    if (look && !look->file.empty())
+    {
+        sceneJson["color_look"] = colorLookToJson(*look);
     }
     return sceneJson;
 }
@@ -1035,9 +1052,10 @@ SceneSerializerResult SceneSerializer::saveScene(
     const FoliageManager* environment,
     const Terrain* terrain,
     const MusicSceneSettings* music,
-    const FogSceneSettings* fog)
+    const FogSceneSettings* fog,
+    const ColorLookSceneSettings* look)
 {
-    json sceneJson = buildFullSceneJson(scene, resources, environment, terrain, music, fog);
+    json sceneJson = buildFullSceneJson(scene, resources, environment, terrain, music, fog, look);
     return writeSceneFiles(
         sceneJson, path,
         [terrain](const fs::path& file) { return terrain->saveHeightmap(file); },
@@ -1058,10 +1076,12 @@ std::shared_ptr<SceneSerializer::Snapshot> SceneSerializer::takeSnapshot(
     const FoliageManager* environment,
     const Terrain* terrain,
     const MusicSceneSettings* music,
-    const FogSceneSettings* fog)
+    const FogSceneSettings* fog,
+    const ColorLookSceneSettings* look)
 {
     auto snapshot = std::make_shared<Snapshot>();
-    snapshot->sceneJson = buildFullSceneJson(scene, resources, environment, terrain, music, fog);
+    snapshot->sceneJson =
+        buildFullSceneJson(scene, resources, environment, terrain, music, fog, look);
     if (terrain && terrain->isInitialized())
     {
         snapshot->heights = terrain->getHeights();
@@ -1175,7 +1195,8 @@ SceneSerializerResult SceneSerializer::loadScene(
     FoliageManager* environment,
     Terrain* terrain,
     MusicSceneSettings* music,
-    FogSceneSettings* fog)
+    FogSceneSettings* fog,
+    ColorLookSceneSettings* look)
 {
     // Standard entity load. The replacement stays open until the terrain
     // below is restored, so SceneLoadedEvent announces the whole scene.
@@ -1200,6 +1221,14 @@ SceneSerializerResult SceneSerializer::loadScene(
         loadScenePart("the fog", path, result.warningCount, [&]()
         {
             result.warningCount += fogSettingsFromJson(sceneJson, *fog);
+        });
+    }
+
+    if (look)
+    {
+        loadScenePart("the colour look", path, result.warningCount, [&]()
+        {
+            result.warningCount += colorLookFromJson(sceneJson, *look);
         });
     }
 

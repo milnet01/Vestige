@@ -621,9 +621,10 @@ bool Engine::initialize(const EngineConfig& config)
         {
             MusicSceneSettings music;
             FogSceneSettings fog;
+            ColorLookSceneSettings look;
             auto result = SceneSerializer::loadScene(
                 *activeScene, resolved, *m_resourceManager,
-                m_foliageManager, m_terrain, &music, &fog);
+                m_foliageManager, m_terrain, &music, &fog, &look);
             if (m_editor)
             {
                 m_editor->getFileMenu().reportLoad(resolved, result);
@@ -632,6 +633,11 @@ bool Engine::initialize(const EngineConfig& config)
             if (result.success)
             {
                 applyFogSettings(fog, *m_renderer);  // the scene's own fog (3D_E-1063)
+                const std::string lookProblem = applyColorLook(look, *m_renderer);
+                if (m_editor)
+                {
+                    m_editor->getFileMenu().addLoadProblem(lookProblem);
+                }
                 if (m_musicPlayer)
                 {
                     applyMusicSceneSettings(*m_musicPlayer, music);

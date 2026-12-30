@@ -255,7 +255,8 @@ public:
         const FoliageManager* foliage,
         const Terrain* terrain,
         const MusicSceneSettings* music,
-        const FogSceneSettings* fog = nullptr);
+        const FogSceneSettings* fog = nullptr,
+        const ColorLookSceneSettings* look = nullptr);
 
     /// @brief Removes the autosave file, its `.path` sidecar and its terrain
     ///        side files (`<stem>.heightmap.*.r32`, `<stem>.splatmap.*.splat`).
@@ -295,6 +296,9 @@ public:
     ///        there is anything to tell. Call it after every scene load.
     void reportLoad(const std::filesystem::path& path, const SceneSerializerResult& result,
                     const std::string& whereKept = {});
+
+    /// @brief Adds @a problem to what reportLoad() shows; nothing for an empty one.
+    void addLoadProblem(const std::string& problem);
 
     /// @brief True from reportLoad() until the dialog opens.
     bool hasLoadProblemToShow() const { return m_showLoadProblem; }
@@ -415,6 +419,10 @@ private:
     const FogSceneSettings* currentFogPtr(FogSceneSettings& storage) const;
     /// Replaces the renderer's fog with a loaded scene's.
     void applyLoadedFog(const FogSceneSettings& fog);
+    /// The same two steps for the loaded colour look. One that cannot be loaded
+    /// joins the dialog of reportLoad().
+    const ColorLookSceneSettings* currentLookPtr(ColorLookSceneSettings& storage) const;
+    void applyLoadedLook(const ColorLookSceneSettings& look);
 
     /// The open scene's music block. Nothing edits it yet, so saving writes back
     /// what was loaded instead of dropping it.

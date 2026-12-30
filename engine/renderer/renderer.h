@@ -42,6 +42,7 @@
 
 #include <glm/glm.hpp>
 
+#include <filesystem>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -374,6 +375,16 @@ public:
     ///        outside the asset folders.
     ColorGradeLoad loadColorGradingLut(const std::string& filePath, const std::string& name,
                                        CubeFileSource source);
+
+    /// @brief The loaded .cube file whose look is in use (ColorGradingLut::getLookFile()).
+    std::filesystem::path getColorLookFile() const;
+
+    /// @brief Turns color grading off, back at the neutral preset
+    ///        (ColorGradingLut::useNeutral()).
+    void useNeutralColorLook(const std::filesystem::path& unreadFile = {});
+
+    /// @brief The folder loadShaders() was given.
+    const std::string& getAssetPath() const { return m_assetPath; }
 
     /// @brief Enables or disables the directional light.
     void setDirectionalLightEnabled(bool isEnabled);

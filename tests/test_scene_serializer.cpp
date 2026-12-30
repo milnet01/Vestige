@@ -513,15 +513,16 @@ TEST_F(SceneSerializerTest, SceneEnvelopeRoundTripsThroughSerializer)
     EXPECT_EQ(sceneJson["entities"][0]["name"], "Cube");
 }
 
-// 3D_E-0967 INV-7 / 3D_E-1063: scenes save as format 4 (built meshes save as
-// recipes, fog is a block), and a version-2 scene still loads.
-TEST_F(SceneSerializerTest, SavedSceneIsVersion4)
+// 3D_E-0967 INV-7 / 3D_E-1063 / 3D_E-1838: scenes save as format 5 (built meshes
+// save as recipes, fog and the colour look are blocks), and a version-2 scene
+// still loads.
+TEST_F(SceneSerializerTest, SavedSceneIsVersion5)
 {
     Scene scene("V3");
     ResourceManager resources;
     const fs::path path = m_testDir / "v3.scene";
     ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources).success);
-    EXPECT_EQ(SceneSerializer::readMetadata(path).formatVersion, 4);
+    EXPECT_EQ(SceneSerializer::readMetadata(path).formatVersion, 5);
 }
 
 TEST_F(SceneSerializerTest, Version2SceneStillLoads)

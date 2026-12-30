@@ -23,6 +23,7 @@ struct LutPreset
     GLuint textureId = 0;
     int size = 0;
     std::filesystem::path file;  ///< The .cube file it came from; empty for a built-in one.
+    std::filesystem::path namedFile;  ///< The same file, absolute, with no link followed.
 };
 
 enum class CubeFileSource;
@@ -68,6 +69,15 @@ public:
     /// @brief Gets the name of the current preset.
     std::string getCurrentPresetName() const;
 
+    /// @brief The .cube file of the look in use, absolute. Empty when the look is
+    ///        built in or color grading is off. After useNeutral(), the file it was given.
+    std::filesystem::path getLookFile() const;
+
+    /// @brief Turns color grading off, back at the neutral preset.
+    /// @param unreadFile A look file that could not be loaded. getLookFile() names
+    ///        it until the user changes the look, so that a scene keeps its path.
+    void useNeutral(const std::filesystem::path& unreadFile = {});
+
     /// @brief Gets the index of the current preset.
     int getCurrentPresetIndex() const;
 
@@ -91,6 +101,7 @@ private:
     int m_currentPreset = 0;
     float m_intensity = 1.0f;
     bool m_enabled = false;
+    std::filesystem::path m_unreadFile;  ///< See useNeutral()
 };
 
 } // namespace Vestige
