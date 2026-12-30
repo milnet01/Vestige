@@ -136,6 +136,7 @@ add_executable(vestige_tests
     test_obj_loader.cpp
     test_load_guard.cpp
     test_picture_load_guard.cpp
+    test_shadow_morph.cpp
     test_weld.cpp
     test_skeleton.cpp
     test_animation_sampler.cpp

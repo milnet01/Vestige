@@ -769,7 +769,7 @@ private:
     void drawShadowBatch(Shader& shader, const InstanceBatch& batch, GLintptr instanceOffset);
     /// Hash of everything a point-shadow draw of @p batch reads: geometry,
     /// the material values bindShadowFluxAlbedo binds, whether it is
-    /// two-sided, matrices and bone poses (3D_E-1209). Keep it in step with what that draw reads.
+    /// two-sided, matrices, bone poses and blend shape weights (3D_E-1209). Keep it in step with what that draw reads.
     static uint64_t pointShadowBatchSignature(const InstanceBatch& batch);
     /// @brief Copies the scene's lights into the renderer and picks the
     ///        shadow-casting point lights, those nearest m_shadowCasterEye.

@@ -450,7 +450,7 @@ This is a GPU-active subsystem (SPEC_TEMPLATE.md §6 pattern C). Multiple worklo
 | Per-instance frustum cull on the GPU | Future GPU (compute) | Designed for `assets/shaders/frustum_cull.comp.glsl` (already used by foliage) — see `engine/renderer/renderer.h:692` ROADMAP-E3 reference. |
 | Instance-batching (`buildInstanceBatches`) | CPU (main thread) | Hash-table grouping by `(Mesh*, Material*)`; pure CPU bookkeeping; `m_batchIndexMap` capacity preserved across frames. |
 | Skinning (bone matrices) | GPU (vertex shader) | Per-vertex × 4 bone weights; SSBO upload per draw. CPU writes the SSBO on the main thread; GPU consumes. |
-| Morph-target blending | GPU (vertex shader, SSBO of deltas) | Per-vertex × N targets; `m_dummyMorphSSBO` is the Mesa fallback when no morphs. |
+| Morph-target blending | GPU (vertex shader, SSBO of deltas) | Per-vertex × N targets; `m_dummyMorphSSBO` is the Mesa fallback when no morphs. The scene pass and both shadow passes blend the same shapes (`uploadActiveMorphs`); a mesh without shapes sends nothing for them. |
 | TAA history blend + neighborhood clamp | GPU (fragment shader) | Per-pixel; full-screen pass. |
 | TAA reprojection (motion vector pass) | GPU (scene-pass MRT + full-screen combine) | Per-pixel; `updatePrevWorldCache` is the only CPU-side adjacent state, and it just walks the render-item list. |
 | SMAA (edge → blend-weight → neighborhood) | GPU (3 full-screen fragment passes) | Per-pixel. |
