@@ -82,6 +82,17 @@ static bool limited(bool changed, float& value, float low, float high)
     return changed;
 }
 
+/// A number field whose drag stops at @p dragHigh, a handy range, while a typed
+/// number may go on to @p typedHigh, the most the engine takes. A larger value
+/// that the scene already holds is not cut.
+static bool dragOrType(const char* label, float& value, float speed, float low, float dragHigh,
+                       float typedHigh, const char* format)
+{
+    const float highest = std::max(typedHigh, value);
+    return limited(ImGui::DragFloat(label, &value, speed, low, std::max(dragHigh, value), format),
+                   value, low, highest);
+}
+
 /// @brief Draws a labelled separator for component sections.
 static bool drawComponentHeader(const char* label, bool canRemove = false)
 {
@@ -1798,8 +1809,8 @@ static bool drawAttenuationControls(float& constant, float& linear, float& quadr
     }
 
     // Range slider (auto-calculates attenuation)
-    if (ImGui::DragFloat("Range", &range, 0.1f, 0.1f, 200.0f, "%.1f m",
-                         ImGuiSliderFlags_AlwaysClamp))
+    if (dragOrType("Range", range, 0.1f, LIGHT_RANGE_MIN, 200.0f, ComponentLimits::MAX_EXTENT,
+                   "%.1f m"))
     {
         setAttenuationFromRange(range, constant, linear, quadratic);
         changed = true;
@@ -1816,20 +1827,22 @@ static bool drawAttenuationControls(float& constant, float& linear, float& quadr
     // Advanced section: raw attenuation coefficients
     if (ImGui::TreeNode("Advanced Attenuation"))
     {
-        if (ImGui::DragFloat("Constant",  &constant,  0.01f, 0.0f, 10.0f,
-                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
+        // The shortest range needs the largest linear and quadratic terms. At a
+        // constant of LIGHT_RANGE_DIVISOR a light would have no range at all.
+        constexpr float MAX_CONSTANT = LIGHT_RANGE_DIVISOR - 1.0f;
+        constexpr float MAX_LINEAR = LIGHT_RANGE_LINEAR / LIGHT_RANGE_MIN;
+        constexpr float MAX_QUADRATIC = LIGHT_RANGE_QUADRATIC / (LIGHT_RANGE_MIN * LIGHT_RANGE_MIN);
+        if (dragOrType("Constant", constant, 0.01f, 0.0f, 10.0f, MAX_CONSTANT, "%.3f"))
         {
             range = calculateLightRange(constant, linear, quadratic);
             changed = true;
         }
-        if (ImGui::DragFloat("Linear",    &linear,    0.001f, 0.0f, 2.0f,
-                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
+        if (dragOrType("Linear", linear, 0.001f, 0.0f, 2.0f, MAX_LINEAR, "%.3f"))
         {
             range = calculateLightRange(constant, linear, quadratic);
             changed = true;
         }
-        if (ImGui::DragFloat("Quadratic", &quadratic, 0.001f, 0.0f, 2.0f,
-                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
+        if (dragOrType("Quadratic", quadratic, 0.001f, 0.0f, 2.0f, MAX_QUADRATIC, "%.3f"))
         {
             range = calculateLightRange(constant, linear, quadratic);
             changed = true;
@@ -2606,7 +2619,8 @@ void InspectorPanel::drawAudioSource(Entity& entity)
     ImGui::Spacing();
 
     // --- Spatialisation (only meaningful when `spatial` is on) ---
-    if (comp->spatial && ImGui::TreeNodeEx("Spatial",
+    // The checkbox above has the id "Spatial".
+    if (comp->spatial && ImGui::TreeNodeEx("Spatial##settings",
                                             ImGuiTreeNodeFlags_DefaultOpen))
     {
         // A larger value that the scene already holds stays.
@@ -3387,8 +3401,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
     if (ImGui::TreeNodeEx("Compliance", ImGuiTreeNodeFlags_DefaultOpen))
     {
         float stretch = config.stretchCompliance;
-        bool stretchChanged = ImGui::DragFloat("Stretch", &stretch, 0.00001f, 0.0f, 0.01f, "%.5f",
-                                               ImGuiSliderFlags_AlwaysClamp);
+        bool stretchChanged = dragOrType("Stretch", stretch, 0.00001f, 0.0f, 0.01f,
+                                 ComponentLimits::MAX_EXTENT, "%.5f");
         tr.track(stretchChanged);
         if (stretchChanged)
         {
@@ -3397,8 +3411,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float shear = config.shearCompliance;
-        bool shearChanged = ImGui::DragFloat("Shear", &shear, 0.0001f, 0.0f, 0.1f, "%.4f",
-                                             ImGuiSliderFlags_AlwaysClamp);
+        bool shearChanged = dragOrType("Shear", shear, 0.0001f, 0.0f, 0.1f,
+                               ComponentLimits::MAX_EXTENT, "%.4f");
         tr.track(shearChanged);
         if (shearChanged)
         {
@@ -3407,8 +3421,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float bend = config.bendCompliance;
-        bool bendChanged = ImGui::DragFloat("Bend", &bend, 0.01f, 0.0f, 2.0f, "%.3f",
-                                            ImGuiSliderFlags_AlwaysClamp);
+        bool bendChanged = dragOrType("Bend", bend, 0.01f, 0.0f, 2.0f,
+                              ComponentLimits::MAX_EXTENT, "%.3f");
         tr.track(bendChanged);
         if (bendChanged)
         {
@@ -3439,8 +3453,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
             paramChanged = true;
         }
 
-        bool strengthChanged = ImGui::DragFloat("Strength", &windStrength, 0.1f, 0.0f, 30.0f, "%.1f",
-                                                ImGuiSliderFlags_AlwaysClamp);
+        bool strengthChanged = dragOrType("Strength", windStrength, 0.1f, 0.0f, 30.0f,
+                                  ComponentLimits::MAX_EXTENT, "%.1f");
         tr.track(strengthChanged);
         if (strengthChanged)
         {
@@ -3449,8 +3463,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float drag = sim.getDragCoefficient();
-        bool dragChanged = ImGui::DragFloat("Drag", &drag, 0.1f, 0.0f, 10.0f, "%.1f",
-                                            ImGuiSliderFlags_AlwaysClamp);
+        bool dragChanged = dragOrType("Drag", drag, 0.1f, 0.0f, 10.0f,
+                              ComponentLimits::MAX_EXTENT, "%.1f");
         tr.track(dragChanged);
         if (dragChanged)
         {
