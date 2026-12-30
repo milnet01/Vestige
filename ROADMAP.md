@@ -26070,6 +26070,14 @@ until every batch is done.
   the longest frame was slow at once, as if another program took the processor.
   Next: four warm runs on a quiet machine. Late frames again mean a fault of ours.
   Done when: four warm runs have no late frame, or the cause is found and fixed.
+  2026-12-30, commit 0c93b0f0, Release, 1080p, warm, quiet machine:
+  flights 1 to 3 had no late frame; flight 4 had one in 3375 (frame
+  1199, 17.079 ms). The slowest second held 116 FPS in every flight.
+  Around the late frame every CPU part was slow at once for about ten
+  frames, and each flight has its slowest frames at another place, so no
+  fixed spot in the scene is slow. Not proven: that another program took
+  the processor. Next: flights that also record how long the main thread
+  waited for a processor and which programs ran.
   **Layman:** Now and then one picture comes a little late during the test flight. Find out if that is Vestige or the computer.
   Kind: investigate.
   Source: measured-2026-12-29.
