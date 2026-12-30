@@ -1,0 +1,5 @@
+# A checkout on Windows gives text files Windows' line ends. These must keep their own:
+# "git apply" takes the line ends of a patch as text to look for,
+*.patch -text
+# and a shell reads the extra letter as part of a command.
+*.sh text eol=lf

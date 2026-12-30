@@ -989,6 +989,39 @@ TEST_F(SetupFoldersTest, AnUninstallThatGetsNoTurnIsNotFinished)
     EXPECT_EQ(contentsOf(m_outer), before);
 }
 
+// Windows Installer asks before it changes anything.
+TEST_F(SetupFoldersTest, ARehearsalLeavesEverythingAsItWas)
+{
+    EXPECT_EQ(runSetupVerb("rehearse", m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(exists(m_outer));
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    const auto before = contentsOf(m_outer);
+    EXPECT_EQ(runSetupVerb("rehearse", m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(contentsOf(m_outer), before);
+    // One that is there already can always be repaired and removed.
+    m_host.systemFolders = [this] { return std::vector<fs::path>{m_root}; };
+    EXPECT_EQ(runSetupVerb("rehearse", m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
+TEST_F(SetupFoldersTest, ARehearsalThatCannotUndoItselfSaysSo)
+{
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    // Vestige is started once app is out of the way.
+    m_host.runsFrom = [this](const fs::path& folder)
+    { return folder == m_old && exists(m_old) && read(m_app / VESTIGE_FOLDER_NOTE_NAME) != ""; };
+    EXPECT_EQ(runSetupVerb("rehearse", m_outer, m_host), SetupExit::NotPutBack);
+    const std::string text = setupMessage(SetupExit::NotPutBack, "rehearse", m_outer, m_host);
+    EXPECT_EQ(text.find("Nothing was changed"), std::string::npos) << text;
+    expectUserFiles(m_old);
+    m_host.runsFrom = [](const fs::path&) { return false; };
+    EXPECT_EQ(runSetupVerb("rehearse", m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+    expectUserFiles(m_app);
+}
+
 // After a failed update that could not put the version back: the new program was open.
 TEST_F(SetupFoldersTest, ACancelledSetupGoesBackToTheVersionAnUpdateLeftInOld)
 {
@@ -1012,7 +1045,7 @@ protected:
     {
         const SetupExit result = runSetupVerb(verb, m_outer, m_host);
         EXPECT_EQ(result, expected) << verb;
-        std::string text = setupMessage(result, verb, m_outer);
+        std::string text = setupMessage(result, verb, m_outer, m_host);
         std::replace(text.begin(), text.end(), '\\', '/');
         return text;
     }
@@ -1131,6 +1164,74 @@ TEST_F(SetupMessageTest, AnInstallThatIsNotWholeIsNotCalledInstalled)
     copyVersion(m_app, "1");
     fs::remove(m_app / "assets/textures/wood.png");
     EXPECT_FALSE(has(messageOf("carry", SetupExit::Failed), "was installed"));
+}
+
+TEST_F(SetupMessageTest, OnlyAVestigeThatRunsIsCalledRunning)
+{
+    copyVersion(m_app, "1");
+    const auto before = contentsOf(m_outer);
+    m_host.runsFrom = [this](const fs::path& folder) { return folder == m_app; };
+    EXPECT_TRUE(has(messageOf("rehearse", SetupExit::Running), "Vestige is running."));
+    m_host.runsFrom = [](const fs::path&) { return false; };
+    write(m_outer / "app.update-0.2.0/vestige/vestige.exe", "program 2");  // an update at work
+    const std::string busy = messageOf("rehearse", SetupExit::Running);
+    EXPECT_FALSE(has(busy, "is running")) << busy;
+    EXPECT_FALSE(has(busy, "Close ")) << busy;
+    EXPECT_TRUE(has(busy, "/Vestige/app\n")) << busy;
+    fs::remove_all(m_outer / "app.update-0.2.0");
+    EXPECT_EQ(contentsOf(m_outer), before);
+
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    m_host.installer = [] { return std::string("2 setup"); };
+    m_host.isRunning = [](const std::string&) { return true; };
+    EXPECT_TRUE(has(messageOf("rehearse", SetupExit::Running), "Another setup of Vestige is at work"));
+}
+
+TEST_F(SetupMessageTest, AFolderThatIsNoUseIsNamedAndNothingIsSaidToRun)
+{
+    write(m_app / "tool.exe", "not Vestige's");
+    const std::string foreign = messageOf("rehearse", SetupExit::NotVestige);
+    EXPECT_TRUE(has(foreign, "/Vestige/app\n")) << foreign;
+    EXPECT_FALSE(has(foreign, "running")) << foreign;
+    fs::remove_all(m_app);
+
+    m_host.systemFolders = [this] { return std::vector<fs::path>{m_outer.parent_path()}; };
+    const std::string system = messageOf("rehearse", SetupExit::SystemFolder);
+    EXPECT_TRUE(has(system, "folder of the system")) << system;
+    EXPECT_FALSE(exists(m_outer / "app"));
+    m_host.systemFolders = [] { return std::vector<fs::path>{}; };
+
+    fs::remove_all(m_outer);
+    write(m_outer, "a file where the folder should be");
+    const std::string noFolder = messageOf("rehearse", SetupExit::Failed);
+    EXPECT_TRUE(has(noFolder, "could not make or change files in this folder")) << noFolder;
+    EXPECT_FALSE(has(noFolder, "running")) << noFolder;
+}
+
+TEST_F(SetupMessageTest, EachHasRoomInTheWizard)
+{
+    copyVersion(m_app, "1");
+    for (const char* verb : {"rehearse", "set-aside", "go-back", "carry", "remove"})
+    {
+        for (const SetupExit result :
+             {SetupExit::Failed, SetupExit::Running, SetupExit::NotVestige, SetupExit::SystemFolder,
+              SetupExit::FilesLeft, SetupExit::FilesNotCopied, SetupExit::FolderLeft,
+              SetupExit::NotPutBack})
+        {
+            const std::string text = setupMessage(result, verb, "/v", m_host);
+            EXPECT_LE(text.size(), LONGEST_SETUP_MESSAGE) << text;
+        }
+    }
+}
+
+// It had its turn for as long as the helper waits.
+TEST_F(SetupMessageTest, ASetupWithoutATurnNamesTheOtherSetup)
+{
+    copyVersion(m_app, "1");
+    m_host.hasTurn = [] { return false; };
+    const SetupExit result = runSetupVerb("rehearse", m_outer, m_host);
+    const std::string text = setupMessage(result, "rehearse", m_outer, m_host);
+    EXPECT_TRUE(has(text, "Another setup of Vestige is at work")) << text;
 }
 
 // "Nothing was changed" would be false.

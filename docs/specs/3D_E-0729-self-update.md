@@ -191,21 +191,23 @@ progress from an atomic.
 ### 4.6 Installing
 
 ```cpp
-enum class InstallKind { None, AppImage, WindowsZip, Tarball };
+enum class InstallKind { None, AppImage, WindowsZip, Tarball, WindowsMsi };
 InstallKind detectInstall(std::string_view packageStamp, const char* appimageEnv,
-                          const char* appdirEnv, std::string_view selfExePath); // pure
+                          const char* appdirEnv, std::string_view selfExePath); // looks for the .msi's note
 InstallKind detectInstall();  // reads VESTIGE_PACKAGE, the environment, /proc/self/exe
 ```
 
 `release.yml` stamps `VESTIGE_PACKAGE`: `linux` in the Linux job, whose one
 build feeds both the tarball and the AppImage, and `windows-zip` in the Windows
-job. A build without it is `None`. A `linux` build is `AppImage` when `APPIMAGE` and `APPDIR` are set
+job. A build without it is `None`. A `windows-zip` build is `WindowsMsi` when the Windows
+`.msi` installed it: its note `installed-by-msi.txt` lies in the folder above the
+executable's (3D_E-S0803 §4.5). A `linux` build is `AppImage` when `APPIMAGE` and `APPDIR` are set
 (the AppImage runtime sets both) **and** the running executable lies under
 `$APPDIR`; otherwise it is `Tarball`. The path test matters because child
 processes inherit both variables: a tarball Vestige started from inside another
 AppImage sees that app's `APPIMAGE`, and must not rename over it. The
 asset suffix for each kind is `-x86_64.AppImage`, `-windows-x86_64.zip` and
-`-linux-x86_64.tar.gz`; `selectAsset` requires exactly one match and exactly one
+`-linux-x86_64.tar.gz`; `WindowsMsi` has none; `selectAsset` requires exactly one match and exactly one
 `.sig` beside it, or nothing is offered.
 
 **Before any install**, *Update now* runs the editor's existing unsaved-changes
@@ -322,7 +324,7 @@ are Vestige's by the rule in point 5; the updater puts `vestige-folder.txt` in e
 makes. An update stops when something else has its folder's name. Only what last changed over a day ago goes, because
 another running copy may be updating with a newer one.
 
-**Tarball and None.** No install. The dialog shows the notes and an *Open
+**Tarball, WindowsMsi and None.** No install. The dialog shows the notes and an *Open
 download page* button (`https://github.com/milnet01/Vestige/releases/latest`,
 opened with `xdg-open` / `ShellExecuteW`).
 
@@ -416,7 +418,7 @@ relaunches or shows the error.
 - **INV-7** — A build without a release install kind never installs, and a
   `Tarball` build never writes to its own folder.
   *Test:* `tests/test_update_installer.cpp` — `installerFor(InstallKind::None)`
-  and `(Tarball)` return no installer; the pure `detectInstall` returns
+  and `(Tarball)` return no installer; `detectInstall` returns
   `Tarball` for a `linux` stamp with `APPIMAGE` unset, and for `APPIMAGE` and
   `APPDIR` set while the executable path lies outside `$APPDIR`.
   *Breaks when:* a developer build overwrites the build tree it is running

@@ -46,6 +46,9 @@ Each release carries:
   and run directly (no install; updates itself via AppImageUpdate)
 - `vestige-<version>-windows-x86_64-setup.exe` — Windows setup: installs Vestige
   for you only, with a Start menu entry and an uninstaller
+- `vestige-<version>-windows-x86_64.msi` — the same as a Windows Installer package,
+  in English only. It tells you of a new version, but you download that yourself.
+  Install one kind only; each refuses beside the other
 - `vestige-<version>-windows-x86_64.zip` — Windows ZIP, extract and run
   (see *First run on Windows* below)
 

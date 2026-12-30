@@ -7,7 +7,7 @@
 * The step that holds the update signing key installs only hashed packages (C-672).
 * The gitleaks download is checked against a pinned sha256 before it is unpacked (C-673).
 * Every package that ships OpenAL Soft also ships its LGPL text (3D_E-1794).
-* Inno Setup is checked against a pinned sha256 before it runs, and the setup .exe is
+* Inno Setup is checked against a pinned sha256 before it runs, and the setup .exe, as the .msi, is
   made from the zip's files, tried out, signed and attached (3D_E-S0803).
 
 Run: python3 -I scripts/test_workflow_hardening.py
@@ -112,6 +112,37 @@ class WindowsSetup(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertIn("vestige-*-windows-x86_64-setup.exe", step_run_block(windows, step)[0])
         self.assertIn("vestige-*-windows-x86_64-setup.exe.sig", windows)
+
+    def test_no_file_of_the_installers_gets_among_vestiges_own(self):
+        cmake = (ROOT / "app" / "CMakeLists.txt").read_text(encoding="utf-8")
+        places = re.findall(r"LIBRARY_OUTPUT_DIRECTORY (\S+)", cmake)
+        self.assertEqual(places, ["${INSTALLER_DIR}"])
+        self.assertIn("set(INSTALLER_DIR ${CMAKE_BINARY_DIR}/installer)", cmake)
+        block = next(b for b in step_run_block(RELEASE, "Stage release tree") if "Compress-Archive" in b)
+        copy = block[block.index('find "$EXE_DIR"'):]
+        copy = copy[:copy.index("\n          fi\n") + len("\n          fi\n")]
+        for name, passes in [("OpenAL32.dll", True), ("vestige-setup-actions.dll", False)]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                for folder in ["bin", "stage"]:
+                    pathlib.Path(tmp, folder).mkdir()
+                pathlib.Path(tmp, "bin", name).touch()
+                run = subprocess.run(["bash", "-euo", "pipefail", "-c", copy], capture_output=True, check=False,
+                                     env={"PATH": "/usr/bin:/bin", "EXE_DIR": f"{tmp}/bin", "STAGE": f"{tmp}/stage"})
+                self.assertEqual(run.returncode == 0, passes, run.stderr)
+
+    def test_the_msi_goes_through_every_step_in_order(self):
+        steps = ["Stage release tree", "Build WiX from its source", "Build the .msi",
+                 "Install and uninstall the .msi", "Sign release assets", "Upload as workflow artifact",
+                 "Attach to GitHub Release"]
+        windows = RELEASE[RELEASE.index("\n  windows-release:"):RELEASE.index("\n  publish:")]
+        places = [windows.find(f"- name: {step}\n") for step in steps]
+        self.assertNotIn(-1, places)
+        self.assertEqual(places, sorted(places))
+        for step, start, end in zip(steps, places, [*places[1:], len(windows)], strict=True):
+            if step in steps[4:]:
+                with self.subTest(step=step):
+                    self.assertIn("vestige-*-windows-x86_64.msi", windows[start:end])
+        self.assertEqual(windows.count("vestige-*-windows-x86_64.msi.sig\n"), 2)
 
 
 class SecretScanWorkflow(unittest.TestCase):

@@ -102,6 +102,7 @@ std::string_view assetSuffix(InstallKind kind)
         case InstallKind::Tarball:
             return "-linux-x86_64.tar.gz";
         case InstallKind::None:
+        case InstallKind::WindowsMsi:
             break;
     }
     return {};

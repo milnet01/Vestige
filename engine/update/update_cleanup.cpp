@@ -34,7 +34,7 @@ constexpr std::chrono::milliseconds PATIENCE{1'000};
 void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal& stop,
                         std::chrono::milliseconds watchTime)
 {
-    if (kind != InstallKind::WindowsZip || installDir.empty())
+    if (!isWindowsInstall(kind) || installDir.empty())
     {
         return;
     }
@@ -139,7 +139,7 @@ void putBackAtStart(InstallKind kind, const fs::path& installDir,
                     const std::function<void()>& openLog)
 {
     const fs::path old = withSuffix(installDir, ".old");
-    if (kind != InstallKind::WindowsZip || !isLeftByGoingBack(old)
+    if (!isWindowsInstall(kind) || !isLeftByGoingBack(old)
         || (isInstallersFolder(installDir) && isAnotherSetupAtWork(installDir.parent_path(), {})))
     {
         return;
@@ -176,7 +176,7 @@ UpdateCleanup::UpdateCleanup(InstallKind kind, fs::path installDir, fs::path app
                 showVersionInAppList(installDir, version);
             }
             sweepStaleUpdateFiles(appimagePath,
-                                  kind == InstallKind::WindowsZip ? installDir : fs::path());
+                                  isWindowsInstall(kind) ? installDir : fs::path());
             cleanupAfterUpdate(kind, installDir, m_stop, watchTime);
         }
         catch (const std::exception& e)

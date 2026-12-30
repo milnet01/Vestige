@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Anthony Schemel -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- WiX 7.0.1's command line, made from its own source by scripts/build_wix.py (3D_E-S0803):
+     the parts that make an .msi, in one program. Bundles, the converter, and the cache that
+     downloads ready-made extensions are left out.
+     It refers to no NuGet package: all else it needs is in the .NET SDK.
+     WixSource, the folder of WiX's source, comes on the command line. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>wix</AssemblyName>
+    <RootNamespace>WixToolset</RootNamespace>
+    <!-- As WiX's own projects have it. -->
+    <LangVersion>13.0</LangVersion>
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+    <Version>7.0.1</Version>
+    <AssemblyVersion>7.0.0.0</AssemblyVersion>
+    <InformationalVersion>7.0.1-vestige</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <UseAppHost>false</UseAppHost>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(WixSource)/src/api/wix/WixToolset.Data/**/*.cs;
+                      $(WixSource)/src/api/wix/WixToolset.Extensibility/**/*.cs;
+                      $(WixSource)/src/libs/WixToolset.Versioning/**/*.cs;
+                      $(WixSource)/src/wix/WixToolset.Core/**/*.cs;
+                      $(WixSource)/src/wix/WixToolset.Core.Native/**/*.cs;
+                      $(WixSource)/src/wix/WixToolset.Core.WindowsInstaller/**/*.cs;
+                      $(WixSource)/src/wix/wix/**/*.cs" />
+    <Compile Remove="$(WixSource)/src/wix/WixToolset.Core/CommandLine/EulaCommand.cs" />
+    <!-- One program needs only one set of these; the project file writes it. -->
+    <Compile Remove="$(WixSource)/src/**/AssemblyInfo.cs" />
+    <Compile Include="SomeVerInfo.cs" />
+  </ItemGroup>
+</Project>

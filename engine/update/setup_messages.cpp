@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file setup_messages.cpp
-/// @brief The texts of the setup helper's message box.
+/// @brief The texts that the .msi shows for the setup helper. The setup .exe has its own.
 #include "update/setup_messages.h"
 
 #include "update/update_folders.h"
@@ -88,7 +88,7 @@ std::string goBackMessage(SetupExit result, const fs::path& outer)
         return "Vestige was not installed. This setup put nothing back, because Vestige is running,"
                " another setup of it is at work, or another program has one of its files open. All"
                " your files are in the folders whose names begin with app, in:\n\n"
-               + shown(outer) + "\n\nClose it, and run the setup again.";
+               + shown(outer) + "\n\nOnce that is over, run the setup again.";
     }
     return "Vestige was not installed, and its setup could not put everything back as it was. All"
            " your files are in the folders whose names begin with app, in:\n\n"
@@ -109,9 +109,28 @@ std::string carryMessage(SetupExit result, const fs::path& outer)
            + shown(outer) + "\n\nRun it again.";
 }
 
+/// Why an install, repair or uninstall cannot begin. Only what runs is called running.
+std::string whyRunningMessage(const fs::path& outer, const SetupHost& host)
+{
+    if (host.runsFrom(outer / "app").value_or(false)
+        || host.runsFrom(outer / "app.old").value_or(false))
+    {
+        return "Vestige is running. Close it, and try again. Nothing was changed.";
+    }
+    if (!host.hasTurn() || isAnotherSetupAtWork(outer, host.installer(), host.isRunning))
+    {
+        return "Another setup of Vestige is at work. Let it finish, and try again. Nothing was"
+               " changed.";
+    }
+    return "Windows does not let Vestige's folder be moved now:\n\n" + shown(outer / "app")
+           + "\n\nAn update may be at work there, or another program may have a file or folder in"
+             " it open. Try again in a few minutes. Nothing was changed.";
+}
+
 }  // namespace
 
-std::string setupMessage(SetupExit result, std::string_view verb, const fs::path& outer)
+std::string setupMessage(SetupExit result, std::string_view verb, const fs::path& outer,
+                         const SetupHost& host)
 {
     if (verb == "remove")
     {
@@ -125,20 +144,27 @@ std::string setupMessage(SetupExit result, std::string_view verb, const fs::path
     {
         return carryMessage(result, outer);
     }
-    if (result == SetupExit::Running)
+    switch (result)
     {
-        return "Vestige is running or updating, another setup of it is at work, or another program"
-               " has one of its files open.\n\nClose it and try again in a few minutes. Nothing was"
-               " changed.";
-    }
-    if (result == SetupExit::NotVestige)
-    {
+    case SetupExit::Running:
+        return whyRunningMessage(outer, host);
+    case SetupExit::NotVestige:
         return "Vestige's setup needs this name, but what has it is not known to be Vestige's:\n\n"
                + shown(whatIsNotVestiges(outer).value_or(outer))
-               + "\n\nIt was left as it is. Move or rename it, or choose another folder.";
+               + "\n\nIt was left as it is. Move or rename it, and try again. A first install can"
+                 " also use another folder.";
+    case SetupExit::SystemFolder:
+        return "Vestige cannot be installed in a folder of the system:\n\n" + shown(outer)
+               + "\n\nIt saves files in its own folder, which Windows does not allow there. Choose"
+                 " another folder. Nothing was changed.";
+    case SetupExit::NotPutBack:
+        return "Vestige's setup stopped, and could not put everything back as it was. All your"
+               " files are in the folders whose names begin with app, in:\n\n"
+               + shown(outer) + "\n\nRun the setup again: it puts Vestige back.";
+    default:
+        return "Vestige's setup could not make or change files in this folder:\n\n" + shown(outer)
+               + "\n\nTry again. A first install can also use another folder.";
     }
-    return "Vestige's setup could not work in this folder:\n\n" + shown(outer)
-           + "\n\nIf it was cut off, run it again.";
 }
 
 }  // namespace Vestige::Update

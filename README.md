@@ -137,6 +137,7 @@ the one for your system, then:
 | Your system | What to download | How to run it |
 |---|---|---|
 | **Windows 10/11 (easiest)** | `vestige-<version>-windows-x86_64-setup.exe` | double-click it and follow the steps; no administrator rights needed. Then start Vestige from the Start menu |
+| **Windows 10/11 (as an `.msi`)** | `vestige-<version>-windows-x86_64.msi` | as the setup `.exe`, in English only. It does not update itself: Vestige tells you of a new version, and you download and run that |
 | **Windows 10/11 (nothing to install)** | `vestige-<version>-windows-x86_64.zip` | unzip it anywhere, then run `vestige.exe` (or `vestige-editor.cmd`) |
 | **Linux (easiest)** | `Vestige-<version>-x86_64.AppImage` | right-click → Properties → tick "allow executing as a program", then double-click it |
 | **Linux (plain archive)** | `vestige-<version>-linux-x86_64.tar.gz` | extract it, then run `./vestige-editor` from inside the extracted folder |

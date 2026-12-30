@@ -15,7 +15,7 @@
 /// (update_folders.h) is left alone whatever its name.
 ///
 /// While another installer the mark names still runs, each function changes nothing:
-/// setAside() and goBack() are Running then, the other two Failed.
+/// rehearse(), setAside() and goBack() are Running then, the other two Failed.
 ///
 /// The power can go at any moment. Each function changes the disk in steps after
 /// any of which every file of the user is still in one of those folders, and any
@@ -30,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Vestige::Update
 {
@@ -43,10 +44,12 @@ enum class SetupExit
     Running = 2,          ///< Vestige runs or is updating, another installer is at work, or
                           ///< a file in `app` is held open. setAside() then changed nothing.
     NotVestige = 3,       ///< whatIsNotVestiges() names something. It was not touched.
+    SystemFolder = 4,     ///< rehearse(): a first install into a folder of the system.
     FilesLeft = 10,       ///< removeInstall(): the user's files are in `app`.
     FilesNotCopied = 11,  ///< removeInstall(), carryBack(): some are still in an old folder.
-    FolderLeft = 12       ///< removeInstall(), goBack(): all is done, but something of
+    FolderLeft = 12,      ///< removeInstall(), goBack(): all is done, but something of
                           ///< Vestige's could not be deleted.
+    NotPutBack = 13       ///< rehearse(): the install is not where it was. No file is lost.
 };
 
 /// @brief Whether any process was started from a program inside @a folder, which
@@ -54,6 +57,10 @@ enum class SetupExit
 ///        renames a folder whose program is running without an error, so the
 ///        rename cannot tell.
 std::optional<bool> anyProcessRunsFrom(const std::filesystem::path& folder);
+
+/// @brief The folders of Windows itself and of programs for all users. Vestige saves files
+///        in its own folder, and in one of these it could not. Empty on other platforms.
+std::vector<std::filesystem::path> foldersOfTheSystem();
 
 /// @brief What these functions need from the computer; tests replace it.
 struct SetupHost
@@ -69,6 +76,7 @@ struct SetupHost
     std::function<std::string()> installer = callingProgram;
     /// Whether an installer the mark names still runs.
     std::function<bool(const std::string&)> isRunning = isStillRunning;
+    std::function<std::vector<std::filesystem::path>()> systemFolders = foldersOfTheSystem;
     /// False when another helper kept working for too long. runSetupVerb() then does
     /// nothing: Failed for `remove` and `carry`, else Running.
     std::function<bool()> hasTurn = [] { return true; };
@@ -106,7 +114,12 @@ SetupExit carryBack(const std::filesystem::path& outer, const SetupHost& host = 
 ///        again with setAside() finishes the work.
 SetupExit removeInstall(const std::filesystem::path& outer, const SetupHost& host = {});
 
-/// @brief Runs `set-aside`, `go-back`, `carry` or `remove`. Failed, with nothing
+/// @brief setAside() and at once goBack(): whether an install, repair or uninstall can
+///        begin. Windows Installer asks before it changes anything, for it cannot undo all
+///        it does. Refuses as setAside() does, and with SystemFolder.
+SetupExit rehearse(const std::filesystem::path& outer, const SetupHost& host = {});
+
+/// @brief Runs `rehearse`, `set-aside`, `go-back`, `carry` or `remove`. Failed, with nothing
 ///        touched, for another verb, and for an @a outer that is not absolute or holds a
 ///        quotation mark, which means the caller quoted it wrongly.
 SetupExit runSetupVerb(std::string_view verb, const std::filesystem::path& outer,

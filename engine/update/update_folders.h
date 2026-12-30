@@ -69,6 +69,9 @@ std::string nameForLog(const std::filesystem::path& path);
 /// off is still known as Vestige's.
 inline constexpr const char* VESTIGE_FOLDER_NOTE_NAME = "vestige-folder.txt";
 
+/// The file that the Windows .msi puts beside `app` (packaging/windows/vestige.wxs).
+inline constexpr const char* INSTALLED_BY_MSI_NAME = "installed-by-msi.txt";
+
 /// @brief Whether @a file is the note Vestige writes. A file of the user's with that
 ///        name, or a note the user wrote in, is not.
 bool isVestigesNote(const std::filesystem::path& file);

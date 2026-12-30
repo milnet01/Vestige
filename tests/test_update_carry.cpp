@@ -478,7 +478,7 @@ TEST_F(UpdateCarryTest, ADeleteCutShortIsFinishedNotCarried)
     EXPECT_FALSE(fs::exists(m_install / "assets/shaders/dropped.vert"));
 }
 
-TEST_F(UpdateCarryTest, OnlyAWindowsZipInstallIsTouched)
+TEST_F(UpdateCarryTest, OnlyAWindowsInstallIsTouched)
 {
     write(m_old / "assets/prefabs/chair.json", "my chair");
     for (const InstallKind kind : {InstallKind::None, InstallKind::AppImage, InstallKind::Tarball})
@@ -487,6 +487,15 @@ TEST_F(UpdateCarryTest, OnlyAWindowsZipInstallIsTouched)
         EXPECT_TRUE(fs::exists(m_old));
         EXPECT_FALSE(fs::exists(m_install / "assets/prefabs/chair.json"));
     }
+}
+
+// 3D_E-S0803: the .msi's helper leaves the old folder too.
+TEST_F(UpdateCarryTest, AnMsiInstallIsTidiedAsAZipIs)
+{
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    cleanupAfterUpdate(InstallKind::WindowsMsi, m_install, m_stop, 1ms);
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
 }
 
 TEST_F(UpdateCarryTest, ALinkIsNeverFollowed)
@@ -786,6 +795,8 @@ TEST_F(CleanupBesideAMarkTest, NothingIsTouchedWhileTheInstallerStillRuns)
 {
     write(m_app / "assets/last.png", "the last file");
     ASSERT_TRUE(isStillRunning(callingProgram()));
+    ASSERT_TRUE(isStillRunning(callerOfCallingProgram()));
+    EXPECT_NE(callerOfCallingProgram(), callingProgram());
     ASSERT_TRUE(writeSetAsideMark(m_root, SetAsideMark::EarlierVersion, callingProgram()));
     cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
     EXPECT_EQ(readSetAsideMark(m_root), SetAsideMark::EarlierVersion);

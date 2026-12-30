@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "editor/panels/update_dialog.h"
+#include "update/update_folders.h"
 #include "update/update_installer.h"
 #include "update/windows_app_list.h"
 #include "utils/asset_locator.h"
@@ -133,6 +134,22 @@ TEST_F(UpdateInstallerTest, OnlyAppImageAndWindowsZipCanInstall)
     EXPECT_EQ(installerFor(InstallKind::Tarball, {}), nullptr);
     EXPECT_NE(installerFor(InstallKind::AppImage, {}), nullptr);
     EXPECT_NE(installerFor(InstallKind::WindowsZip, {}), nullptr);
+}
+
+// 3D_E-S0803 INV-9
+TEST_F(UpdateInstallerTest, ACopyFromTheMsiIsKnownAndNeverSwapped)
+{
+    const std::string exe = (m_root / "app/vestige.exe").string();
+    const auto kind = [&exe] { return detectInstall("windows-zip", nullptr, nullptr, exe); };
+    fs::create_directories(m_root / "app");
+    EXPECT_EQ(kind(), InstallKind::WindowsZip);
+    // In app itself it says nothing: a carry could have brought it there.
+    write(m_root / "app" / INSTALLED_BY_MSI_NAME, "");
+    EXPECT_EQ(kind(), InstallKind::WindowsZip);
+    write(m_root / INSTALLED_BY_MSI_NAME, "");
+    EXPECT_EQ(kind(), InstallKind::WindowsMsi);
+    EXPECT_EQ(installerFor(kind(), {}), nullptr);
+    EXPECT_EQ(detectInstall("", nullptr, nullptr, exe), InstallKind::None);
 }
 
 TEST_F(UpdateInstallerTest, AppImageIsReplacedAndExecutable)

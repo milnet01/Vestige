@@ -57,12 +57,37 @@ std::map<DWORD, Process> allProcesses()
     ::CloseHandle(snapshot);
     return processes;
 }
+
+/// The program that started this one, for 1; the one that started that, for 2.
+std::string programAbove(int steps)
+{
+    const std::map<DWORD, Process> processes = allProcesses();
+    auto process = processes.find(::GetCurrentProcessId());
+    for (; steps > 0 && process != processes.end(); --steps)
+    {
+        process = processes.find(process->second.parent);
+    }
+    return process == processes.end() ? std::string() : process->second.label;
+}
 #else
 std::string labelOf(const std::string& processId)
 {
     std::ifstream in("/proc/" + processId + "/comm");
     std::string name;
     return std::getline(in, name) ? processId + ' ' + name : std::string();
+}
+
+std::string parentOf(const std::string& processId)
+{
+    std::ifstream in("/proc/" + processId + "/status");
+    for (std::string word; in >> word;)
+    {
+        if (word == "PPid:" && in >> word)
+        {
+            return word;
+        }
+    }
+    return {};
 }
 #endif
 
@@ -71,12 +96,18 @@ std::string labelOf(const std::string& processId)
 std::string callingProgram()
 {
 #ifdef _WIN32
-    const std::map<DWORD, Process> processes = allProcesses();
-    const auto self = processes.find(::GetCurrentProcessId());
-    const auto parent = self == processes.end() ? self : processes.find(self->second.parent);
-    return parent == processes.end() ? std::string() : parent->second.label;
+    return programAbove(1);
 #else
     return labelOf(std::to_string(::getppid()));
+#endif
+}
+
+std::string callerOfCallingProgram()
+{
+#ifdef _WIN32
+    return programAbove(2);
+#else
+    return labelOf(parentOf(std::to_string(::getppid())));
 #endif
 }
 

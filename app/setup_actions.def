@@ -1,0 +1,9 @@
+LIBRARY
+EXPORTS
+    FindEarlierFolder
+    Rehearse
+    SetAside
+    GoBack
+    Carry
+    Remove
+    TellFolderLeft

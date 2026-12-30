@@ -147,10 +147,10 @@ a new `update_key.h`: builds holding the old key cannot update past that
 release and need one manual download. Spec:
 `docs/specs/3D_E-0729-self-update.md`.
 
-The Windows setup `.exe` has no Windows code signature, so SmartScreen warns
-about it. It has a `.sig` file made with the same key, which
-`tools/sign_release.py --verify` checks (3D_E-S0803). It installs for one user and
-never asks for administrator rights.
+The Windows setup `.exe` and the `.msi` have no Windows code signature, so SmartScreen
+warns about them. Each has a `.sig` file made with the same key, which
+`tools/sign_release.py --verify` checks (3D_E-S0803). They install for one user and
+never ask for administrator rights.
 
 ## 6. Build Security
 

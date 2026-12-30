@@ -1,26 +1,33 @@
 # Copyright (c) 2026 Anthony Schemel
 # SPDX-License-Identifier: MIT
 #
-# Installs, upgrades, breaks and uninstalls Vestige with its Windows setup .exe, and
-# checks what is left (3D_E-S0803, spec sections 5 and 7). Real Windows only.
+# Installs, upgrades, breaks and uninstalls Vestige with its Windows setup .exe and its
+# .msi, and checks what is left (3D_E-S0803, spec sections 5 and 7). Real Windows only.
 #
-#   -Tests <folder>                 the two small versions that
-#                                   "build_windows_setup.py tests" wrote
-#   -Real <setup.exe> -Stage <dir>  a release's own installer and staged folder:
-#                                   install, start with --help, uninstall
-#   -OpenEditor                     with -Real: also open and close the editor, which
+#   -Tests <folder>                 the two small versions of each kind that
+#                                   "build_windows_setup.py tests" and then
+#                                   "build_windows_msi.py tests" wrote
+#   -Real <setup.exe> -RealMsi <.msi> -Stage <dir>
+#                                   a release's own installers, one or both, and its
+#                                   staged folder: install, start with --help, uninstall
+#   -OpenEditor                     with a real one: also open and close the editor, which
 #                                   needs a desktop with OpenGL 4.5
+#   -Only <exe or msi>              with -Tests: one kind only
 #   -Ordinary                       fail unless this runs without administrator rights
 #
 # It works in Vestige's own places: the default folder, the Start menu, the desktop and
 # the .scene file type. So it stops at once when Vestige is installed already. Settings
-# and logs go to a folder of its own.
-param([string]$Tests, [string]$Real, [string]$Stage, [switch]$OpenEditor, [switch]$Ordinary)
+# and logs go to a folder of its own; only Windows Installer, which knows nothing of that,
+# has the setup helper write its logs among the user's. Those are cleared away at the end.
+param([string]$Tests, [string]$Real, [string]$RealMsi, [string]$Stage, [switch]$OpenEditor, [switch]$Ordinary,
+    [ValidateSet('', 'exe', 'msi')][string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $script:failed = 0
 
 $appId = '{F85A0794-4979-4402-8556-F80B699EBCCB}_is1'
-$listKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$appId"
+$appList = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$everyonesAppList = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$listKey = "$appList\$appId"
 $msiKey = 'HKCU:\Software\Vestige\Msi'
 $sceneKey = 'HKCU:\Software\Classes\.scene'
 $setupMutex = 'VestigeSetup-F85A0794-4979-4402-8556-F80B699EBCCB'  # as in vestige.iss
@@ -54,13 +61,51 @@ function Get-Texts([string]$outer) {
     @(Get-ChildItem -LiteralPath $outer -Recurse -File -Force | Where-Object { $_.Length -lt 200 } |
         ForEach-Object { [IO.File]::ReadAllText($_.FullName) })
 }
+# Which installer the checks use: 'exe' or 'msi'.
+$script:kind = 'exe'
+# Silent, with a log as the setup .exe's. The first argument says what to do with what.
+function Invoke-Msi([string[]]$what, [string]$logName, [string[]]$more = @()) {
+    $log = Join-Path $work $logName
+    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log }
+    $all = $what + @('/qn', '/norestart', '/l*v', "`"$log`"") + $more
+    (Start-Process -FilePath 'msiexec.exe' -ArgumentList $all -Wait -PassThru).ExitCode
+}
+# With /passive, which shows a window with its progress and asks nothing: whether it ends by itself. A window that waits for somebody would keep it for ever.
+function Test-PassiveEnds([string[]]$what) {
+    $all = $what + @('/passive', '/norestart', '/l*v', "`"$(Join-Path $work 'passive.log')`"")
+    $process = Start-Process -FilePath 'msiexec.exe' -ArgumentList $all -PassThru
+    $null = $process.Handle  # else it does not tell its exit code
+    if ($process.WaitForExit(120000)) { return $process.ExitCode -eq 0 }
+    Stop-Process -Id $process.Id
+    $false
+}
+# The .msi's entry in Windows' list of apps, which has a new name in each package; or nothing.
+# Windows Installer writes it among everyone's, also for a package that is for one user.
+function Get-MsiKey {
+    foreach ($key in @(Get-ChildItem -LiteralPath $appList, $everyonesAppList -ErrorAction SilentlyContinue)) {
+        $entry = Get-ItemProperty -LiteralPath $key.PSPath
+        if ($entry.DisplayName -eq 'Vestige' -and $entry.WindowsInstaller -eq 1) { return $key.PSPath }
+    }
+}
+function Test-MsiProduct([string]$products) {
+    foreach ($key in @(Get-ChildItem -LiteralPath $products -ErrorAction SilentlyContinue)) {
+        if ((Get-ItemProperty -LiteralPath $key.PSPath).ProductName -eq 'Vestige') { return $true }
+    }
+    $false
+}
 function Invoke-Setup([string]$setup, [string[]]$more = @()) {
+    if ($setup -like '*.msi') { return Invoke-Msi @('/i', "`"$setup`"") 'setup.log' $more }
     $log = Join-Path $work 'setup.log'
     $all = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LANG=en', "/LOG=`"$log`"") + $more
     (Start-Process -FilePath $setup -ArgumentList $all -Wait -PassThru).ExitCode
 }
 # The uninstaller goes on in a copy of itself, which Start-Process -Wait waits for.
 function Invoke-Uninstall([string]$outer) {
+    if ($script:kind -eq 'msi') {
+        $key = Get-MsiKey
+        if (-not $key) { return -1 }
+        return Invoke-Msi @('/x', (Split-Path -Leaf $key)) 'uninstall.log'
+    }
     $uninstaller = Join-Path $outer 'unins000.exe'
     if (-not (Test-Path -LiteralPath $uninstaller)) { return -1 }
     $log = Join-Path $work 'uninstall.log'
@@ -75,16 +120,18 @@ function Invoke-Uninstall([string]$outer) {
 function Get-Traces {
     $scene = (Get-ItemProperty -LiteralPath $sceneKey -ErrorAction SilentlyContinue).'(default)'
     $found = @()
-    if (Test-Path -LiteralPath $listKey) { $found += 'list of apps' }
+    if ((Test-Path -LiteralPath $listKey) -or (Get-MsiKey)) { $found += 'list of apps' }
     if (Test-Path -LiteralPath $startMenu) { $found += 'Start menu' }
     if (Test-Path -LiteralPath $desktop) { $found += 'desktop' }
     if ($scene -eq 'Vestige.scene') { $found += '.scene' }
     if (Test-Path -LiteralPath 'HKCU:\Software\Classes\Vestige.scene') { $found += 'Vestige.scene' }
+    if (Test-Path -LiteralPath $msiKey) { $found += 'folder of the .msi' }
     $found -join ', '
 }
 $installedTraces = 'list of apps, Start menu, .scene, Vestige.scene'
 function Get-ShownVersion {
-    (Get-ItemProperty -LiteralPath $listKey -ErrorAction SilentlyContinue).DisplayVersion
+    $key = if ($script:kind -eq 'msi') { Get-MsiKey } else { $listKey }
+    if ($key) { (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).DisplayVersion }
 }
 function Test-MatchesManifest([string]$app, [string]$stage, [string[]]$except = @()) {
     $lines = [IO.File]::ReadAllLines((Join-Path $stage 'release-manifest.txt'))
@@ -129,16 +176,31 @@ function Test-WholeLife([string]$outer, [string[]]$folderOption) {
     Check 'the first install ends with 0' ((Invoke-Setup $setup1 $folderOption) -eq 0)
     Check 'INV-2 every file is there as shipped' (Test-MatchesManifest $app $stage1)
     Check 'INV-2 it starts' (Test-Starts $outer)
-    Check "INV-1 it is in this user's list of apps and not in everyone's" ((Get-ShownVersion) -eq '0.0.1' -and
-        -not (Test-Path -LiteralPath "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$appId") -and
-        -not (Test-Path -LiteralPath "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\$appId"))
+    Check 'it is in the list of apps' ((Get-ShownVersion) -eq '0.0.1')
+    if ($script:kind -eq 'msi') {
+        # What Windows Installer has for this user, and for the computer.
+        $mine = Test-MsiProduct 'HKCU:\Software\Microsoft\Installer\Products'
+        Check 'INV-1 it is installed for this user only' ($mine -and -not (Test-MsiProduct 'HKLM:\Software\Classes\Installer\Products'))
+    } else {
+        Check "INV-1 it is not in everyone's list" (-not (Test-Path -LiteralPath "$everyonesAppList\$appId") -and
+            -not (Test-Path -LiteralPath "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\$appId"))
+    }
     Check 'the Start menu and .scene files know it, the desktop does not' ((Get-Traces) -eq $installedTraces)
     $command = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Classes\Vestige.scene\shell\open\command').'(default)'
     Check 'a double-clicked .scene opens in this copy' ($command -eq "`"$app\vestige.exe`" `"%1`"")
 
     Add-UserFiles $outer
-    Check 'the same version again ends with 0' ((Invoke-Setup $setup1) -eq 0)
+    Check 'the same version again ends with 0' ((Invoke-Setup $setupAgain) -eq 0)
     Check 'INV-3 it keeps the files of the user' (Test-UserFilesKept $outer)
+    Check "it is once in the list of apps, with the same shortcuts: $(Get-Traces)" ((Get-ShownVersion) -eq '0.0.1' -and
+        (Get-Traces) -eq $installedTraces)
+    if ($script:kind -eq 'msi') {
+        $missing = Join-Path $app 'assets\textures\same.png'
+        Remove-Item -LiteralPath $missing
+        Check 'a repair ends with 0' ((Invoke-Msi @('/f', (Split-Path -Leaf (Get-MsiKey))) 'setup.log') -eq 0)
+        Check 'it brings a missing file back' ((Get-Text $missing) -eq 'the same in both')
+        Check 'INV-3 it keeps the files of the user' (Test-UserFilesKept $outer)
+    }
     Check 'the upgrade ends with 0' ((Invoke-Setup $setup2) -eq 0)
     Check 'INV-3 the upgrade keeps the files of the user' (Test-UserFilesKept $outer)
     Check 'the upgrade is in the same folder, whole' ((Get-Text (Join-Path $app 'assets\only-new.txt')) -eq '0.0.2')
@@ -160,10 +222,12 @@ function Test-WholeLife([string]$outer, [string[]]$folderOption) {
     Remove-Item -LiteralPath $outer -Recurse
 
     Check 'a new install ends with 0' ((Invoke-Setup $setup1 $folderOption) -eq 0)
-    # What the updater leaves: a version with one file more and one less.
-    Remove-Item -LiteralPath $app -Recurse
-    Copy-Item -LiteralPath $stage2 -Destination $app -Recurse
-    Check 'the uninstall after an update ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    if ($script:kind -eq 'exe') {
+        # What the updater leaves: a version with one file more and one less.
+        Remove-Item -LiteralPath $app -Recurse
+        Copy-Item -LiteralPath $stage2 -Destination $app -Recurse
+    }
+    Check 'the uninstall ends with 0, also after an update' ((Invoke-Uninstall $outer) -eq 0)
     Check 'INV-4 without files of the user no folder is left' (-not (Test-Path -LiteralPath $outer))
     Check "INV-4 Windows keeps no trace: $(Get-Traces)" ((Get-Traces) -eq '')
 }
@@ -319,6 +383,143 @@ function Test-Failures([string]$outer) {
     }
 }
 
+# What only the .msi has, or does in its own way.
+function Test-MsiFailures([string]$outer) {
+    $app = Join-Path $outer 'app'
+    $withDesktop = 'ADDLOCAL=ALL'
+    $allTraces = 'list of apps, Start menu, desktop, .scene, Vestige.scene, folder of the .msi'
+    Write-Output 'A first install that fails'
+    Check 'it does not end with 0' ((Invoke-Setup $setupFails @($withDesktop)) -ne 0)
+    Check 'INV-5 no folder is left' (-not (Test-Path -LiteralPath $outer))
+    Check "INV-5 no trace is left: $(Get-Traces)" ((Get-Traces) -eq '')
+
+    Write-Output 'An upgrade that fails'
+    Check 'the install ends with 0' ((Invoke-Setup $setup1 @($withDesktop)) -eq 0)
+    Check "the desktop shortcut is there when asked for: $(Get-Traces)" ((Get-Traces) -eq $allTraces)
+    Add-UserFiles $outer
+    $before = Get-Listing $app
+    Check 'the upgrade does not end with 0' ((Invoke-Setup $setupFails) -ne 0)
+    Check 'INV-5 the earlier version is as it was, with the files of the user' ((Get-Listing $app) -eq $before)
+    Check 'INV-5 it starts' (Test-Starts $outer)
+    Check "INV-5 its shortcuts and file type are still there: $(Get-Traces)" ((Get-Traces) -eq $allTraces)
+    Check 'the list of apps shows the earlier version' ((Get-ShownVersion) -eq '0.0.1')
+    Check 'no folder of the failed one is left' (@(Get-ChildItem -LiteralPath $outer -Directory).Count -eq 1)
+
+    Write-Output 'Vestige runs, or a file is held open'
+    $before = Get-Listing $outer
+    $repair = @('/f', (Split-Path -Leaf (Get-MsiKey)))
+    $running = Start-Process -FilePath (Join-Path $app 'vestige.exe') -ArgumentList '--stay', '300000' -PassThru -WindowStyle Hidden
+    Check 'INV-7 an upgrade refuses' ((Invoke-Setup $setup2) -ne 0)
+    Check 'it says that Vestige is running' (Test-LogSays 'setup.log' 'Vestige is running. Close it')
+    Check 'INV-7 a repair refuses' ((Invoke-Msi $repair 'setup.log') -ne 0)
+    Check 'INV-7 an uninstall refuses' ((Invoke-Uninstall $outer) -ne 0)
+    Check 'INV-7 nothing changed' ((Get-Listing $outer) -eq $before)
+    Check "INV-7 Vestige is still in the list of apps, with its shortcuts: $(Get-Traces)" ((Get-ShownVersion) -eq '0.0.1' -and
+        (Get-Traces) -eq $allTraces)
+    Check 'INV-7 Vestige was running all the time' (-not $running.HasExited)
+    Stop-Process -Id $running.Id
+    $running.WaitForExit()
+    $held = [IO.File]::Open((Join-Path $app 'assets\prefabs\mine.json'), 'Open', 'Read', 'Read')
+    try {
+        Check 'with a held file an upgrade refuses' ((Invoke-Setup $setup2) -ne 0)
+        Check 'it does not say that Vestige is running' (-not (Test-LogSays 'setup.log' 'Vestige is running') -and
+            (Test-LogSays 'setup.log' "does not let Vestige's folder be moved"))
+        Check 'with a held file an uninstall refuses' ((Invoke-Uninstall $outer) -ne 0)
+    } finally { $held.Close() }
+    Check 'nothing changed' ((Get-Listing $outer) -eq $before)
+    Check 'without a way back an upgrade refuses' ((Invoke-Setup $setup2 @('DISABLEROLLBACK=1')) -ne 0)
+    Check 'nothing changed' ((Get-Listing $outer) -eq $before)
+
+    Write-Output 'Other versions and kinds'
+    $elsewhere = Join-Path $work 'another place'
+    Check 'an upgrade told to use another folder ends with 0' ((Invoke-Setup $setup2 @("INSTALLFOLDER=`"$elsewhere`"")) -eq 0)
+    Check 'it stays in its folder' (-not (Test-Path -LiteralPath $elsewhere) -and
+        (Get-Text (Join-Path $app 'assets\only-new.txt')) -eq '0.0.2')
+    Check "it keeps the options of the first install: $(Get-Traces)" ((Get-Traces) -eq $allTraces)
+    $before = Get-Listing $outer
+    Check 'INV-11 an older version refuses' ((Invoke-Setup $setup1) -ne 0)
+    Check 'INV-11 the setup .exe refuses beside it' ((Invoke-Setup (Join-Path $Tests 'setup-0.0.2.exe')) -ne 0)
+    Check 'nothing changed' ((Get-Listing $outer) -eq $before -and (Get-ShownVersion) -eq '0.0.2')
+    Set-ItemProperty -LiteralPath $sceneKey -Name '(default)' -Value 'Another.scene'
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    Check 'a .scene file type that another program took since stays' ((Get-ItemProperty -LiteralPath $sceneKey -ErrorAction SilentlyContinue).'(default)' -eq 'Another.scene')
+    Check "nothing else stays: $(Get-Traces)" ((Get-Traces) -eq '')
+    if (Test-Path -LiteralPath $sceneKey) { Remove-Item -LiteralPath $sceneKey }
+
+    Write-Output 'From the .msi to the setup .exe and back'
+    $script:kind = 'exe'
+    Check 'the setup .exe ends with 0' ((Invoke-Setup (Join-Path $Tests 'setup-0.0.1.exe')) -eq 0)
+    Check 'the files of the user come back' (Test-UserFilesKept $outer)
+    $before = Get-Listing $outer
+    Check 'INV-11 the .msi refuses beside it' ((Invoke-Setup $setup2) -ne 0)
+    Check 'nothing changed' ((Get-Listing $outer) -eq $before -and (Get-ShownVersion) -eq '0.0.1')
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    $script:kind = 'msi'
+    Check 'the .msi ends with 0' ((Invoke-Setup $setup2) -eq 0)
+    Check 'the files of the user come back' (Test-UserFilesKept $outer)
+
+    Write-Output 'One option only'
+    Check 'a repair of one option ends with 0' ((Invoke-Setup $setup2 @('REINSTALL=SceneFiles')) -eq 0)
+    Check 'Vestige is whole after it' ((Test-MatchesManifest $app $stage2 @($userFiles.Keys)) -and (Test-UserFilesKept $outer))
+    Check 'an uninstall that shows only its progress waits for nobody' (Test-PassiveEnds @('/x', (Split-Path -Leaf (Get-MsiKey))))
+    Check 'its log says where the files of the user are' (Test-LogSays 'passive.log' 'The files that are yours, or may be, are still in')
+    Check 'INV-4 every file of the user is still there' (Test-UserFilesKept $outer)
+    Remove-Item -LiteralPath $outer -Recurse
+
+    Write-Output "Another program's folder"
+    Put (Join-Path $app 'other.txt') "another program's"
+    $before = Get-Listing $outer
+    Check 'INV-14 an app that is not ours is refused' ((Invoke-Setup $setup1) -ne 0)
+    Check 'it says so' ((Test-LogSays 'setup.log' "is not known to be Vestige's") -and
+        -not (Test-LogSays 'setup.log' 'Vestige is running'))
+    Check 'INV-14 it is unchanged, and no trace is left' ((Get-Listing $outer) -eq $before -and (Get-Traces) -eq '')
+    Remove-Item -LiteralPath $outer -Recurse
+    $forbidden = Join-Path $env:ProgramFiles 'Vestige'
+    Check 'a folder of the system is refused' ((Invoke-Setup $setup1 @("INSTALLFOLDER=`"$forbidden`"")) -ne 0)
+    Check 'it is refused as a folder of the system' (Test-LogSays 'setup.log' 'in a folder of the system')
+    Check 'nothing is there, and no trace is left' (-not (Test-Path -LiteralPath $forbidden) -and (Get-Traces) -eq '')
+}
+
+# The drive that Vestige is on was taken away: a folder with a letter of its own stands for it.
+function Test-MissingDrive([string]$outer) {
+    $letter = 'W', 'V', 'U', 'T' | Where-Object { -not (Test-Path -LiteralPath "${_}:\") } | Select-Object -First 1
+    if (-not $letter) { Check 'a drive letter is free' $false; return }
+    $place = Join-Path $work 'a drive'
+    New-Item -ItemType Directory -Path $place | Out-Null
+    subst.exe "${letter}:" $place
+    try {
+        Check 'a drive that only this user sees is refused' ((Invoke-Setup $setup1 @("INSTALLFOLDER=`"${letter}:\Vestige`"")) -ne 0)
+        Check 'it says why' (Test-LogSays 'setup.log' 'on a drive that only your account sees')
+        Check "nothing is there, and no trace is left: $(Get-Traces)" (@(Get-ChildItem -LiteralPath $place -Force).Count -eq 0 -and
+            (Get-Traces) -eq '')
+    } finally { subst.exe "${letter}:" /d }
+
+    # No drive can be taken away here. So the setup is told that the folder was on one.
+    $left = 'The folder of Vestige is on a drive that is not connected'
+    $there = Join-Path $place 'Vestige'
+    $takeAway = { Set-ItemProperty -LiteralPath $msiKey -Name 'InstallFolder' -Value "${letter}:\Vestige\" }
+    Check 'an install in another folder ends with 0' ((Invoke-Setup $setup1 @("INSTALLFOLDER=`"$there`"")) -eq 0)
+    Add-UserFiles $there
+    $before = Get-Listing $there
+    & $takeAway
+    Check 'without its drive a repair refuses' ((Invoke-Msi @('/f', (Split-Path -Leaf (Get-MsiKey))) 'setup.log') -ne 0)
+    Check 'it says why' (Test-LogSays 'setup.log' 'on a drive that is not connected')
+    Check 'without its drive an upgrade ends with 0' ((Invoke-Setup $setup2) -eq 0)
+    Check 'it says which folder it left' (Test-LogSays 'setup.log' $left)
+    Check 'it is in the usual folder, whole' (Test-MatchesManifest (Join-Path $outer 'app') $stage2)
+    Check "it is there once: $(Get-Traces)" ((Get-ShownVersion) -eq '0.0.2' -and (Get-Traces) -eq $installedTraces)
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    Check "nothing else stays: $(Get-Traces)" ((Get-Traces) -eq '' -and -not (Test-Path -LiteralPath $outer))
+    Check 'what is on the drive is as it was' ((Get-Listing $there) -eq $before)
+    Check 'an install there ends with 0' ((Invoke-Setup $setup2 @("INSTALLFOLDER=`"$there`"")) -eq 0)
+    Check 'the files of the user are still there' (Test-UserFilesKept $there)
+    & $takeAway
+    Check 'an uninstall that shows only its progress waits for nobody' (Test-PassiveEnds @('/x', (Split-Path -Leaf (Get-MsiKey))))
+    Check 'it says which folder it left' (Test-LogSays 'passive.log' $left)
+    Check "Windows keeps no trace: $(Get-Traces)" ((Get-Traces) -eq '')
+    Check 'the files of the user are on the drive' (Test-UserFilesKept $there)
+}
+
 function Test-Real([string]$setup, [string]$stage) {
     $app = Join-Path $defaultOuter 'app'
     Check 'the install ends with 0' ((Invoke-Setup $setup) -eq 0)
@@ -326,7 +527,9 @@ function Test-Real([string]$setup, [string]$stage) {
     Check 'INV-2 it starts' (Test-Starts $defaultOuter)
     if ($OpenEditor) {
         $shown = Get-ShownVersion
-        Set-ItemProperty -LiteralPath $listKey -Name DisplayVersion -Value '0.0.0'  # as an update leaves it
+        if ($script:kind -eq 'exe') {
+            Set-ItemProperty -LiteralPath $listKey -Name DisplayVersion -Value '0.0.0'  # as an update leaves it
+        }
         $editor = Start-Process -FilePath (Join-Path $app 'vestige.exe') -PassThru
         for ($i = 0; $i -lt 120 -and -not $editor.HasExited -and $editor.MainWindowHandle -eq 0; $i++) {
             Start-Sleep -Milliseconds 500
@@ -336,7 +539,7 @@ function Test-Real([string]$setup, [string]$stage) {
         Start-Sleep -Seconds 15  # it writes its settings, and corrects the list of apps
         $editor.CloseMainWindow() | Out-Null
         if (-not $editor.WaitForExit(30000)) { Stop-Process -Id $editor.Id; $editor.WaitForExit() }
-        Check "INV-8 its start corrects the list of apps: $(Get-ShownVersion)" ($shown -and (Get-ShownVersion) -eq $shown)
+        Check "INV-8 after its start the list of apps is right: $(Get-ShownVersion)" ($shown -and (Get-ShownVersion) -eq $shown)
         Check "the editor closes, with $($editor.ExitCode)" ($editor.ExitCode -eq 0)
     }
     Check 'the uninstall ends with 0' ((Invoke-Uninstall $defaultOuter) -eq 0)
@@ -353,30 +556,58 @@ if ((Get-Traces) -ne '' -or (Test-Path -LiteralPath $defaultOuter) -or (Test-Pat
     exit 2
 }
 if ($Tests) { $Tests = (Resolve-Path -LiteralPath $Tests).ProviderPath }
-if ($Real) {
-    $Real = (Resolve-Path -LiteralPath $Real).ProviderPath
-    $Stage = (Resolve-Path -LiteralPath $Stage).ProviderPath
-}
+if ($Real) { $Real = (Resolve-Path -LiteralPath $Real).ProviderPath }
+if ($RealMsi) { $RealMsi = (Resolve-Path -LiteralPath $RealMsi).ProviderPath }
+if ($Real -or $RealMsi) { $Stage = (Resolve-Path -LiteralPath $Stage).ProviderPath }
 New-Item -ItemType Directory -Path $work | Out-Null
+# The user's own logs: each new one makes Vestige delete the oldest.
+$usersLogs = Join-Path $env:LOCALAPPDATA 'Vestige\logs'
+$hadLogs = Test-Path -LiteralPath $usersLogs
+if ($hadLogs) { Copy-Item -LiteralPath $usersLogs -Destination (Join-Path $work 'the logs before') -Recurse }
 $env:VESTIGE_CONFIG_DIR = Join-Path $work 'settings'
 try {
     if ($Tests) {
+        $stage1 = Join-Path $Tests 'stage-0.0.1'
+        $stage2 = Join-Path $Tests 'stage-0.0.2'
+    }
+    if ($Tests -and $Only -ne 'msi') {
         $setup1 = Join-Path $Tests 'setup-0.0.1.exe'
+        $setupAgain = $setup1
         $setup2 = Join-Path $Tests 'setup-0.0.2.exe'
         $setupFails = Join-Path $Tests 'setup-0.0.2-fails.exe'
         $setupIncomplete = Join-Path $Tests 'setup-0.0.2-incomplete.exe'
-        $stage1 = Join-Path $Tests 'stage-0.0.1'
-        $stage2 = Join-Path $Tests 'stage-0.0.2'
-        Write-Output 'In the default folder'
+        Write-Output 'The setup .exe, in the default folder'
         Test-WholeLife $defaultOuter @()
         Write-Output 'In a folder with a space and Hebrew letters'
         $other = Join-Path $work "My $hebrew programs"
         Test-WholeLife $other @("/DIR=`"$other`"")
         Test-Failures $defaultOuter
     }
+    if ($Tests -and $Only -ne 'exe') {
+        $script:kind = 'msi'
+        $setup1 = Join-Path $Tests 'msi-0.0.1.msi'
+        $setupAgain = Join-Path $Tests 'msi-0.0.1-again.msi'
+        $setup2 = Join-Path $Tests 'msi-0.0.2.msi'
+        $setupFails = Join-Path $Tests 'msi-0.0.2-fails.msi'
+        $installedTraces = 'list of apps, Start menu, .scene, Vestige.scene, folder of the .msi'
+        Write-Output 'The .msi, in the default folder'
+        Test-WholeLife $defaultOuter @()
+        Write-Output 'In a folder with a space and Hebrew letters'
+        $other = Join-Path $work "My $hebrew packages"
+        Test-WholeLife $other @("INSTALLFOLDER=`"$other`"")
+        Test-MsiFailures $defaultOuter
+        Write-Output 'On a drive that is taken away'
+        Test-MissingDrive $defaultOuter
+    }
     if ($Real) {
-        Write-Output 'The real installer'
+        $script:kind = 'exe'
+        Write-Output 'The real setup .exe'
         Test-Real $Real $Stage
+    }
+    if ($RealMsi) {
+        $script:kind = 'msi'
+        Write-Output 'The real .msi'
+        Test-Real $RealMsi $Stage
     }
 } finally {
     if ($script:failed -gt 0) {
@@ -385,11 +616,24 @@ try {
             Get-Content -LiteralPath $log.FullName -Tail 40
         }
     }
-    Remove-Item -LiteralPath $work -Recurse -Force
     # Nothing of this was here before, so what a failed check left is this script's own.
-    foreach ($item in $startMenu, $desktop, $listKey, $sceneKey, 'HKCU:\Software\Classes\Vestige.scene') {
+    # Windows Installer keeps notes of its own on what it installed; only it can clear them.
+    $left = Get-MsiKey
+    if ($left) { Start-Process -FilePath 'msiexec.exe' -ArgumentList '/x', (Split-Path -Leaf $left), '/qn', '/norestart' -Wait }
+    foreach ($item in $startMenu, $desktop, $listKey, $msiKey, $sceneKey, 'HKCU:\Software\Classes\Vestige.scene') {
         if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse }
     }
+    if ($hadLogs) {
+        Get-ChildItem -LiteralPath $usersLogs -File | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $work "the logs before\$($_.Name)")) -and
+            [IO.File]::ReadAllText($_.FullName).Contains('Setup: ') } | Remove-Item
+        Copy-Item -Path (Join-Path $work 'the logs before\*') -Destination $usersLogs -Force
+    } elseif (Test-Path -LiteralPath $usersLogs) {
+        Remove-Item -LiteralPath $usersLogs -Recurse
+        $settings = Split-Path -Parent $usersLogs
+        if (-not (Get-ChildItem -LiteralPath $settings -Force)) { Remove-Item -LiteralPath $settings }
+    }
+    Remove-Item -LiteralPath $work -Recurse -Force
 }
 if ($script:failed -gt 0) { Write-Output "FAILED: $script:failed"; exit 1 }
 Write-Output 'ALL PASSED'

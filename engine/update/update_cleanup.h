@@ -26,7 +26,7 @@ namespace Vestige::Update
 /// here starts again too.
 inline constexpr std::chrono::milliseconds UPDATE_WATCH_TIME{40'000};
 
-/// @brief Windows zip only; no-op elsewhere. Copies the user's files out of
+/// @brief Windows only; no-op elsewhere. Copies the user's files out of
 ///        `<install>.old` and every `<install>.old-kept-<n>`, waits for
 ///        @a watchTime, then deletes each folder whose files are all in the
 ///        install folder. The others stay for the next start. Folders that are
@@ -52,7 +52,7 @@ void putBackAtStart(InstallKind kind, const std::filesystem::path& installDir,
 class UpdateCleanup
 {
 public:
-    /// @param installDir   Folder holding vestige.exe; used for a Windows zip only.
+    /// @param installDir   Folder holding vestige.exe; used on Windows only.
     /// @param appimagePath The AppImage; may be empty.
     /// @param version      This version, for Windows' list of apps; may be empty.
     UpdateCleanup(InstallKind kind, std::filesystem::path installDir,

@@ -7,7 +7,9 @@
 #   - Windows: vestige-<version>-windows-x86_64.zip
 #   - Windows: vestige-<version>-windows-x86_64-setup.exe, which installs the same
 #     files (3D_E-S0803, packaging/windows/vestige.iss)
-#   - a <asset>.sig beside the tarball, AppImage, zip and setup .exe: the Ed25519
+#   - Windows: vestige-<version>-windows-x86_64.msi, the same for Windows Installer
+#     (packaging/windows/vestige.wxs)
+#   - a <asset>.sig beside the tarball, AppImage, zip, setup .exe and .msi: the Ed25519
 #     signature the self-updater asks for (3D_E-0729, tools/sign_release.py)
 # and attaches them all to a GitHub Release for the triggering tag. Testers
 # (see TESTING.md) get a "download, extract, run" path without a build
@@ -21,7 +23,7 @@
 #     linuxdeploy + packaging/vestige-editor.desktop — bundles those
 #     dependencies into one file and embeds zsync update info, so
 #     AppImageUpdate can pull the latest stable release in place.
-#   - The Windows program and its setup are unsigned. Code-signing needs a cert; out of
+#   - The Windows program and its installers are unsigned. Code-signing needs a cert; out of
 #     scope for a pre-1.0 tester build. A SmartScreen warning on first
 #     run is expected and documented in TESTING.md.
 #   - VESTIGE_FETCH_ASSETS=OFF matches CI — the shipped demo assets in
@@ -407,6 +409,10 @@ jobs:
           # anything else that built SHARED). CMake/MSBuild puts them
           # there when the target lists them as runtime deps.
           find "$EXE_DIR" -maxdepth 1 -iname '*.dll' -exec cp -v {} "$STAGE/" \;
+          if find "$STAGE" -iname '*setup*' | grep .; then
+            echo "::error::a file of the installers is among Vestige's own"
+            exit 1
+          fi
 
           # Microsoft's C++ runtime: not every computer has it, and Microsoft
           # allows shipping these files (3D_E-S0803 spec §4.6).
@@ -440,20 +446,22 @@ jobs:
 
       # 3D_E-S0803: the setup .exe, from the same staged folder as the zip.
       - name: Check that the setup helper needs no other file
-        # Setup runs it alone from a temporary folder, before the C++ runtime is
-        # there. The program may only need what Windows itself has.
+        # Both installers run it alone from a temporary folder, before the C++ runtime
+        # is there; the .msi's is inside a DLL. They may only need what Windows has.
         shell: bash
         run: |
           set -euo pipefail
           VS="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath | tr -d '\r')"
           DUMPBIN="$(printf '%s\n' "$(cygpath -u "$VS")"/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe | sort -V | tail -1)"
-          HELPER="$(find build -maxdepth 4 -iname 'vestige-setup-helper.exe' | head -1)"
-          "$DUMPBIN" -nologo -dependents "$HELPER" | tee dependents.txt
-          grep -qi 'KERNEL32' dependents.txt
-          if grep -iE 'VCRUNTIME|MSVCP|OpenAL32' dependents.txt; then
-            echo "::error::vestige-setup-helper.exe needs a file that Windows does not have"
-            exit 1
-          fi
+          for NAME in vestige-setup-helper.exe vestige-setup-actions.dll; do
+            FOUND="$(find build -maxdepth 4 -iname "$NAME" | head -1)"
+            "$DUMPBIN" -nologo -dependents "$FOUND" | tee dependents.txt
+            grep -qi 'KERNEL32' dependents.txt
+            if grep -iE 'VCRUNTIME|MSVCP|OpenAL32' dependents.txt; then
+              echo "::error::$NAME needs a file that Windows does not have"
+              exit 1
+            fi
+          done
 
       - name: Build the setup .exe
         shell: bash
@@ -475,6 +483,30 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test_windows_installers.ps1 -Real "$name-setup.exe" -Stage $name
           exit $LASTEXITCODE
 
+      # The .msi. WiX's makers ask a fee for the programs they built, so this uses none.
+      - name: Build WiX from its source
+        shell: bash
+        run: python scripts/build_wix.py wix
+
+      - name: Build the .msi
+        shell: bash
+        env:
+          VERSION_STAMP: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python scripts/build_windows_msi.py msi --wix wix \
+            --actions "$(find build -maxdepth 4 -iname 'vestige-setup-actions.dll' | head -1)" \
+            --version "$VERSION_STAMP" --stage "vestige-${VERSION_STAMP}-windows-x86_64" --out .
+
+      - name: Install and uninstall the .msi
+        shell: powershell
+        env:
+          VERSION_STAMP: ${{ steps.version.outputs.version }}
+        run: |
+          $name = "vestige-$env:VERSION_STAMP-windows-x86_64"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test_windows_installers.ps1 -RealMsi "$name.msi" -Stage $name
+          exit $LASTEXITCODE
+
       # 3D_E-0729: see the Linux job's signing step.
       - name: Sign release assets
         shell: bash
@@ -485,7 +517,7 @@ jobs:
           set -euo pipefail
           VER="$VERSION_STAMP"
           python -m pip install --quiet --require-hashes --only-binary=:all: -r tools/sign_release_requirements.txt
-          FILES=(vestige-*-windows-x86_64.zip vestige-*-windows-x86_64-setup.exe)
+          FILES=(vestige-*-windows-x86_64.zip vestige-*-windows-x86_64-setup.exe vestige-*-windows-x86_64.msi)
           python tools/sign_release.py --version "$VER" "${FILES[@]}"
           python tools/sign_release.py --verify --version "$VER" "${FILES[@]}"
 
@@ -498,6 +530,8 @@ jobs:
             vestige-*-windows-x86_64.zip.sig
             vestige-*-windows-x86_64-setup.exe
             vestige-*-windows-x86_64-setup.exe.sig
+            vestige-*-windows-x86_64.msi
+            vestige-*-windows-x86_64.msi.sig
           if-no-files-found: error
 
       - name: Attach to GitHub Release
@@ -510,6 +544,8 @@ jobs:
             vestige-*-windows-x86_64.zip.sig
             vestige-*-windows-x86_64-setup.exe
             vestige-*-windows-x86_64-setup.exe.sig
+            vestige-*-windows-x86_64.msi
+            vestige-*-windows-x86_64.msi.sig
           # A draft until the publish job runs: see the linux-release attach step.
           draft: true
           prerelease: ${{ contains(steps.version.outputs.tag, '-rc') }}

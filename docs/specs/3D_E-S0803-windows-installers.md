@@ -71,8 +71,8 @@ The setup `.exe` refuses an outer folder it cannot write to, tested by making an
 deleting a file in it. A folder that does not exist yet is made for the test and
 taken away again: in `C:\` an ordinary user may make a folder but not a file. It also refuses
 one below Program Files or Windows' own folder: a Setup started as administrator can
-write there, but the Vestige it leaves cannot. In the `.msi`, Windows
-Installer's own error says so, and it rolls back.
+write there, but the Vestige it leaves cannot. In the `.msi` the helper's `rehearse`
+refuses both.
 
 ### 4.2 The setup helper
 
@@ -83,20 +83,24 @@ installers. It is a new target, `app/setup_helper.cpp`, over functions in
 flash), links the C++ runtime statically and needs no DLL beside it, because
 the installers run it from a temporary folder.
 
-`vestige-setup-helper.exe <verb> <outer folder> [--quiet]`:
+`vestige-setup-helper.exe <verb> <outer folder> --quiet`, or `--say` in its place for
+the `.msi`:
 
 | Verb | What it does |
 |---|---|
+| `rehearse` | `.msi` only, before anything else: `set-aside` and at once `go-back`, so that a refusal has nothing to undo. Exits as `set-aside` does. Exit 4 for a first install in Program Files or Windows' folder. Exit 13 when the install could not be put back where it was: all files are in the folders named `app*`, and the next run puts it back. |
 | `set-aside` | Refuses with exit 3 when a folder is not Vestige's, then with exit 2 while Vestige runs or updates (both below). Else, with a whole `app`: moves an existing `app.old` to `app.old-kept-<n>`, writes the mark, and renames `app` to `app.old`. With a half-made `app`: moves that to `app.old-kept-<n>` and keeps `app.old`, the version to go back to. With no `app`: writes the mark, making the outer folder if needed. Then it makes an `app` that holds only `vestige-folder.txt`, for the installer to fill. If it refuses or fails, `app` is where it was and the mark is deleted; with no `app` of Vestige's, a mark already there stays. If the renames cannot be undone it is exit 1, never 2. |
 | `go-back` | Only if the mark matches the disk: moves the new `app` away, renames `app.old`, if there was an earlier version, back to `app`, deletes the mark, and the outer folder if empty. An `app` in which `planCarry` finds a file of the user's, or a link, becomes `app.old-kept-<n>`; any other is deleted. If the mark names an earlier version and there is no `app.old`, it only deletes the mark. Exit 2, changing nothing, while Vestige runs, also when it was started during the rename, and while another installer the mark names runs. Exit 3 when `app` is not Vestige's. Exit 12 when the new copy could not be deleted: the earlier version is back then, and the message and the log name the folder. |
 | `carry` | Copies the user's files, and moves the links, from `app.old` and every `app.old-kept-<n>` into `app`, then deletes the mark, even if something could not be copied; that is exit 11. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. Exit 1 when `app` is not whole, and, changing nothing, while another installer the mark names runs. |
 | `remove` | After `set-aside`: carries the user's files into the new `app`, moves their links there, and deletes each old folder whose files and links all arrived. Exit 0: nothing of Vestige is left. Exit 10: user files remain in `app`. Exit 11: something could not be copied, so an old folder stays, whatever is in `app`. In both, the newest `release-manifest.txt` is kept in `app`; with no manifest anywhere, `vestige-folder.txt` stays there. Exit 12: all was copied, but something of Vestige's could not be deleted. Exit 1: not finished; every file of the user's is still in `app` or an old folder, and uninstalling again finishes it. So it is when the manifest could not be kept, before anything is deleted, and without the mark, while another installer the mark names runs, or when another helper kept working for 5 minutes. Deletes the updater's folders (3D_E-0729 §4.6), the `app.old-done-*` and the mark, then `app` and the outer folder if empty. |
 
-Any other failure is exit 1. Without `--quiet`, every exit but 0 shows a message
-box (`engine/update/setup_messages.cpp`). It says only what holds for every way to
-that exit, and names the folder or file that is in the way. A quotation
-mark in the folder argument is exit 1 without a box: the caller's quoting went
-wrong and may have swallowed `--quiet`.
+Any other failure is exit 1. The helper never opens a window: one would open behind
+the installer's, and with nobody there it would wait for ever. With `--say` it writes a
+text for every exit but 0 on its output (`engine/update/setup_messages.cpp`), which the
+`.msi` shows (§4.4); the `.exe` has texts of its own. A text says only what holds for
+every way to that exit, names the folder or file that is in the way, and says that
+Vestige or another setup runs only when one does. A quotation mark in the folder argument
+is exit 1: the caller's quoting went wrong.
 
 - **The mark is `vestige-setup.txt`** in the outer folder. Its first line says
   whether there was an earlier version. It guards `go-back`: after a refused
@@ -264,20 +268,33 @@ Behaviour:
 ### 4.4 The .msi
 
 WiX Toolset, source `packaging/windows/vestige.wxs`, `Scope="perUser"`.
-Built with WiX 7.0.1 (§4.8). That the compiler accepts that scope and the UI
-extension holds `WixUI_FeatureTree` was read in the v5.0.2 source, 2026-12-29;
-check both in 7.0.1.
+Built with our own build of WiX 7.0.1 (§4.8), by `scripts/build_windows_msi.py`.
 
 `scripts/write_msi_files.py <staged folder> <out.wxs>` writes the file list, one
 component per folder: a stable GUID (`uuid5` of the folder's path), a `HKCU`
 registry value as key path and `RemoveFolder` rows, which Windows Installer
-asks of a per-user package. It also writes `LICENSE` as the RTF the licence
-page needs. That page need not ask for consent (§4.3): when the `.msi` is built, look
-whether WixUI can show it without its tick box. WiX's own `<Files>` does not pass validation in a per-user package
+asks of a per-user package. `release-manifest.txt` has a component of its own, in the
+first of two cabinets, so that it is copied first. WiX's own `<Files>` does not pass validation in a per-user package
 (https://docs.firegiant.com/wix/schema/wxs/files/).
 
 The wizard is `WixUI_FeatureTree`: welcome, licence, a tree of options with the
-folder, ready, progress, finish. It differs from the `.exe` in these ways:
+folder, ready, progress, finish. WixUI cannot show the licence without its tick box,
+and its pages are hard to read in a dark contrast theme. So the same script changes
+WiX's pages before they are compiled, and stops the build when one is not as it knows it:
+
+- The tick box goes, and *Next* works at once: the licence is to read (§4.3). The text
+  has the keyboard, so the arrow keys scroll it and Enter goes on.
+- The pictures go: they are white, behind text that a dark theme makes white. The text
+  is no longer marked as standing on a picture, which kept it black.
+- Letters of 11 points, as in the `.exe`.
+- Every control gets its place from `scripts/msi_wizard_layout.py`. Windows Installer
+  measures pages in units that grow less than the letters when Windows enlarges
+  everything, so each text has room even where a unit is 0.7 of a point. The build
+  measures every text and stops at one that would be cut off. The pages fit a screen of
+  1080 lines at 200 %.
+- In an upgrade the Browse button is hidden, unless the folder's drive is away.
+
+It differs from the `.exe` in these ways:
 
 - **English only**: one `.msi` holds one language.
 - The options are a tree (Vestige, always on; desktop shortcut, off; open
@@ -292,27 +309,46 @@ Rules:
   button, which `WixUI_FeatureTree` shows in an upgrade: a new folder would
   leave the user's files behind.
 - A launch condition refuses when the setup `.exe`'s uninstall entry exists.
-- `MajorUpgrade` with `Schedule="afterInstallInitialize"`, so a failed upgrade
-  restores the old version; an older package refuses to replace a newer one.
+- `MajorUpgrade` with `Schedule="afterInstallFinalize"`: the old version leaves
+  Windows' list only once the new one is in place. Windows Installer cannot put an
+  entry back there for a user who is no administrator, so any earlier place would lose
+  it in a failed upgrade. An older package refuses to replace a newer one.
   `AllowSameVersionUpgrades="yes"`: a rebuilt `.msi` of the same version would
   otherwise install as a second entry.
-- The helper runs as deferred actions as the user, from the package itself:
-  `go-back` as the rollback of `set-aside`; `set-aside` before `RemoveFiles`;
-  `carry` and `remove` as commit actions, which run once nothing else can fail:
-  an earlier `carry` would delete `vestige-setup.txt`, and a later failure could not
-  go back. Both ignore exit codes, since a failed commit action makes Windows
-  Installer roll back
+- The helper runs as the user, from the package itself: inside
+  `vestige-setup-actions.dll` (`app/setup_actions.cpp`), which starts it and hands its
+  text to Windows Installer. Its deferred actions:
+  `go-back` as the rollback of `set-aside`; `set-aside` before the first action that
+  changes anything; `carry` and `remove` as commit actions, which run once nothing
+  else can fail: an earlier `carry` would delete `vestige-setup.txt`, and a later
+  failure could not go back. Both ignore exit codes, since a failed commit action makes
+  Windows Installer roll back
   (https://learn.microsoft.com/en-us/windows/win32/msi/commit-custom-actions).
   Neither they nor `go-back` run when rollback is disabled (same page), so an
-  error action before `set-aside` stops install and uninstall when
-  `RollbackDisabled` is set, and `PROMPTROLLBACKCOST=F` keeps a nearly full disk
-  from disabling it.
-  In an upgrade the old package's own uninstall runs first, with
-  `UPGRADINGPRODUCTCODE` set: its `set-aside` moves `app`, its `remove` is
-  skipped, and the new package's `carry` finds `app.old`.
-  The helper gets `--quiet` when Windows Installer itself runs without windows
-  (`UILevel` 2); otherwise the helper's own English messages tell the user that
-  Vestige is running, or where the files left by an uninstall are.
+  error action stops install and uninstall when `RollbackDisabled` is set, and
+  `PROMPTROLLBACKCOST=F` keeps a nearly full disk from disabling it.
+- Before Windows Installer changes anything, the helper runs `rehearse`: Vestige
+  running, or a file held open, is then refused with nothing to undo.
+- **An exception to §4.2:** an uninstall whose `remove` ends with exit 1 still leaves
+  the list of apps, because the commit actions come after Windows Installer has taken the
+  entry out. The message says to install again in this folder, which finishes it.
+- **The drive is away.** Windows Installer stops with an error of its own when the folder is
+  on a drive that is not there, also in an uninstall. So a first action looks for the drive,
+  or the shared folder, and without it does not take the recorded folder: an upgrade goes to
+  the default folder and Browse is shown; an uninstall clears Windows' entries and leaves the
+  files; a repair refuses, and says to connect the drive. The upgrade and the uninstall say
+  at their end which folder they left.
+- **A first install on a network, or on a drive that only the user's session has**, such as
+  one made by `subst`, is refused: Windows Installer's service does not see it. Windows'
+  `\\?\Global` folder has the drives that everyone sees, fixed and USB drives among them.
+- A repair of one option repairs everything, and a removal of Vestige alone removes
+  everything (`REINSTALL` and `REMOVE` become `ALL`): `app` is set aside as a whole.
+- In an upgrade the old package's own uninstall runs last, with
+  `UPGRADINGPRODUCTCODE` set. It runs no helper and deletes no files, for `app` is
+  the new version's by then.
+- **Messages.** Windows Installer shows the helper's text itself, in front and with the
+  keyboard: as an error where the helper refuses, else as a note. With `/quiet` or
+  `/passive` it shows none and nothing waits; its log always has the text.
 - These actions run on install, repair and full uninstall only. `ARPNOMODIFY=1`: a change
   of options would set `app` aside without copying it back.
 - `REINSTALLMODE` is forced to `amus`, so every file is written whatever its
@@ -321,30 +357,38 @@ Rules:
 - `MSIRESTARTMANAGERCONTROL=Disable`, for the reason `CloseApplications=no` is.
 - Version: the tag's three numbers, which is all Windows Installer compares.
 
-**Measured** on the `wintest` box, 2026-12-29, with small packages built there by
-WiX 5.0.2 and `move` commands in the helper's place: after an upgrade and after
-a repair, `app` held every shipped file and `app.old` the user's; an upgrade
-made to fail put the old version and the user's files back. Files with version
-numbers, such as `.exe` and `.dll`, were not in the probe. Nor were `carry` as a
-commit action, and whether the "Vestige is running" message shows in an upgrade,
-where the old package's `set-aside` is the one that refuses. Not known either: whether
-Windows Installer runs `go-back` after a power cut, once the computer is on
-again; and whether both packages' `go-back` run in a failed upgrade, and in which
-order. `go-back` is safe to run twice. Three more, for the helper's rules:
+**Measured** on the `wintest` box as an ordinary user, 2026-12-30, with the
+packages that `build_windows_msi.py tests` makes:
 
-- Which program starts the helper: the mark names it, so in an upgrade the
-  `set-aside` of the old and of the new package must see the same one, or the second
-  is refused as another installer's. And whether that program is gone, once setup
-  was cut off, by the time the user runs it again.
-- Whether `release-manifest.txt` can be made the first file copied. A copy that
-  fails without it is kept as `app.old-kept-<n>`, and Vestige then copies what the
-  earlier version did not ship into `your-files-from-<n>`.
-- Vestige started while the `.msi` still works, all files copied and nothing
-  committed: the clean-up must leave `app.old` and the mark, and a rollback after it
-  must bring the earlier version back.
+- The scenario script passes (§7), with files that have version numbers among them. It also
+  passes with administrator rights, which the CI runner has.
+- Windows Installer writes a per-user package's entry in the list of apps under
+  `HKLM`. The product itself is registered for the user only.
+- The mark names Windows Installer's service, which starts the helper. With that
+  program ended in the middle of an upgrade, `app`, `app.old` and the mark stayed, and
+  the same package run again finished the upgrade with the user's file in place.
+- `release-manifest.txt` is the first file in the package.
+- The wizard by keyboard, plain and in a high contrast theme: all texts can be read.
+- A drive that is away, with a letter made by `subst`.
+- Why a drive that only the user's session has is refused, tried with `subst`: a first
+  install there worked, but one over it stopped with error 1326 and an uninstall failed, as
+  neither could keep its copies there. After that, the next uninstall left the shortcut and
+  the registry values behind.
 
-Probe all of these first, and repeat the measured ones: they were made with
-WiX 5.0.2, not with the 7.0.1 build that is used.
+Not known:
+
+- Whether Windows Installer runs `go-back` after a power cut, once the computer is on
+  again. `go-back` is safe to run twice.
+- What an ordinary user sees when an install fails after `RegisterProduct`, near its
+  end: Windows Installer may leave an entry in the list of apps, which an uninstall or
+  another install clears. No file is lost.
+- A start of the real Vestige while the `.msi` still works. The rule of §4.2 has unit
+  tests; it was not tried with Windows Installer.
+- The wizard on Windows itself with larger letters. It was seen there at 100 %, and on Wine
+  at 175 %, where every text on the pages looked at was whole, titles too; Wine does not fill
+  in the texts about the chosen option. Measured on Windows 10 without changing its settings, a
+  unit is at least 0.92 of a point from 100 to 250 %, and the letters are no wider than the
+  build reckons.
 
 ### 4.5 Updates
 
@@ -409,8 +453,10 @@ are removed at uninstall.
 
 In `release.yml`'s Windows job, after the zip and from the same staged folder:
 
-1. Build `vestige-<v>-windows-x86_64-setup.exe` and
-   `vestige-<v>-windows-x86_64.msi`. `wix msi validate` runs on the `.msi`.
+1. Build WiX, then `vestige-<v>-windows-x86_64-setup.exe` and
+   `vestige-<v>-windows-x86_64.msi`. `wix msi validate`
+   runs Microsoft's rules on the `.msi`; `build_windows_msi.py` names those left out
+   and why.
 2. Run `scripts/test_windows_installers.ps1` on both (§7).
 3. Sign and verify both with `tools/sign_release.py` in the existing step, so
    that every download still has a `.sig`. The updater does not use these two.
@@ -429,9 +475,21 @@ signature, so SmartScreen warns, for each new release again.
   `RequiresEulaAcceptance` in
   `src/wix/WixToolset.Core/CommandLine/CommandLine.cs`. Our copy takes that check
   out.
-- The build needs Visual Studio with C++, and .NET, on Windows: GitHub's runner.
+- WiX's own project files are not used: they accept the agreement for themselves
+  (`src/Directory.csproj.props`) and need NuGet packages.
 - WiX's licence, MS-RL, asks in section 3(A) that the source and licence of any
-  WiX file that ends up in our `.msi` are offered.
+  WiX file that ends up in our `.msi` are offered. That is the wizard's pages, their
+  texts and four icons; `THIRD_PARTY_NOTICES.md` names them and holds the licence.
+
+`scripts/build_wix.py` does it, on Windows and on Linux with Wine. It downloads two
+files, both by SHA-256: WiX's source, and Microsoft's .NET SDK. It deletes the ready-made
+programs in the source, one of which is WiX 3's `wix.dll`; applies
+`packaging/windows/wix/no-fee-agreement.patch`; and compiles `wix.dll` and
+`wixnative.exe` with the project files beside the patch, which name no package and no
+place to get one. It stops when a package was used, when there is any other program in the
+result, or when the words of the agreement are still in it. One file is used as it came in
+that source: `darice.cub`, Microsoft's rules for `wix msi validate`. It only reads our
+`.msi`, and nothing of it is shipped.
 
 ## 5. Invariants
 
@@ -440,9 +498,11 @@ installers unless one is named.
 
 - **INV-1** — Neither installer asks for administrator rights, and neither
   writes outside the outer folder, the user's Start menu and desktop, the
-  helper's log in the settings folder, and `HKCU`.
+  helper's log in the settings folder, and `HKCU`. Windows Installer's own records of
+  an `.msi` are its business (§4.4).
   *Test:* the scenario script runs on the `wintest` box as a normal, not
-  elevated, process, then finds the app in `HKCU`'s list and not in `HKLM`'s.
+  elevated, process, then finds the app installed for this user only: the `.exe` in
+  `HKCU`'s list, the `.msi` among the user's products of Windows Installer.
   *Breaks when:* a scope or privilege setting is changed to per-machine.
 - **INV-2** — After an install, `app` holds every file of the staged folder's
   manifest with its listed hash, and `vestige.exe --help` exits 0.
@@ -553,7 +613,11 @@ Unit tests, on Linux and Windows: `tests/test_setup_folders.cpp` (INV-5, INV-6,
 INV-14, INV-15), `tests/test_update_carry.cpp` (INV-14), `tests/test_update_installer.cpp` (INV-8, INV-9),
 `tests/test_update_service.cpp` (INV-9), `tests/test_update_core.cpp` (INV-10).
 `tests/test_msi_files.py` checks
-that the written list names each staged file once and gives the same GUIDs twice.
+that the written list names each staged file once and gives the same GUIDs twice, how the
+wizard's pages are changed, that nothing on a page covers another thing or leaves the
+page, that WiX is built from a checkout with Windows' line ends too, and that nothing here
+accepts WiX's agreement. The wizard's texts are measured in each build of the `.msi`, for
+WiX's own are only there.
 
 The scenario script covers INV-1 to INV-5, INV-7 and INV-11. It takes built
 installers, installs silently (`/VERYSILENT`, `msiexec /qn`), and works on real
@@ -620,6 +684,8 @@ Each test is seen to fail first.
 | Rule | What catches a breach |
 |------|----------------------|
 | INV-1 | Scenario script on the Windows computer; the CI runner is an administrator, so it cannot tell |
+| §4.4, what the `.msi`'s own actions say and decide | `tests/test_setup_msi.cpp`, scenario script |
+| No file of the installers gets into the zip | `scripts/test_workflow_hardening.py`, `release.yml` |
 | INV-2, INV-3, INV-4, INV-7, INV-11 | Scenario script in `ci.yml` |
 | INV-4, once the real editor has run | `scripts/wintest_installers.sh` |
 | INV-5 | `tests/test_setup_folders.cpp`, scenario script |
@@ -649,14 +715,14 @@ Rows live in `../reviews/3D_E-S0803-windows-installers-loop-log.md`.
 
 ## 13. Open questions
 
-- **Does the source build of WiX fetch ready-made WiX binaries?** Check before
-  building the `.msi`; §4.8 rests on using only what we compiled.
+None.
 
 ## 14. Resource cost
 
 Two more downloads per release, each about the size of the zip (103 MB for
 0.1.79). An installed copy takes about 121 MB; an upgrade needs that twice until
-the next start. New build tools: Inno Setup, and our copy of WiX, which we maintain. New shipped
+the next start. New build tools: Inno Setup, Microsoft's .NET SDK, and our
+copy of WiX, which we maintain. New shipped
 files: the C++ runtime DLLs, and the helper inside the installers.
 Nothing is added to the running program but one registry write per start.
 

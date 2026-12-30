@@ -167,6 +167,25 @@ TEST(UpdateService, TarballGetsNotesButNoDownload)
     EXPECT_FALSE(service.download(r, {}).error.empty());
 }
 
+// 3D_E-S0803 INV-9: a copy from the .msi, though its release has a zip it could take.
+TEST(UpdateService, AnMsiCopyGetsNotesButNoDownload)
+{
+    TestKey key;
+    auto t = offering(key, "payload");
+    std::string& body = t.routes[kReleasesLatestUrl].body;
+    for (std::size_t at; (at = body.find("-x86_64.AppImage")) != std::string::npos;)
+    {
+        body.replace(at, std::string_view("-x86_64.AppImage").size(), "-windows-x86_64.zip");
+    }
+    UpdateService zip(t, installed(), InstallKind::WindowsZip, key.pub);
+    ASSERT_TRUE(zip.check("", false).asset.has_value());
+    UpdateService service(t, installed(), InstallKind::WindowsMsi, key.pub);
+    const CheckResult r = service.check("", false);
+    EXPECT_EQ(r.status, CheckResult::Status::Available);
+    EXPECT_FALSE(r.asset.has_value());
+    EXPECT_FALSE(service.download(r, {}).error.empty());
+}
+
 // Spec §4.6: an in-place install is offered nothing it could not install.
 TEST(UpdateService, UnsignedReleaseIsNotOfferedToAnInPlaceInstall)
 {
