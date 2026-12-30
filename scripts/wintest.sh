@@ -100,6 +100,7 @@ SOURCE_DATA=(
     assets/audio
     assets/localization
     assets/hdri
+    assets/people.json
     assets/models/CesiumMan.glb
     assets/models/Fox.glb
     assets/models/RiggedFigure.glb
