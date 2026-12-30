@@ -129,6 +129,7 @@ Entity* fill(Scene& scene, const std::string& atlasPath)
     follow->maxSpeed = 12.0f;
     follow->clampToBounds = true;
     follow->worldBounds = glm::vec4(-1.0f, -2.0f, 3.0f, 4.0f);
+    follow->keepViewInBoundsX = true;
 
     auto* controller = e->addComponent<CharacterController2DComponent>();
     controller->maxSpeed = 1.0f;
@@ -145,6 +146,8 @@ Entity* fill(Scene& scene, const std::string& atlasPath)
     ship->moveSpeed = 3.0f;
     ship->areaMin = glm::vec2(-1.0f, -2.0f);
     ship->areaMax = glm::vec2(4.0f, 5.0f);
+    ship->useViewWidth = true;
+    ship->viewSideMargin = 0.25f;
     return e;
 }
 
@@ -264,6 +267,7 @@ void expectPlayer2D(const Entity& e)
     EXPECT_FLOAT_EQ(follow->maxSpeed, 12.0f);
     EXPECT_TRUE(follow->clampToBounds);
     EXPECT_EQ(follow->worldBounds, glm::vec4(-1.0f, -2.0f, 3.0f, 4.0f));
+    EXPECT_TRUE(follow->keepViewInBoundsX);
 
     const auto* controller = e.getComponent<CharacterController2DComponent>();
     ASSERT_NE(controller, nullptr);
@@ -281,6 +285,8 @@ void expectPlayer2D(const Entity& e)
     EXPECT_FLOAT_EQ(ship->moveSpeed, 3.0f);
     EXPECT_EQ(ship->areaMin, glm::vec2(-1.0f, -2.0f));
     EXPECT_EQ(ship->areaMax, glm::vec2(4.0f, 5.0f));
+    EXPECT_TRUE(ship->useViewWidth);
+    EXPECT_FLOAT_EQ(ship->viewSideMargin, 0.25f);
 }
 
 void expectFilled(const Entity& e, const std::string& atlasPath)
@@ -411,6 +417,26 @@ TEST(SceneComponentSerializers, BadValuesOfACharactersWalkAreLimitedOrLeftOut_18
     ASSERT_NE(loaded, nullptr);
     EXPECT_EQ(loaded->getComponent<NavAgentComponent>()->rounds.size(),
               NavAgentComponent::MAX_ROUNDS);
+}
+
+// 3D_E-1852: 2D scenes saved before the camera could stop at the level's ends
+// and the ship could use the whole picture.
+TEST(SceneComponentSerializers, AnOlder2DSceneKeepsItsCameraAndItsShip)
+{
+    ResourceManager resources;
+    Scene scene("Older");
+    const auto json = nlohmann::json::parse(
+        R"({"name":"C","components":{"Camera2D":{"clampToBounds":true,
+            "worldBounds":[-20,-2,20,15]},
+            "ShmupController2D":{"areaMin":[-8,-7],"areaMax":[8,7]}}})");
+    const Entity* loaded = EntitySerializer::deserializeEntity(json, scene, resources);
+    ASSERT_NE(loaded, nullptr);
+    const auto* camera = loaded->getComponent<Camera2DComponent>();
+    ASSERT_NE(camera, nullptr);
+    EXPECT_FALSE(camera->keepViewInBoundsX);
+    const auto* ship = loaded->getComponent<ShmupController2DComponent>();
+    ASSERT_NE(ship, nullptr);
+    EXPECT_FALSE(ship->useViewWidth);
 }
 
 TEST(SceneComponentSerializers, AMissingAtlasKeepsItsPath)

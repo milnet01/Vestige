@@ -87,6 +87,35 @@ TEST(Camera2D, FollowOffsetAppliedBeforeDeadzone)
     EXPECT_FLOAT_EQ(cam.position.y, 2.0f);
 }
 
+TEST(Camera2D, KeepsThePicturesSidesInsideTheBounds)
+{
+    Camera2DComponent cam;
+    cam.orthoHalfHeight = 5.0f;
+    cam.clampToBounds = true;
+    cam.worldBounds = glm::vec4(-10.0f, -5.0f, 30.0f, 5.0f);
+    cam.keepViewInBoundsX = true;
+    // Twice as wide as high, so 10 to either side of the middle.
+    EXPECT_EQ(keepViewInBounds(cam, {-9.0f, 3.0f}, 2.0f), glm::vec2(0.0f, 3.0f));
+    EXPECT_EQ(keepViewInBounds(cam, {29.0f, 3.0f}, 2.0f), glm::vec2(20.0f, 3.0f));
+    EXPECT_EQ(keepViewInBounds(cam, {7.0f, 3.0f}, 2.0f), glm::vec2(7.0f, 3.0f));
+    EXPECT_EQ(keepViewInBounds(cam, {29.0f, 3.0f}, 4.0f), glm::vec2(10.0f, 3.0f)) << "just fits";
+    EXPECT_EQ(keepViewInBounds(cam, {29.0f, 3.0f}, 6.0f), glm::vec2(10.0f, 3.0f)) << "too wide";
+
+    EXPECT_EQ(keepViewInBounds(cam, {29.0f, 3.0f}, 0.0f), glm::vec2(29.0f, 3.0f)) << "no picture";
+    cam.clampToBounds = false;
+    EXPECT_EQ(keepViewInBounds(cam, {29.0f, 3.0f}, 2.0f), glm::vec2(29.0f, 3.0f));
+    cam.clampToBounds = true;
+    cam.keepViewInBoundsX = false;
+    EXPECT_EQ(keepViewInBounds(cam, {29.0f, 3.0f}, 2.0f), glm::vec2(29.0f, 3.0f));
+}
+
+TEST(Camera2D, CloneKeepsThePictureInTheBounds)
+{
+    Camera2DComponent cam;
+    cam.keepViewInBoundsX = true;
+    EXPECT_TRUE(static_cast<Camera2DComponent*>(cam.clone().get())->keepViewInBoundsX);
+}
+
 TEST(Camera2D, CloneResetsTransientState)
 {
     Camera2DComponent cam;

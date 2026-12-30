@@ -22,6 +22,47 @@
 namespace Vestige
 {
 
+namespace
+{
+
+/// @brief The scene's first enabled 2D camera; null when it has none.
+const Camera2DComponent* findCamera(const Scene& scene)
+{
+    const Camera2DComponent* camera = nullptr;
+    scene.forEachEntity([&camera](const Entity& e)
+    {
+        const auto* c = e.getComponent<Camera2DComponent>();
+        if (!camera && c && c->isEnabled() && e.isActiveInScene())
+        {
+            camera = c;
+        }
+    });
+    return camera;
+}
+
+/// @brief The middle of a camera's picture of @p aspectRatio.
+glm::vec2 pictureCentre(const Camera2DComponent& camera, float aspectRatio)
+{
+    // Again after the step: in Edit mode there was none, and a resize may have come since.
+    return keepViewInBounds(camera, camera2DCentre(camera), aspectRatio);
+}
+
+/// @brief The world x of the left and right sides of the scene's picture;
+/// nothing without a camera or a known shape.
+std::optional<glm::vec2> findPictureSidesX(const Scene& scene, float aspectRatio)
+{
+    const Camera2DComponent* camera = aspectRatio > 0.0f ? findCamera(scene) : nullptr;
+    if (!camera)
+    {
+        return std::nullopt;
+    }
+    const float halfWidth = camera->orthoHalfHeight * aspectRatio;
+    const float middle = pictureCentre(*camera, aspectRatio).x;
+    return glm::vec2(middle - halfWidth, middle + halfWidth);
+}
+
+} // namespace
+
 bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
                              glm::mat4& outViewProj)
 {
@@ -61,15 +102,7 @@ glm::vec2 camera2DCentre(const Camera2DComponent& camera)
 
 std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRatio)
 {
-    const Camera2DComponent* camera = nullptr;
-    scene.forEachEntity([&camera](const Entity& e)
-    {
-        const auto* c = e.getComponent<Camera2DComponent>();
-        if (!camera && c && c->isEnabled() && e.isActiveInScene())
-        {
-            camera = c;
-        }
-    });
+    const Camera2DComponent* camera = findCamera(scene);
     if (!camera)
     {
         return std::nullopt;
@@ -78,13 +111,14 @@ std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRat
     const float halfH = camera->orthoHalfHeight;
     const float halfW = halfH * aspectRatio;
     const glm::mat4 proj = glm::ortho(-halfW, halfW, -halfH, halfH, -1.0f, 1.0f);
-    const glm::mat4 view =
-        glm::translate(glm::mat4(1.0f), glm::vec3(-camera2DCentre(*camera), 0.0f));
+    const glm::mat4 view = glm::translate(
+        glm::mat4(1.0f), glm::vec3(-pictureCentre(*camera, aspectRatio), 0.0f));
     return Camera2DView{view, proj};
 }
 
 void stepScene2D(Scene& scene, Physics2DSystem* physics,
-                 const CharacterControl2DInput& input, float deltaTime)
+                 const CharacterControl2DInput& input, float deltaTime,
+                 float aspectRatio)
 {
     bool hasTarget = false;
     glm::vec2 target(0.0f);
@@ -106,7 +140,9 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
         }
         if (physics && ship && ship->isEnabled())
         {
-            stepShmupController2D(*ship, e, *physics, input, deltaTime);
+            stepShmupController2D(*ship, e, *physics, input, deltaTime,
+                                  ship->useViewWidth ? findPictureSidesX(scene, aspectRatio)
+                                                     : std::nullopt);
         }
         if (!cc || !cc->isEnabled())
         {
@@ -139,6 +175,7 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
             ? target
             : glm::vec2(e.getWorldPosition()) - cam->followOffset;
         updateCamera2DFollow(*cam, goal, deltaTime);
+        cam->position = keepViewInBounds(*cam, cam->position, aspectRatio);
     });
 }
 

@@ -329,6 +329,9 @@ protected:
     Scene scene{"s"};
     Entity* player = nullptr;
     TilemapComponent* backdrop = nullptr;
+    TilemapComponent* sky = nullptr;
+    Camera2DComponent* camera = nullptr;
+    float aspectRatio = 0.0f;  ///< Of the picture; 0 for none.
 
     void SetUp() override
     {
@@ -351,9 +354,13 @@ protected:
             player = e.getName() == "Player" ? &e : player;
             backdrop = e.getName() == "ScrollingBackdrop"
                 ? e.getComponent<TilemapComponent>() : backdrop;
+            sky = e.getName() == "Space" ? e.getComponent<TilemapComponent>() : sky;
+            camera = e.getName() == "Camera" ? e.getComponent<Camera2DComponent>() : camera;
         });
         ASSERT_NE(player, nullptr);
         ASSERT_NE(backdrop, nullptr);
+        ASSERT_NE(sky, nullptr);
+        ASSERT_NE(camera, nullptr);
         system.onSceneLoad(scene);
     }
 
@@ -370,11 +377,22 @@ protected:
         in.inputY = inputY;
         for (int i = 0; i < frames; ++i)
         {
-            stepScene2D(scene, &system, in, 1.0f / 60.0f);
+            stepScene2D(scene, &system, in, 1.0f / 60.0f, aspectRatio);
             world.update(1.0f / 60.0f);
             system.syncTransforms(scene);
         }
     }
+
+    /// Where a world x is across the picture: -1 at its left side, 1 at its right.
+    float acrossThePicture(float worldX)
+    {
+        glm::mat4 viewProj(1.0f);
+        EXPECT_TRUE(computeCamera2DViewProj(scene, aspectRatio, viewProj));
+        return (viewProj * glm::vec4(worldX, 0.0f, 0.0f, 1.0f)).x;
+    }
+
+    static constexpr float HALF_SHIP = 0.5f;  ///< The drawn ship is one unit wide.
+    static constexpr int ACROSS = 600;        ///< Frames enough to fly across any picture here.
 };
 
 TEST_F(ShmupTemplateTest, TheMovementKeysFlyThePlayer)
@@ -397,6 +415,66 @@ TEST_F(ShmupTemplateTest, ThePlayerStopsAtTheEdgeOfTheScreen)
     hold(-1.0f, -1.0f, 240);
     EXPECT_NEAR(player->transform.position.x, -8.0f, 0.01f);
     EXPECT_NEAR(player->transform.position.y, -7.0f, 0.01f);
+}
+
+// 3D_E-1852: it stopped at 8 either way, 56 % of a 16:9 picture.
+TEST_F(ShmupTemplateTest, TheShipFliesToTheSidesOfAnyPicture)
+{
+    for (const float shape : {4.0f / 3.0f, 16.0f / 10.0f, 16.0f / 9.0f, 21.0f / 9.0f, 32.0f / 9.0f})
+    {
+        SCOPED_TRACE(shape);
+        aspectRatio = shape;
+        hold(-1.0f, -1.0f, ACROSS);
+        EXPECT_NEAR(acrossThePicture(player->transform.position.x - HALF_SHIP), -1.0f, 2e-3f);
+        EXPECT_NEAR(player->transform.position.y, -7.0f, 0.01f);
+        hold(1.0f, 1.0f, ACROSS);
+        EXPECT_NEAR(acrossThePicture(player->transform.position.x + HALF_SHIP), 1.0f, 2e-3f);
+        EXPECT_NEAR(player->transform.position.y, 7.0f, 0.01f);
+    }
+}
+
+TEST_F(ShmupTemplateTest, TheShipComesBackIntoAPictureThatShrinks)
+{
+    aspectRatio = 32.0f / 9.0f;
+    hold(1.0f, 0.0f, ACROSS);
+    aspectRatio = 4.0f / 3.0f;
+    hold(0.0f, 0.0f, ACROSS);
+    EXPECT_NEAR(acrossThePicture(player->transform.position.x + HALF_SHIP), 1.0f, 2e-3f);
+
+    aspectRatio = 0.05f;  // 0.8 wide, less than the ship
+    hold(1.0f, 0.0f, ACROSS);
+    EXPECT_NEAR(player->transform.position.x, 0.0f, 0.01f);
+}
+
+TEST_F(ShmupTemplateTest, TheSidesAreThoseOfWhereTheCameraLooks)
+{
+    camera->worldBounds = glm::vec4(30.0f, 0.0f, 30.0f, 0.0f);
+    aspectRatio = 16.0f / 9.0f;
+    hold(1.0f, 0.0f, ACROSS);
+    EXPECT_NEAR(player->transform.position.x, 30.0f + 8.0f * aspectRatio - HALF_SHIP, 0.01f);
+}
+
+TEST_F(ShmupTemplateTest, AShipFromAnOlderSceneKeepsItsArea)
+{
+    player->getComponent<ShmupController2DComponent>()->useViewWidth = false;
+    aspectRatio = 16.0f / 9.0f;
+    hold(1.0f, 0.0f, ACROSS);
+    EXPECT_NEAR(player->transform.position.x, 8.0f, 0.01f);
+}
+
+// 3D_E-1852: at 32:9 the ship would have flown 8 units past the last star.
+TEST_F(ShmupTemplateTest, TheBackdropIsBehindTheShipOnTheWidestScreens)
+{
+    scene.update(0.0f);
+    aspectRatio = 3.0f * 16.0f / 9.0f;  // three screens side by side
+    for (const TilemapComponent* map : {backdrop, sky})
+    {
+        SCOPED_TRACE(map->getOwner()->getName());
+        const float left = map->getOwner()->getWorldPosition().x;
+        const float right = left + static_cast<float>(map->layers[0].width) * map->tileWorldSize;
+        EXPECT_LE(acrossThePicture(left), -1.0f);
+        EXPECT_GE(acrossThePicture(right), 1.0f);
+    }
 }
 
 TEST_F(ShmupTemplateTest, TheStarsMoveDownAndStillFillTheScreen)

@@ -558,7 +558,8 @@ json writeCamera2D(const Camera2DComponent& c)
         {"smoothTime", c.smoothTimeSec},
         {"maxSpeed", c.maxSpeed},
         {"clampToBounds", c.clampToBounds},
-        {"worldBounds", vecJson(c.worldBounds)}
+        {"worldBounds", vecJson(c.worldBounds)},
+        {"keepViewInBoundsX", c.keepViewInBoundsX}
     };
 }
 
@@ -574,6 +575,7 @@ void readCamera2D(const json& j, Entity& e)
     c->smoothTimeSec = JsonField::readInRange(j, "smoothTime", c->smoothTimeSec, 0.0f, kMaxSeconds);
     c->maxSpeed = JsonField::readInRange(j, "maxSpeed", c->maxSpeed, 0.0f, kMaxExtent);
     c->clampToBounds = JsonField::readOr(j, "clampToBounds", c->clampToBounds);
+    c->keepViewInBoundsX = JsonField::readOr(j, "keepViewInBoundsX", c->keepViewInBoundsX);
     const glm::vec4 bounds = readVec(j, "worldBounds", c->worldBounds);
     // Clamping to a box whose minimum is over its maximum is undefined.
     if (bounds.x <= bounds.z && bounds.y <= bounds.w)
@@ -626,7 +628,9 @@ json writeShmupController2D(const ShmupController2DComponent& c)
     return {
         {"moveSpeed", c.moveSpeed},
         {"areaMin", vecJson(c.areaMin)},
-        {"areaMax", vecJson(c.areaMax)}
+        {"areaMax", vecJson(c.areaMax)},
+        {"useViewWidth", c.useViewWidth},
+        {"viewSideMargin", c.viewSideMargin}
     };
 }
 
@@ -634,6 +638,9 @@ void readShmupController2D(const json& j, Entity& e)
 {
     auto* c = e.addComponent<ShmupController2DComponent>();
     c->moveSpeed = JsonField::readInRange(j, "moveSpeed", c->moveSpeed, 0.0f, kMaxExtent);
+    c->useViewWidth = JsonField::readOr(j, "useViewWidth", c->useViewWidth);
+    c->viewSideMargin = JsonField::readInRange(j, "viewSideMargin", c->viewSideMargin,
+                                               0.0f, kMaxExtent);
     c->areaMin = readVec(j, "areaMin", c->areaMin);
     const glm::vec2 areaMax = readVec(j, "areaMax", c->areaMax);
     c->areaMax = glm::max(areaMax, c->areaMin);

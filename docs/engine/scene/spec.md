@@ -459,12 +459,13 @@ enum class ColliderShape2D { Box, Circle, Capsule, Polygon, EdgeChain };
 class RigidBody2DComponent  : public Component { /* type, mass, friction, ..., JPH::BodyID */ };
 class Collider2DComponent   : public Component { /* shape, halfExtents, radius, height, vertices */ };
 class CharacterController2DComponent : public Component { /* coyote / buffer / wall-slide tuning + runtime state */ };
-class ShmupController2DComponent : public Component { /* speed, and the area the ship stays in */ };
-class Camera2DComponent     : public Component { /* deadzone + critical-damped spring + world-bounds clamp */ };
+class ShmupController2DComponent : public Component { /* speed, and the area the ship stays in, or the picture's width in its place */ };
+class Camera2DComponent     : public Component { /* deadzone + critical-damped spring + world-bounds clamp, for the centre or for the picture's sides */ };
 
 bool stepCharacterController2D(CharacterController2DComponent&, Entity&,
                                Physics2DSystem&, const CharacterControl2DInput&, float dt);
 void updateCamera2DFollow(Camera2DComponent&, const glm::vec2& targetWorldPos, float dt);
+glm::vec2 keepViewInBounds(const Camera2DComponent&, const glm::vec2& centre, float aspectRatio);
 ```
 
 ```cpp
@@ -630,7 +631,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | `SpriteComponent` animation-driven frame name | `tests/test_sprite_animation.cpp`, `tests/test_sprite_renderer.cpp` | Public API + render path |
 | `SpriteAtlas` + sprite panel | `tests/test_sprite_atlas.cpp`, `tests/test_sprite_panel.cpp` | Atlas authoring |
 | `TilemapComponent` layer + animated-tile walk | `tests/test_tilemap.cpp` | Public API |
-| `game_templates_2d` factories | `tests/test_game_templates_2d.cpp` | Starter-scene shape |
+| `game_templates_2d` factories | `tests/test_game_templates_2d.cpp`, `tests/test_scene_2d_runtime.cpp` | Starter-scene shape, and how each plays when stepped |
 | `AudioSourceComponent` (lives in `engine/audio` but participates in scene) | `tests/test_audio_source_component.cpp`, `tests/test_audio_source_state.cpp` | Component / scene wiring |
 
 **Adding a test for `engine/scene`:** drop a new `tests/test_<thing>.cpp` next to its peers; link against `vestige_engine` + `gtest_main` in `tests/CMakeLists.txt` (auto-discovered via `gtest_discover_tests`). Use `Scene` / `Entity` directly without an `Engine` instance — every primitive in this subsystem **except `WaterSurfaceComponent` and `GPUParticleEmitter`** is unit-testable headlessly. Those two require a live OpenGL context (VAO + compute-shader allocation in their constructors) and exercise via `engine/testing/visual_test_runner.h`. Deterministic seeding for randomness in particle tests inlines a fixed seed (`engine/testing/random_helpers.h` if present).

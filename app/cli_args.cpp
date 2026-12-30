@@ -202,7 +202,7 @@ void printUsage(const char* argv0)
         << "                          animation bench) instead of the default\n"
         << "                          natural meadow scene.\n"
         << "  --street-demo[=COUNT]   Open a market street with COUNT walking\n"
-        << "                          people, 0 to 200 (default 20). Add --play\n"
+        << "                          figures, 0 to 200 (default 20). Add --play\n"
         << "                          to walk among them, or\n"
         << "                          --demo-flythrough for a timed run.\n"
         << "  --biblical-demo         Maintainer-only: open the built-in\n"

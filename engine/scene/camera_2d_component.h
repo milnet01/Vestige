@@ -71,8 +71,14 @@ public:
 
     /// @brief (minX, minY, maxX, maxY) — used when `clampToBounds` is
     /// on. The bounds are the camera *centre* extent, not the visible
-    /// edge, so callers should subtract half-view when authoring.
+    /// edge, so callers should subtract half-view when authoring; in X only
+    /// while `keepViewInBoundsX` is off.
     glm::vec4 worldBounds = glm::vec4(-1e6f, -1e6f, 1e6f, 1e6f);
+
+    /// @brief When true, minX and maxX of `worldBounds` are the furthest the
+    /// left and right sides of the picture may show, whatever its shape. Needs
+    /// `clampToBounds`. keepViewInBounds() does it.
+    bool keepViewInBoundsX = false;
 
     // --- Runtime ---
 
@@ -97,6 +103,13 @@ public:
 /// @brief @p position moved into the camera's worldBounds; the same place when
 /// clampToBounds is off.
 glm::vec2 clampToWorldBounds(const Camera2DComponent& camera, const glm::vec2& position);
+
+/// @brief @p centre moved so that a picture of @p aspectRatio (width over
+/// height) shows nothing past minX or maxX of the camera's worldBounds; bounds
+/// narrower than the picture end up in its middle. The same place when
+/// keepViewInBoundsX or clampToBounds is off, or @p aspectRatio is 0 (unknown).
+glm::vec2 keepViewInBounds(const Camera2DComponent& camera, const glm::vec2& centre,
+                           float aspectRatio);
 
 /// @brief Advances a Camera2DComponent toward @p targetWorldPos for
 /// @p deltaTime seconds. Applies the deadzone, critical-damped spring,

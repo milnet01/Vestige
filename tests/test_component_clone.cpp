@@ -106,6 +106,21 @@ TYPED_TEST(ComponentCloneTest, DefaultInstanceClonesToSameDynamicType)
     EXPECT_NE(dynamic_cast<TypeParam*>(copy.get()), nullptr);
 }
 
+TEST(ComponentClone, AShipKeepsWhereItMayGo)
+{
+    ShmupController2DComponent ship;
+    ship.areaMin = glm::vec2(-1.0f, -2.0f);
+    ship.areaMax = glm::vec2(3.0f, 4.0f);
+    ship.useViewWidth = true;
+    ship.viewSideMargin = 0.25f;
+    const auto copy = ship.clone();
+    const auto& same = static_cast<const ShmupController2DComponent&>(*copy);
+    EXPECT_EQ(same.areaMin, ship.areaMin);
+    EXPECT_EQ(same.areaMax, ship.areaMax);
+    EXPECT_TRUE(same.useViewWidth);
+    EXPECT_FLOAT_EQ(same.viewSideMargin, 0.25f);
+}
+
 // 3D_E-1142: duplicating an object keeps a switched-off component off.
 TYPED_TEST(ComponentCloneTest, CloneKeepsTheEnabledState)
 {

@@ -67,7 +67,8 @@ struct GameTemplate2DConfig
 ///     ├── "Wall_Right"   (as above)
 ///     ├── "Platform_A"   (RB2D static + Collider2D box, 3×0.5 unit)
 ///     ├── "Platform_B"   (as above)
-///     └── "Camera"       (Camera2D — follows Player, deadzone, bounds).
+///     └── "Camera"       (Camera2D — follows Player, deadzone; the picture stops
+///                         at the ground's ends).
 ///
 /// Returns the root entity (owned by the scene). Fails soft: nullptr if
 /// scene is null.
@@ -77,7 +78,8 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
 ///
 ///   "ShmupWorld"        (root)
 ///     ├── "Player"      (sprite + RB2D kinematic + Collider2D box
-///     │                  + ShmupController2D: the movement keys fly it)
+///     │                  + ShmupController2D: the movement keys fly it,
+///     │                  to the sides of the picture)
 ///     ├── "Space"       (tilemap — one large tile, the sky behind the stars)
 ///     ├── "ScrollingBackdrop" (tilemap — star field, scrolls downward
 ///     │                  in Play; invisible without an atlas)

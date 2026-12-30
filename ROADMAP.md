@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1854 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1855 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -25997,7 +25997,7 @@ until every batch is done.
   Priority: 3 — each miss costs a second full check and a red main.
   Lanes: ci.
 
-- 🚧 [3D_E-1852] **The ready-made 2D games: a shorter jump, a full-width shooter, a camera that stays in the level.**
+- ✅ [3D_E-1852] **The ready-made 2D games: a shorter jump, a full-width shooter, a camera that stays in the level.**
   Chosen by the user on 2026-12-29:
   - Side-scroller: a full jump takes about 1.7 s, not 2.4 s, at the same height.
   - Shoot-'em-up: the ship uses the full width of the picture, not the middle 56 %.
@@ -26015,6 +26015,8 @@ until every batch is done.
     picture is centred. Apply it after the follow step and in findCamera2DView.
   - Ship: `useViewWidth` and a side margin of 0.5 on ShmupController2DComponent.
   - To settle: the star backdrop is 40 wide, so at 32:9 the ship would fly past it.
+  Done 2026-12-30: 2cca86a5 (camera) and d4c074b8 (ship). The star backdrop is
+  96 units wide, enough for a 6:1 picture.
   **Layman:** The two ready-made 2D games feel less floaty, use the whole screen and no longer show the emptiness past the level.
   Kind: enhancement.
   Source: user-decision-2026-12-29.
@@ -26050,6 +26052,16 @@ until every batch is done.
   **Layman:** After an update on Windows, Vestige keeps every file it cannot tell apart from yours, and leaves a neighbouring folder alone unless it holds Vestige itself.
   Kind: fix.
   Source: code-review-2026-12-30.
+
+- 📋 [3D_E-1855] **The editor has fields for the shoot-'em-up ship's side margin and the 2D camera's view limit.**
+  `viewSideMargin` and `useViewWidth` (ShmupController2DComponent) and
+  `keepViewInBoundsX` (Camera2DComponent) are saved but have no editor field.
+  Done when: each can be changed in the Inspector, with undo.
+  **Layman:** If you swap in a wider ship, you can only set how close it gets to the edge by editing the scene file.
+  Kind: enhancement.
+  Source: lane-1230-twod.
+  Priority: 4 — only for people who swap the ready-made ship for a wider one.
+  Lanes: editor, 2d.
 
 ## 0.3.0 — An editor a builder can use
 

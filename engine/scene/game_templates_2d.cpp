@@ -172,6 +172,7 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
         c2d->smoothTimeSec = 0.2f;
         c2d->clampToBounds = true;
         c2d->worldBounds = glm::vec4(-GROUND_HALF_WIDTH, -2.0f, GROUND_HALF_WIDTH, 15.0f);
+        c2d->keepViewInBoundsX = true;  // or the emptiness past the end walls shows
         root->addChild(std::move(cam));
     }
 
@@ -204,7 +205,7 @@ Entity* createShmupTemplate(Scene& scene, const GameTemplate2DConfig& config)
         cc->shape = ColliderShape2D::Box;
         cc->halfExtents = glm::vec2(0.4f, 0.4f);
 
-        owned->addComponent<ShmupController2DComponent>();
+        owned->addComponent<ShmupController2DComponent>()->useViewWidth = true;
 
         if (config.atlas)
         {
@@ -217,9 +218,10 @@ Entity* createShmupTemplate(Scene& scene, const GameTemplate2DConfig& config)
         root->addChild(std::move(owned));
     }
 
-    // The view is 16 units high and as wide as the window makes it. This covers
-    // a 21:9 one, with the spare tiles that scrolling needs.
-    constexpr int COLUMNS = 40;
+    // The view is 16 units high and as wide as the window makes it, and the ship
+    // flies to its sides. This covers three 16:9 screens side by side (85 units),
+    // with the spare rows that scrolling needs.
+    constexpr int COLUMNS = 96;
     constexpr int ROWS = 20;
 
     // --- The sky, which stands still behind the stars ---
