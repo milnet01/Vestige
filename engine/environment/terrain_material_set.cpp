@@ -173,7 +173,7 @@ bool TerrainMaterialSet::load(const std::array<TerrainLayerDesc, 4>& layers)
     release();
     // Each map is guarded on its own too; this also catches a decoding thread
     // that cannot be started.
-    return loadOrRefuse("Ground texture", layers[0].albedoPath, [&] { return readLayers(layers); });
+    return loadOrRefuse("Ground texture", "a set of ground pictures", [&] { return readLayers(layers); });
 }
 
 bool TerrainMaterialSet::readLayers(const std::array<TerrainLayerDesc, 4>& layers)

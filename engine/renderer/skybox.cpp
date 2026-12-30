@@ -115,6 +115,44 @@ void Skybox::createCubeVAO()
     Logger::debug("Skybox cube VAO created");
 }
 
+namespace
+{
+/// Deletes a cube map that is not finished, however its building ends.
+class UnfinishedCubemap
+{
+public:
+    UnfinishedCubemap() { glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &m_id); }
+    ~UnfinishedCubemap() { glDeleteTextures(1, &m_id); }  // GL ignores 0
+    UnfinishedCubemap(const UnfinishedCubemap&) = delete;
+    UnfinishedCubemap& operator=(const UnfinishedCubemap&) = delete;
+
+    GLuint id() const { return m_id; }
+
+    /// Hands the texture over.
+    GLuint release()
+    {
+        const GLuint id = m_id;
+        m_id = 0;
+        return id;
+    }
+
+private:
+    GLuint m_id = 0;
+};
+
+/// Decodes one face as RGBA. Null when it cannot be read; a file whose reading
+/// throws is refused by its own name.
+StbPixels<unsigned char> readFace(const std::string& path, int& width, int& height)
+{
+    return loadOrRefuse("Texture", path, [&]
+    {
+        noteRunInput(path);
+        int channels = 0;
+        return StbPixels<unsigned char>(stbi_load(path.c_str(), &width, &height, &channels, 4));
+    });
+}
+} // namespace
+
 bool Skybox::loadCubemap(const std::vector<std::string>& faces)
 {
     if (faces.size() != 6)
@@ -122,17 +160,12 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
         Logger::error("Cubemap requires exactly 6 face images");
         return false;
     }
-    return loadOrRefuse("Texture", faces.front(), [&] { return readCubemap(faces); });
+    return loadOrRefuse("Texture", "the six pictures of a sky", [&] { return readCubemap(faces); });
 }
 
 bool Skybox::readCubemap(const std::vector<std::string>& faces)
 {
     stbi_set_flip_vertically_on_load_thread(0);  // Cubemaps are not flipped
-
-    for (const std::string& face : faces)
-    {
-        noteRunInput(face);
-    }
 
     // Read every header before decoding anything: a small file can name any
     // size, and a cube map's faces must be square, equal and within GL's limit.
@@ -174,9 +207,7 @@ bool Skybox::readCubemap(const std::vector<std::string>& faces)
     // Load first face to determine dimensions for immutable storage allocation
     int width = 0;
     int height = 0;
-    int channels = 0;
-    StbPixels<unsigned char> firstData(
-        stbi_load(faces[0].c_str(), &width, &height, &channels, 4));
+    StbPixels<unsigned char> firstData = readFace(faces[0], width, height);
     if (!firstData)
     {
         Logger::error("Failed to load cubemap face: " + faces[0]);
@@ -191,15 +222,15 @@ bool Skybox::readCubemap(const std::vector<std::string>& faces)
         return false;
     }
 
-    // Every face is decoded as 4 channels (the 4 above), so a grey or grey+alpha
+    // Every face is decoded as 4 channels (readFace()), so a grey or grey+alpha
     // face expands to RGBA and the upload never reads past the buffer.
     const GLenum format = GL_RGBA;
     const GLenum internalFormat = GL_RGBA8;
 
     // Build the new cubemap beside the current one: a reload that fails part
     // way keeps the sky already loaded (3D_E-0874).
-    GLuint cubemap = 0;
-    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &cubemap);
+    UnfinishedCubemap unfinished;
+    const GLuint cubemap = unfinished.id();
     glTextureStorage2D(cubemap, 1, internalFormat, width, height);
 
     // Upload first face (face 0 = +X)
@@ -212,14 +243,11 @@ bool Skybox::readCubemap(const std::vector<std::string>& faces)
     {
         int faceW = 0;
         int faceH = 0;
-        int faceCh = 0;
-        const StbPixels<unsigned char> data(
-            stbi_load(faces[i].c_str(), &faceW, &faceH, &faceCh, 4));
+        const StbPixels<unsigned char> data = readFace(faces[i], faceW, faceH);
 
         if (data && (faceW != width || faceH != height))
         {
             Logger::error("Cubemap face size differs from the first face: " + faces[i]);
-            glDeleteTextures(1, &cubemap);
             return false;
         }
 
@@ -231,7 +259,6 @@ bool Skybox::readCubemap(const std::vector<std::string>& faces)
         else
         {
             Logger::error("Failed to load cubemap face: " + faces[i]);
-            glDeleteTextures(1, &cubemap);
             return false;
         }
     }
@@ -246,7 +273,7 @@ bool Skybox::readCubemap(const std::vector<std::string>& faces)
     {
         glDeleteTextures(1, &m_cubemapTexture);
     }
-    m_cubemapTexture = cubemap;
+    m_cubemapTexture = unfinished.release();
     m_hasTexture = true;
     Logger::info("Cubemap loaded successfully");
     return true;
