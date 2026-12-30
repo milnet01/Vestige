@@ -266,7 +266,7 @@ tree:
 ./build/bin/vestige-editor --player # play mode as a game: Esc opens the pause menu
 ./build/bin/vestige-editor --scene path/to/my.scene  # a scene you saved from the File menu
 ./build/bin/vestige-editor --material-demo     # the older material-test scene
-./build/bin/vestige-editor --street-demo --play  # a market street with 20 walking people
+./build/bin/vestige-editor --street-demo --play  # a market street with 20 walking figures
 ./build/bin/vestige-editor --profile-log=run.csv  # log per-pass timings once a second
 ./build/bin/vestige --demo-flythrough --frame-log=run.csv  # log every frame (see Tooling)
 ./build/bin/vestige-editor --help   # full CLI reference
