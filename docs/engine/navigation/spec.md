@@ -6,7 +6,7 @@
 |-------|-------|
 | Subsystem | `engine/navigation` |
 | Status | `shipped` |
-| Spec version | `1.1` |
+| Spec version | `1.2` |
 | Last reviewed | `2026-04-28` (initial draft — pending cold-eyes review) |
 | Owners | `milnet01` |
 | Engine version range | `v0.1.x` (Recast/Detour pipeline added pre-Phase 10) |
@@ -25,7 +25,7 @@
 | `NavMeshQuery` — A* polygon search, string-pulled waypoint extraction, nearest-poly snap, on-mesh test | Animating the walkers — `engine/animation` (motion matching); joining the two — `CrowdSystem` (`engine/systems/`) |
 | `NavMeshBuildConfig` — agent radius / height / max-climb / slope, voxel cell size, region thresholds | Tile cache, dynamic obstacles (`dtTileCache`) — not wrapped (Open Q2) |
 | `NavCrowd` — path-following and avoidance over Recast's `DetourCrowd`: walkers go to goals round each other and round obstacles that move | Flocking, formations, right of way in a doorway |
-| `NavAgentComponent` — where a character is sent, its rounds, size and speed (data only) | Saving any of it in scenes: not done yet |
+| `NavAgentComponent` — where a character is sent, its rounds, size and speed (data only) | Reading and writing it in scenes — `NavAgent` in `engine/utils/physics_animation_serializers.cpp` |
 | `PathResult` + `findPathWithStatus` — surfaces Detour's `DT_PARTIAL_RESULT` flag for AI re-plan logic | Off-mesh connections (`dtOffMeshConnection`) — schema absent; pipeline-ready but unused (Open Q4) |
 | Polygon-edge extraction for debug overlay (`extractPolygonEdges`) | Editor UI (the navmesh panel) — `engine/editor/panels/navigation_panel.h` |
 | `NavMeshBakeJob` — one bake on a `JobSystem` worker | Persisting the baked navmesh to disk — baked again on every editor request (Open Q5) |
@@ -123,19 +123,20 @@ class NavMeshBuilder
 
 ```cpp
 // engine/navigation/nav_mesh_query.h
-struct PathResult { std::vector<glm::vec3> waypoints; bool partial = false; };
+enum class PathGap { NONE, NO_WAY, TOO_LONG, GAVE_UP };   // why a path stops short
+struct PathResult { std::vector<glm::vec3> waypoints; bool partial = false; PathGap gap = PathGap::NONE; };
 
 class NavMeshQuery
 {
     bool        initialize(dtNavMesh*);          // borrows, does not take ownership
     void        shutdown();
     bool        isReady() const;
-    PathResult  findPathWithStatus(const glm::vec3& start, const glm::vec3& end);
+    PathResult  findPathWithStatus(const glm::vec3& start, const glm::vec3& end, int mostPolygons = MAX_PATH_POLYS);
     std::vector<glm::vec3> findPath(const glm::vec3& start, const glm::vec3& end);  // legacy — drops partial flag
     glm::vec3   findNearestPoint(const glm::vec3& point);                // snap to navmesh; returns input if off-mesh
     bool        isPointOnNavMesh(const glm::vec3& point);
 };
-namespace detail { bool isPartialPathStatus(unsigned int dtStatus); }  // exposed for unit tests
+namespace detail { bool isPartialPathStatus(unsigned int dtStatus); PathGap pathGapOf(unsigned int dtStatus); }  // exposed for unit tests
 ```
 
 ```cpp
@@ -148,7 +149,7 @@ class NavAgentComponent : public Component
     float     maxAcceleration  = 8.0f;       // m/s^2
     std::vector<glm::vec3> rounds;           // goes to these in turn, for ever
     float     restSeconds      = 0.0f;       // at each of them
-    NavWalkState state;                      // written by CrowdSystem: STANDING, WALKING, ARRIVED, NO_WAY
+    NavWalkState state;                      // written by CrowdSystem: STANDING, WALKING, ARRIVED, NO_WAY, TOO_FAR
     void      walkTo(const glm::vec3& goal);
     void      stop();
     std::unique_ptr<Component> clone() const override;   // without the goal
@@ -163,9 +164,10 @@ class NavCrowd
     int  addWalker(const glm::vec3&, const NavWalkerBody&);
     int  addObstacle(const glm::vec3&, float radius, float height);   // such as the player
     void remove(int id);
-    bool walkTo(int walker, const glm::vec3& goal);      // false when no way leads there
+    void walkTo(int walker, const glm::vec3& goal);      // getState() tells whether a way was found
     void stop(int walker);
     void place(int walker, const glm::vec3&);            // where it really is, before each update
+    void setHeld(int walker, bool isHeld);               // something else keeps it from walking
     void moveObstacle(int obstacle, const glm::vec3& position, const glm::vec3& velocity);
     void update(float deltaTime);
     glm::vec3 getPosition(int id) const;  glm::vec3 getVelocity(int id) const;
@@ -200,9 +202,13 @@ class NavigationSystem : public ISystem
 - `findNearestPoint` returns the **input point unchanged** when the point is not within the search extents (`{2.0, 4.0, 2.0}` m half-extents). Callers that need to distinguish "snapped" from "off-mesh" must call `isPointOnNavMesh` first.
 - `extractPolygonEdges` skips off-mesh connections (`DT_POLYTYPE_OFFMESH_CONNECTION`) — those are 2-vertex links between disjoint patches and would draw misleading line segments in a polygon-outline overlay.
 - Vertex ingestion assumes the engine's standard vertex layout: position vec3, normal vec3, texCoords vec2, tangent vec3, bitangent vec3 = 14 floats / 56 bytes / position at offset 0. The bake takes the stride and position offset from `sizeof(Vertex)` and `offsetof` (`nav_mesh_builder.cpp`).
-- `collectNavMeshGeometry` leaves out skinned meshes: a character walks about, and baked in it would stand in a hole of its own.
-- `NavCrowd::walkTo` refuses a goal no complete path leads to; Detour's crowd alone would walk to the nearest place it can reach. A walker held up near its goal counts as arrived, so people sent to one spot gather round it.
-- Keeping out of each other's way can end with nobody moving: two face each other in a doorway, or one stands before a row of people who have arrived. So a walker that hardly gets on for a while pushes: it goes straight on, slower, and those it touches are moved aside. While anybody pushes, `update` takes shorter steps, which keeps bodies from being pressed into each other. Only one pushes at a time in any one place, because two who push each other can both be stuck, and one that gets nowhere by pushing leaves the turn to another.
+- `collectNavMeshGeometry` leaves out what has a `NavAgentComponent` or a `MotionMatchingComponent`, and all below it, so what a character wears goes too: a character walks about, and baked in it would stand in a hole of its own. A skinned mesh without either is a building.
+- `NavCrowd::walkTo` only notes the goal. Each `update` looks up at most `WAYS_PER_UPDATE` ways, in turn, and those who wait stand; many sent out at once do not hold up a frame.
+- A goal no path leads to is refused (`NO_WAY`); Detour's crowd alone would walk to the nearest place it can reach. A way over many polygons is walked in parts, as Detour's crowd holds fewer than 256: near the end of one part the next is looked up. Where the search runs out of nodes, it is not known whether a way exists: the walker stands (`TOO_FAR`), and the first time a crowd meets this the log says so.
+- A walker held up near its goal counts as arrived, so people sent to one spot gather round it. That is about people in the way: one that lies on the ground or is paused is told apart by `setHeld`, and keeps its goal until it can walk.
+- Keeping out of each other's way can end with nobody moving: two face each other in a doorway, or one stands before a row of people who have arrived. So a walker that hardly gets on for a while pushes: it goes straight on, slower, and those it touches are moved aside. While anybody pushes, `update` takes shorter steps, which keeps bodies from being pressed into each other; it never takes more of them than the longest update without a crush, so a slow frame does not make the next one slower. Below about 22 frames a second bodies are therefore pressed further. Only one pushes at a time in any one place, because two who push each other can both be stuck, and one that gets nowhere by pushing leaves the turn to another.
+- `CrowdSystem` walks at most `MAX_WALKERS` characters; the player has a place of its own besides. The rest stand still, and the log says so.
+- A scene keeps a character's radius, height, speed, acceleration, rounds and rest, not where `walkTo` sent it: that belongs to the Play that did so. Values outside `NavWalkerBody`'s limits, or `NavAgentComponent`'s, are limited on loading, and a place that is not three numbers is left out, both with a warning. A value set in code is limited when the crowd takes it.
 - An obstacle is a crowd agent marked as off the navmesh: Detour neither steers nor moves it, but the walkers still avoid it.
 - A path keeps clear of walls by the radius the navmesh was baked for (`NavMeshBuildConfig::agentRadius`), not by `NavAgentComponent::radius`, which only keeps people apart.
 
@@ -228,8 +234,8 @@ class NavigationSystem : public ISystem
 1. Caller passes world-space `start` / `end`.
 2. `findNearestPoly` snaps both endpoints to navmesh poly refs using a fixed `{2, 4, 2}` m search box.
 3. If either snap fails, return empty `PathResult` (no path).
-4. `findPath` runs Detour A\* over polygon refs, capped at 256 polys (`MAX_PATH_POLYS`).
-5. `isPartialPathStatus` → `PathResult::partial`: no way to the end was found, or the way is longer than step 4 can hold.
+4. `findPath` runs Detour A\* over polygon refs, capped at 256 polys (`MAX_PATH_POLYS`), or at fewer when the caller says so.
+5. `isPartialPathStatus` → `PathResult::partial`: no way to the end was found, or the way is longer than step 4 can hold. `PathResult::gap` says which.
 6. `findStraightPath` string-pulls the polygon corridor into world-space waypoints.
 7. Caller branches on `partial` — re-plan, notify, or proceed.
 
@@ -237,7 +243,7 @@ class NavigationSystem : public ISystem
 
 1. Tell the `NavCrowd` where each character with a `NavAgentComponent` and a `MotionMatchingComponent` stands, and where the player stands.
 2. Pass on new goals; send those whose rest is over to the next of their rounds.
-3. `NavCrowd::update` follows the paths and avoids collisions.
+3. `NavCrowd::update` looks up ways, follows them and avoids collisions.
 4. `MotionMatchingComponent::carry` gets each character's step. `MotionMatchingSystem` runs next: it moves the entity by exactly that and picks clips for it, so the feet match the ground covered.
 
 A new bake, a cleared navmesh or the end of Play starts the crowd afresh.
@@ -317,8 +323,10 @@ Per CODING_STANDARDS §11.
 | `dtNavMeshQuery::init` failure | `Logger::error("Failed to initialize query")` + frees query + `false` | Caller (`NavigationSystem`) treats bake as failed. |
 | `findPath` / `findPathWithStatus` on uninitialised query | Returns empty `PathResult` (no log) | Caller treats as "no path." |
 | `findPath` start / end off-mesh | Returns empty `PathResult` (no log) | Caller treats as "no path." Use `findNearestPoint` first to snap. |
-| `findPath` partial (stops short: target unreachable, or path too long for one query) | `PathResult{waypoints non-empty, partial = true}` | AI consumer branches on `partial` — re-plan, notify, give up. **Never** treat partial as arrival. |
-| `NavCrowd::walkTo` with no way to the goal, or a walker off the navmesh | `false`; state `NO_WAY`, and it stands still | Send it elsewhere. With rounds, `CrowdSystem` tries the next one by itself. |
+| `findPath` partial (stops short: target unreachable, or path too long for one query) | `PathResult{waypoints non-empty, partial = true}` | AI consumer branches on `partial`, or on `gap` for the reason — re-plan, notify, give up. **Never** treat partial as arrival. |
+| `NavCrowd::walkTo` with no way to the goal, or a walker off the navmesh | State `NO_WAY`, and it stands still | Send it elsewhere. With rounds, `CrowdSystem` tries the next one by itself. |
+| `NavCrowd::walkTo` where the search for a way gives up | State `TOO_FAR`, and it stands still; `Logger::warning` once for each crowd | Send it to a place in between. With rounds as above. |
+| More characters than `CrowdSystem::MAX_WALKERS` | `Logger::warning` once for each crowd; those past it stand still | Take some away. |
 | No navmesh | `NavCrowd::initialize` returns `false`; characters stand still | Bake one. |
 | `findNearestPoint` off-mesh | Returns the input point unchanged | Use `isPointOnNavMesh` to disambiguate. |
 | Programmer error (null `Scene`, etc.) | UB | Fix the caller. |
@@ -331,13 +339,14 @@ Per CODING_STANDARDS §11.
 | Concern | Test file | Coverage |
 |---------|-----------|----------|
 | `isPartialPathStatus` bit-extraction (partial and full-buffer bits, with success and failure) | `tests/test_nav_mesh_query.cpp` | Unit — no live navmesh required |
-| A path too long for one query is partial | `tests/test_nav_mesh_query.cpp` | Unit, over a hand-made navmesh |
+| A path too long for one query, and a search that gives up | `tests/test_nav_mesh_query.cpp` | Unit, over a hand-made navmesh |
 | Bake from a scene, shared meshes, GL bindings, polygon edges | `tests/test_nav_mesh_builder.cpp` | GL context |
 | Settings and scene sizes the bake refuses | `tests/test_nav_mesh_builder.cpp` | Unit |
 | Bake on a worker: progress, second click, cancel, scene change, shutdown, failure, panel | `tests/test_nav_mesh_bake_job.cpp` | Unit + GL context |
 | `NavMeshQuery::findPathWithStatus` empty / uninitialised query → empty `PathResult` with `partial = false` | `tests/test_nav_mesh_query.cpp` | Unit |
-| Walking to a goal, passing, doorways, obstacles, no way, no navmesh, cost | `tests/test_nav_crowd.cpp` | Unit, over a navmesh built from hand-made ground |
-| Characters walking with motion matching, round the player; rounds; Play ending | `tests/test_crowd_system.cpp` | GL context |
+| Walking to a goal, passing, doorways, obstacles, long ways, no way, taking turns at the search, no navmesh, cost | `tests/test_nav_crowd.cpp` | Unit, over a navmesh built from hand-made ground |
+| Characters walking with motion matching, round the player, also in a full crowd; rounds; Play ending and starting again | `tests/test_crowd_system.cpp` | GL context |
+| Saving and loading `NavAgentComponent` | `tests/test_scene_component_serializers.cpp` | Unit |
 | Navigation editor panel state | `tests/test_navigation_panel.cpp` | Unit |
 
 **Adding a test for `engine/navigation`:** drop a new `tests/test_<thing>.cpp` next to its peers; link against `vestige_engine` + `gtest_main` in `tests/CMakeLists.txt` (auto-discovered via `gtest_discover_tests`). Use `NavMeshQuery` / `NavMeshBuildConfig` directly without an `Engine` instance — only `collectNavMeshGeometry` and `NavMeshBuilder::buildFromScene` need a GL context (`GLTestFixture`); `buildNavMesh` takes a hand-written `NavMeshGeometry`.
@@ -351,6 +360,7 @@ Per CODING_STANDARDS §11.
 | Dependency | Type | Why |
 |------------|------|-----|
 | `engine/scene/scene.h`, `entity.h`, `mesh_renderer.h`, `component.h` | engine subsystem | `buildFromScene` walks entities; `NavAgentComponent` derives from `Component`. |
+| `engine/animation/motion_matching_component.h` | engine subsystem | The bake leaves out what has one. |
 | `engine/core/job_system.h` | engine subsystem | Runs the bake. |
 | `engine/core/i_system.h`, `engine.h`, `event_bus.h`, `system_events.h`, `logger.h` | engine subsystem | `NavigationSystem` is an `ISystem`; publishes `NavMeshBakedEvent`; logs build / query failures. |
 | `RecastNavigation::Recast` | external (third-party, ZLib) | Voxel pipeline, walkable surface extraction, polymesh build. |
@@ -362,7 +372,7 @@ Per CODING_STANDARDS §11.
 
 **Recast/Detour version posture (CLAUDE.md Rule 5):** pinned at `v1.6.0` via the Recast `FetchContent_Declare` in `external/CMakeLists.txt`. Verified 2026-04-28 against <https://github.com/recastnavigation/recastnavigation/releases> — **v1.6.0 remains the latest stable release** ("includes a number of bug fixes and improvements from the past few years and maintains backwards compatibility with 1.x versions"). No upstream successor as of this spec date; the pin is current.
 
-**Direction:** consumed by `engine/editor/panels/navigation_panel.h`, `engine/systems/navigation_system.h` (host) and `engine/systems/crowd_system.h`. `engine/navigation` itself depends only on `engine/scene/` (read-only) and `engine/core/` (logger / events). It must **not** depend on the editor or any concrete AI consumer.
+**Direction:** consumed by `engine/editor/panels/navigation_panel.h`, `engine/systems/navigation_system.h` (host) and `engine/systems/crowd_system.h`. `engine/navigation` itself depends only on `engine/scene/` (read-only), `engine/core/` (logger / events) and one component type of `engine/animation/`. It must **not** depend on the editor or any concrete AI consumer.
 
 ## 14. References
 
@@ -399,3 +409,4 @@ Internal cross-references:
 |------|--------------|--------|--------|
 | 2026-04-28 | 1.0 | milnet01 | Initial spec — `engine/navigation` Recast/Detour-backed pipeline, formalised post-Phase 10.9 audit. Recast pin verified at v1.6.0 (current upstream stable). |
 | 2026-12-29 | 1.1 | milnet01 | 3D_E-1843: `NavCrowd` and what `NavAgentComponent` holds; characters left out of a bake; Open Q1 and Q3 resolved. |
+| 2026-12-30 | 1.2 | milnet01 | 3D_E-1843: `NavAgentComponent` saved in scenes; long ways walked in parts; ways looked up in turn; steps per update capped; the bake leaves out characters with what they wear, not every skinned mesh. |

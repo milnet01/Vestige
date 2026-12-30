@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <string>
 
 namespace Vestige
 {
@@ -25,7 +26,6 @@ namespace
 {
 
 // How people walk. TODO: revisit via Formula Workbench
-constexpr float LARGEST_RADIUS = 0.5f;     ///< Sizes Detour's grid, and how far off the navmesh it looks.
 constexpr float ARRIVED_DISTANCE = 0.2f;   ///< This near the goal it has arrived (m).
 constexpr float NEAR_GOAL = 1.5f;          ///< Held up this near, it makes do with where it is (m).
 constexpr float HELD_UP_SECONDS = 1.5f;    ///< Held up is: in this time it does not get on by
@@ -35,7 +35,12 @@ constexpr float ELBOW_ROOM = 0.1f;         ///< With less than this between them
 constexpr float MAX_STEP = 0.05f;          ///< Longer steps let two walkers jump past each other (s).
 constexpr float CRUSH_STEP = 0.009f;       ///< While somebody pushes: Detour parts those who touch only
                                            ///< a little a step, so shorter steps press less (s).
-constexpr float MAX_SECONDS = 0.25f;       ///< The most one update moves on, after a hitch.
+constexpr int MAX_STEPS = 5;               ///< The most in one update, however crowded.
+/// The most polygons it walks over in one part of a long way. Detour joins its own
+/// first guess, up to 32 polygons, to what it finds, and must stay below 256.
+constexpr int STAGE_POLYGONS = 200;
+constexpr float STAGE_NEAR = 3.0f;         ///< This near the end of one part of a long way it
+                                           ///< looks up the next (m).
 constexpr float PLACED_APART = 0.3f;       ///< Further than this from its own idea of where it is, a
                                            ///< walker was put elsewhere, not held back (m).
 constexpr float OTHER_FLOOR = 1.0f;        ///< The same, up or down (m).
@@ -44,6 +49,14 @@ constexpr unsigned char WALKER_FLAGS = DT_CROWD_ANTICIPATE_TURNS | DT_CROWD_OBST
                                      | DT_CROWD_OPTIMIZE_VIS | DT_CROWD_OPTIMIZE_TOPO;
 /// It heads straight on, and those it touches are pushed aside.
 constexpr unsigned char PUSHING_FLAGS = WALKER_FLAGS & ~DT_CROWD_OBSTACLE_AVOIDANCE;
+
+static_assert(MAX_STEP * MAX_STEPS >= NavCrowd::MAX_SECONDS, "a step could get too long");
+
+/// @a value between two limits; one that is not a number is the lower.
+float within(float value, float low, float high)
+{
+    return std::isfinite(value) ? std::clamp(value, low, high) : low;
+}
 
 glm::vec3 toVec3(const float* v)
 {
@@ -58,10 +71,10 @@ float distanceOnGround(const glm::vec3& a, const glm::vec3& b)
 dtCrowdAgentParams paramsFor(const NavWalkerBody& body, unsigned char updateFlags)
 {
     dtCrowdAgentParams params{};
-    params.radius = std::clamp(body.radius, 0.05f, LARGEST_RADIUS);
-    params.height = std::max(body.height, 0.1f);
-    params.maxAcceleration = std::max(body.maxAcceleration, 0.0f);
-    params.maxSpeed = std::max(body.maxSpeed, 0.0f);
+    params.radius = body.radius;
+    params.height = body.height;
+    params.maxAcceleration = body.maxAcceleration;
+    params.maxSpeed = body.maxSpeed;
     // The two ranges Detour's own demo uses.
     params.collisionQueryRange = params.radius * 12.0f;
     params.pathOptimizationRange = params.radius * 30.0f;
@@ -88,6 +101,16 @@ float narrowestGap(dtCrowd& crowd, const dtCrowdAgent& agent)
 
 } // namespace
 
+NavWalkerBody NavWalkerBody::withinLimits() const
+{
+    NavWalkerBody body;
+    body.radius = within(radius, MIN_RADIUS, MAX_RADIUS);
+    body.height = within(height, MIN_HEIGHT, MAX_HEIGHT);
+    body.maxSpeed = within(maxSpeed, 0.0f, MAX_SPEED);
+    body.maxAcceleration = within(maxAcceleration, 0.0f, MAX_ACCELERATION);
+    return body;
+}
+
 void NavCrowd::Deleter::operator()(dtCrowd* crowd) const
 {
     dtFreeCrowd(crowd);
@@ -104,7 +127,9 @@ bool NavCrowd::initialize(dtNavMesh* navMesh, int capacity)
         return false;
     }
     std::unique_ptr<dtCrowd, Deleter> crowd(dtAllocCrowd());
-    if (!crowd || !crowd->init(capacity, LARGEST_RADIUS, navMesh) || !m_ways.initialize(navMesh))
+    // The radius sizes Detour's grid, and how far off the navmesh it looks.
+    if (!crowd || !crowd->init(capacity, NavWalkerBody::MAX_RADIUS, navMesh)
+        || !m_ways.initialize(navMesh))
     {
         Logger::error("[NavCrowd] Could not start a crowd");
         m_ways.shutdown();
@@ -120,6 +145,8 @@ void NavCrowd::shutdown()
     m_crowd.reset();
     m_ways.shutdown();
     m_walkers.clear();
+    m_nextToServe = 0;
+    m_hasToldOfTooFar = false;
 }
 
 dtCrowdAgent* NavCrowd::agentOf(int id) const
@@ -134,7 +161,8 @@ int NavCrowd::add(const glm::vec3& position, const NavWalkerBody& body, unsigned
     {
         return NONE;
     }
-    const dtCrowdAgentParams params = paramsFor(body, updateFlags);
+    const NavWalkerBody usable = body.withinLimits();
+    const dtCrowdAgentParams params = paramsFor(usable, updateFlags);
     const int id = m_crowd->addAgent(glm::value_ptr(position), &params);
     if (id < 0)
     {
@@ -142,7 +170,7 @@ int NavCrowd::add(const glm::vec3& position, const NavWalkerBody& body, unsigned
     }
     Walker& walker = m_walkers[static_cast<std::size_t>(id)];
     walker = Walker{};
-    walker.body = body;
+    walker.body = usable;
     return id;
 }
 
@@ -177,7 +205,7 @@ void NavCrowd::setBody(int walker, const NavWalkerBody& body)
 {
     if (agentOf(walker))
     {
-        m_walkers[static_cast<std::size_t>(walker)].body = body;
+        m_walkers[static_cast<std::size_t>(walker)].body = body.withinLimits();
         applyBody(walker);
     }
 }
@@ -191,38 +219,85 @@ void NavCrowd::applyBody(int id)
     m_crowd->updateAgentParameters(id, &params);
 }
 
-bool NavCrowd::walkTo(int id, const glm::vec3& goal)
+void NavCrowd::walkTo(int id, const glm::vec3& goal)
 {
-    dtCrowdAgent* agent = agentOf(id);
+    const dtCrowdAgent* agent = agentOf(id);
     if (!agent)
     {
-        return false;
+        return;
     }
+    halt(id, NavWalkState::STANDING);
     Walker& walker = m_walkers[static_cast<std::size_t>(id)];
     walker.goal = goal;
     walker.passed = toVec3(agent->npos);
     walker.heldUpSeconds = 0.0f;
-    halt(id, NavWalkState::NO_WAY);
-    if (agent->state != DT_CROWDAGENT_STATE_WALKING)
+    walker.needsWay = true;
+}
+
+void NavCrowd::findWays()
+{
+    int searches = 0;
+    for (std::size_t i = 0; i < m_walkers.size() && searches < WAYS_PER_UPDATE; ++i)
     {
-        return false;
+        const std::size_t id = m_nextToServe;
+        m_nextToServe = (m_nextToServe + 1) % m_walkers.size();
+        if (m_walkers[id].needsWay)
+        {
+            findWay(static_cast<int>(id));
+            ++searches;
+        }
+    }
+}
+
+void NavCrowd::findWay(int id)
+{
+    const dtCrowdAgent& agent = *agentOf(id);
+    Walker& walker = m_walkers[static_cast<std::size_t>(id)];
+    walker.needsWay = false;
+    if (agent.state != DT_CROWDAGENT_STATE_WALKING)
+    {
+        halt(id, NavWalkState::NO_WAY);
+        return;
     }
     // Left to itself Detour goes to the nearest place it can reach and never says so.
-    const PathResult way = m_ways.findPathWithStatus(toVec3(agent->npos), goal);
-    if (way.waypoints.empty() || way.partial)
+    const PathResult way = m_ways.findPathWithStatus(toVec3(agent.npos), *walker.goal,
+                                                      STAGE_POLYGONS);
+    if (way.gap == PathGap::GAVE_UP)
     {
-        return false;
+        if (!m_hasToldOfTooFar)
+        {
+            m_hasToldOfTooFar = true;
+            Logger::warning("[NavCrowd] The search for a way to (" + std::to_string(walker.goal->x)
+                            + ", " + std::to_string(walker.goal->y) + ", "
+                            + std::to_string(walker.goal->z)
+                            + ") gave up: it is too far, or no way leads there. Whoever was sent "
+                              "there stands still. Send them to places in between");
+        }
+        halt(id, NavWalkState::TOO_FAR);
+        return;
     }
+    const bool canGo = way.gap == PathGap::NONE || way.gap == PathGap::TOO_LONG;
+    if (way.waypoints.empty() || !canGo || !setOut(id, way))
+    {
+        halt(id, NavWalkState::NO_WAY);
+    }
+}
+
+bool NavCrowd::setOut(int id, const PathResult& way)
+{
     dtPolyRef ground = 0;
-    float nearest[3] = {goal.x, goal.y, goal.z};
+    glm::vec3 nearest = way.waypoints.back();
     m_crowd->getNavMeshQuery()->findNearestPoly(glm::value_ptr(way.waypoints.back()),
                                                 m_crowd->getQueryHalfExtents(),
-                                                m_crowd->getFilter(0), &ground, nearest);
-    if (!m_crowd->requestMoveTarget(id, ground, nearest))
+                                                m_crowd->getFilter(0), &ground,
+                                                glm::value_ptr(nearest));
+    if (!m_crowd->requestMoveTarget(id, ground, glm::value_ptr(nearest)))
     {
         return false;
     }
+    Walker& walker = m_walkers[static_cast<std::size_t>(id)];
     walker.state = NavWalkState::WALKING;
+    walker.isOnStage = way.gap == PathGap::TOO_LONG;
     return true;
 }
 
@@ -239,7 +314,10 @@ void NavCrowd::halt(int id, NavWalkState state)
 {
     m_crowd->resetMoveTarget(id);
     setPushing(id, false);
-    m_walkers[static_cast<std::size_t>(id)].state = state;
+    Walker& walker = m_walkers[static_cast<std::size_t>(id)];
+    walker.state = state;
+    walker.needsWay = false;
+    walker.isOnStage = false;
 }
 
 bool NavCrowd::isPushedByNeighbour(const dtCrowdAgent& agent) const
@@ -312,6 +390,14 @@ void NavCrowd::place(int id, const glm::vec3& position)
     }
 }
 
+void NavCrowd::setHeld(int walker, bool isHeld)
+{
+    if (agentOf(walker))
+    {
+        m_walkers[static_cast<std::size_t>(walker)].isHeld = isHeld;
+    }
+}
+
 void NavCrowd::moveObstacle(int id, const glm::vec3& position, const glm::vec3& velocity)
 {
     if (dtCrowdAgent* agent = agentOf(id))
@@ -325,16 +411,23 @@ void NavCrowd::moveObstacle(int id, const glm::vec3& position, const glm::vec3& 
     }
 }
 
+int NavCrowd::stepsFor(float seconds, bool isCrush)
+{
+    const int steps = static_cast<int>(std::ceil(seconds / (isCrush ? CRUSH_STEP : MAX_STEP)));
+    return std::clamp(steps, 1, MAX_STEPS);
+}
+
 void NavCrowd::update(float deltaTime)
 {
     if (!m_crowd || !(deltaTime > 0.0f))
     {
         return;
     }
+    findWays();
     const float seconds = std::min(deltaTime, MAX_SECONDS);
     const bool isCrush = std::any_of(m_walkers.begin(), m_walkers.end(),
                                      [](const Walker& walker) { return walker.isPushing; });
-    const int steps = static_cast<int>(std::ceil(seconds / (isCrush ? CRUSH_STEP : MAX_STEP)));
+    const int steps = stepsFor(seconds, isCrush);
     for (int i = 0; i < steps; ++i)
     {
         step(seconds / static_cast<float>(steps));
@@ -357,6 +450,13 @@ void NavCrowd::noteProgress(int id, float deltaTime)
 {
     const dtCrowdAgent& agent = *agentOf(id);
     Walker& walker = m_walkers[static_cast<std::size_t>(id)];
+    if (walker.isHeld)
+    {
+        walker.passed = toVec3(agent.npos);
+        walker.heldUpSeconds = 0.0f;
+        setPushing(id, false);
+        return;
+    }
     const float distance = distanceOnGround(toVec3(agent.npos), toVec3(agent.targetPos));
     // Where it is tells, not its speed: one that jostles in a crush has speed too.
     walker.heldUpSeconds += deltaTime;
@@ -367,7 +467,12 @@ void NavCrowd::noteProgress(int id, float deltaTime)
         walker.heldUpSeconds = 0.0f;
     }
     const bool isHeldUp = walker.heldUpSeconds >= HELD_UP_SECONDS;
-    if (distance <= ARRIVED_DISTANCE || (distance <= NEAR_GOAL && isHeldUp))
+    if (walker.isOnStage && distance <= STAGE_NEAR)
+    {
+        walker.needsWay = true;  // it walks on while it waits for the next part
+    }
+    if (!walker.isOnStage
+        && (distance <= ARRIVED_DISTANCE || (distance <= NEAR_GOAL && isHeldUp)))
     {
         halt(id, NavWalkState::ARRIVED);
     }

@@ -614,7 +614,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | `Entity` deep-clone fidelity per component | `tests/test_component_clone.cpp` | Phase 10.9 Slice 1 F2 contract |
 | `EntitySerializer` round-trip | `tests/test_entity_serializer_registry.cpp` | Component-name dispatch (forward-compat) |
 | Joint and IK links across a save and load | `tests/test_entity_references.cpp` | 3D_E-1425 |
-| Camera, pressure plate and 2D component round-trip; Play then Stop | `tests/test_scene_component_serializers.cpp` | Every authored field; a missing atlas keeps its path |
+| Camera, pressure plate, nav agent and 2D component round-trip; Play then Stop | `tests/test_scene_component_serializers.cpp` | Every authored field; a missing atlas keeps its path; bad nav agent values are limited or left out |
 | `EntitySerializer` JSON depth cap | `tests/test_entity_serializer_depth_cap.cpp` | Stack-bomb defence (Phase 10.9 Slice 5 D7) |
 | `SceneSerializer` metadata read + JSON envelope structure | `tests/test_scene_serializer.cpp` | Header / format-version / clearEntities / setName |
 | `SceneSerializer` atomic-write (save → .tmp → rename) | `tests/test_atomic_write_routing.cpp` | Production atomic-write path (the prior `tests/test_scene_serializer.cpp` `AtomicWrite*` tests stand-in tests via `std::ofstream` were removed 2026-05-02 — they didn't invoke the SceneSerializer save path) |

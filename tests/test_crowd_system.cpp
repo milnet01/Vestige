@@ -10,6 +10,7 @@
 #include "animation/motion_matching_component.h"
 #include "core/first_person_controller.h"
 #include "core/input_manager.h"
+#include "editor/play_snapshot.h"
 #include "navigation/nav_agent_component.h"
 #include "renderer/camera.h"
 #include "systems/crowd_system.h"
@@ -19,7 +20,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace Vestige::Test
 {
@@ -175,6 +179,48 @@ TEST_F(CrowdSystemTest, ItStepsRoundThePlayer_1843)
     m_people->setPlayerController(nullptr);
 }
 
+// The player has a place of its own in the crowd, however many people there are.
+TEST_F(CrowdSystemTest, InTheFullestCrowdThePlayerIsStillWalkedRound_1843)
+{
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    const std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> window(
+        glfwCreateWindow(64, 64, "player", nullptr, nullptr), &glfwDestroyWindow);
+    ASSERT_NE(window, nullptr);
+    installGround(openGround());
+    NavAgentComponent* person = addPerson({-4.0f, 0.0f, 0.0f});
+    ASSERT_NE(person, nullptr);
+    // Figures without a skeleton: they take a place in the crowd and never move.
+    std::vector<NavAgentComponent*> bystanders;
+    for (int i = 0; i < CrowdSystem::MAX_WALKERS; ++i)
+    {
+        Entity* figure = m_scene->createEntity("Bystander");
+        figure->transform.position = glm::vec3(-9.0f + 0.55f * static_cast<float>(i % 33), 0.0f,
+                                               3.0f + 0.7f * static_cast<float>(i / 33));
+        figure->addComponent<MotionMatchingComponent>();
+        bystanders.push_back(figure->addComponent<NavAgentComponent>());
+        bystanders.back()->radius = NavWalkerBody{}.radius;
+        bystanders.back()->walkTo(figure->transform.position);
+    }
+    frames(CrowdSystem::MAX_WALKERS / NavCrowd::WAYS_PER_UPDATE + 5);
+    EXPECT_NE(bystanders[bystanders.size() - 2]->state, NavWalkState::STANDING);
+    EXPECT_EQ(bystanders.back()->state, NavWalkState::STANDING) << "one more than there is room for";
+
+    InputManager input(window.get(), m_engine.getEventBus());
+    Camera camera(glm::vec3(0.0f, 1.7f, 0.0f));
+    FirstPersonController player(camera, input);
+    m_people->setPlayerController(&player);
+    person->walkTo({4.0f, 0.0f, 0.0f});
+    float nearest = 100.0f;
+    EXPECT_TRUE(framesUntil(1200, [&]()
+    {
+        const glm::vec3 at = placeOf(*person);
+        nearest = std::min(nearest, glm::length(glm::vec2(at.x, at.z)));
+        return person->state == NavWalkState::ARRIVED;
+    }));
+    EXPECT_GT(nearest, 0.45f) << "it walked through the player";
+    m_people->setPlayerController(nullptr);
+}
+
 TEST_F(CrowdSystemTest, WithoutANavMeshItStandsStill_1843)
 {
     NavAgentComponent* person = addPerson({0.0f, 0.0f, 0.0f});
@@ -220,19 +266,111 @@ TEST_F(CrowdSystemTest, ItGoesTheRoundsAndRestsAtEachPlace_1843)
     }
 }
 
+// The scene is put back from what it saves when Play stops, so what is not saved
+// is gone the second time.
+TEST_F(CrowdSystemTest, PeopleWalkInASecondPlayToo_1843)
+{
+    installGround(openGround());
+    NavAgentComponent* person = addPerson({0.0f, 0.0f, 0.0f});
+    ASSERT_NE(person, nullptr);
+    person->rounds = {{3.0f, 0.0f, 0.0f}, {-3.0f, 0.0f, 0.0f}};
+    const std::uint32_t id = person->getOwner()->getId();
+    m_scene->rebuildEntityIndex();
+    PlaySnapshot before;
+    ASSERT_TRUE(before.capture(*m_scene, m_resources));
+    ASSERT_TRUE(framesUntil(600, [&]() { return placeOf(*person).x > 1.0f; }));
+
+    setPlaying(false);
+    frames(5);
+    ASSERT_TRUE(before.restore(*m_scene, m_resources));
+    Entity* restored = m_scene->findEntityById(id);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_NEAR(restored->transform.position.x, 0.0f, 0.01f);
+    frames(5);
+    setPlaying(true);
+    EXPECT_TRUE(framesUntil(2000, [&]() { return restored->transform.position.x > 1.0f; }))
+        << "nobody walks in the second Play";
+}
+
+// Paused by a script, or lying where it fell.
+TEST_F(CrowdSystemTest, OneThatCannotMoveHasNotArrived_1843)
+{
+    installGround(openGround());
+    NavAgentComponent* person = addPerson({0.0f, 0.0f, 0.0f});
+    ASSERT_NE(person, nullptr);
+    person->walkTo({3.0f, 0.0f, 0.0f});
+    ASSERT_TRUE(framesUntil(600, [&]() { return placeOf(*person).x > 1.8f; }));
+    auto& animator = *person->getOwner()->getComponent<SkeletonAnimator>();
+    animator.setPaused(true);
+    frames(180);
+    EXPECT_EQ(person->state, NavWalkState::WALKING);
+    EXPECT_LT(placeOf(*person).x, 2.0f);
+    animator.setPaused(false);
+    ASSERT_TRUE(framesUntil(600, [&]() { return person->state == NavWalkState::ARRIVED; }));
+    EXPECT_NEAR(placeOf(*person).x, 3.0f, 0.35f);
+}
+
+TEST_F(CrowdSystemTest, ASpeedBelowZeroMakesItStand_1843)
+{
+    installGround(openGround());
+    NavAgentComponent* person = addPerson({0.0f, 0.0f, 0.0f});
+    NavAgentComponent* passer = addPerson({-3.0f, 0.0f, 0.0f});
+    ASSERT_NE(passer, nullptr);
+    person->maxSpeed = -1.0f;
+    person->walkTo({0.0f, 0.0f, 3.0f});
+    passer->walkTo({3.0f, 0.0f, 0.0f});  // and somebody nudges it
+    for (int i = 0; i < 400; ++i)
+    {
+        frame();
+        const glm::vec3 at = placeOf(*person);
+        ASSERT_TRUE(std::isfinite(at.x) && std::isfinite(at.z)) << "after " << i << " frames";
+    }
+    EXPECT_LT(glm::length(placeOf(*person)), 0.1f);
+}
+
+// A component taken off and put on again is new to the crowd, with a goal of its own.
+TEST_F(CrowdSystemTest, ANewComponentOnTheSameFigureIsHeard_1843)
+{
+    installGround(openGround());
+    NavAgentComponent* person = addPerson({0.0f, 0.0f, 0.0f});
+    ASSERT_NE(person, nullptr);
+    Entity& figure = *person->getOwner();
+    float goal = 2.0f;
+    for (const int framesBetween : {0, 5})
+    {
+        SCOPED_TRACE(framesBetween);
+        person->walkTo({goal, 0.0f, 0.0f});
+        ASSERT_TRUE(framesUntil(600, [&]() { return person->state == NavWalkState::ARRIVED; }));
+        figure.removeComponent<NavAgentComponent>();
+        frames(framesBetween);
+        person = figure.addComponent<NavAgentComponent>();
+        person->radius = NavWalkerBody{}.radius;
+        person->maxSpeed = NavWalkerBody{}.maxSpeed;
+        goal = -goal;
+        person->walkTo({goal, 0.0f, 0.0f});
+        ASSERT_TRUE(framesUntil(900, [&]() { return person->state == NavWalkState::ARRIVED; }));
+        EXPECT_NEAR(placeOf(*person).x, goal, 0.35f) << "it did not hear of its new goal";
+    }
+}
+
 TEST_F(CrowdSystemTest, PeopleCanGoAndPlayCanStopWhileTheyWalk_1843)
 {
     installGround(openGround());
-    NavAgentComponent* gone = addPerson({-3.0f, 0.0f, 0.0f});
+    NavAgentComponent* gone = addPerson({1.0f, 0.0f, 0.0f});
     NavAgentComponent* stays = addPerson({3.0f, 0.0f, 0.0f});
     ASSERT_NE(stays, nullptr);
-    gone->walkTo({3.0f, 0.0f, 0.0f});
-    stays->walkTo({-3.0f, 0.0f, 0.0f});
-    frames(60);
-    ASSERT_TRUE(m_scene->removeEntity(gone->getOwner()->getId()));
+    gone->walkTo({0.0f, 0.0f, 0.0f});
     frames(30);
+    ASSERT_TRUE(m_scene->removeEntity(gone->getOwner()->getId()));
+    stays->walkTo({-3.0f, 0.0f, 0.0f});
+    float furthestAside = 0.0f;
+    ASSERT_TRUE(framesUntil(600, [&]()
+    {
+        furthestAside = std::max(furthestAside, std::abs(placeOf(*stays).z));
+        return placeOf(*stays).x < -1.0f;
+    }));
+    EXPECT_LT(furthestAside, 0.1f) << "it walks round somebody who is gone";
     const float reached = placeOf(*stays).x;
-    EXPECT_LT(reached, 2.0f);
 
     setPlaying(false);
     frames(30);

@@ -9,9 +9,13 @@
 #include "navigation/nav_mesh_builder.h"
 
 #include <DetourNavMesh.h>
+#include <DetourNavMeshBuilder.h>
 #include <glm/glm.hpp>
 
+#include <cstddef>
+#include <memory>
 #include <utility>
+#include <vector>
 
 namespace Vestige::Test
 {
@@ -65,6 +69,58 @@ inline NavMeshGeometry groundWithDoorway(float width)
     addBox(geometry, {-0.15f, 0.0f, -10.0f}, {0.15f, 3.0f, -0.5f * width});
     addBox(geometry, {-0.15f, 0.0f, 0.5f * width}, {0.15f, 3.0f, 10.0f});
     return geometry;
+}
+
+/// A straight strip of @a length square polygons, 1 m along X and 4 m wide.
+inline std::unique_ptr<dtNavMesh, NavMeshDeleter> makeStrip(int length)
+{
+    constexpr int VERTS_PER_POLY = 4;
+    constexpr unsigned short NO_NEIGHBOUR = 0xffff;
+    std::vector<unsigned short> verts;
+    for (int x = 0; x <= length; ++x)
+    {
+        const auto column = static_cast<unsigned short>(x);
+        verts.insert(verts.end(), {column, 0, 0, column, 0, 4});
+    }
+    std::vector<unsigned short> polys;
+    for (int i = 0; i < length; ++i)
+    {
+        const auto first = static_cast<unsigned short>(2 * i);
+        const auto at = [first](int offset) { return static_cast<unsigned short>(first + offset); };
+        const auto before = i > 0 ? static_cast<unsigned short>(i - 1) : NO_NEIGHBOUR;
+        const auto after = i + 1 < length ? static_cast<unsigned short>(i + 1) : NO_NEIGHBOUR;
+        polys.insert(polys.end(), {at(0), at(1), at(3), at(2),
+                                   before, NO_NEIGHBOUR, after, NO_NEIGHBOUR});
+    }
+    std::vector<unsigned char> areas(static_cast<size_t>(length), 0);
+    std::vector<unsigned short> flags(static_cast<size_t>(length), 1);
+
+    dtNavMeshCreateParams params = {};
+    params.verts = verts.data();
+    params.vertCount = static_cast<int>(verts.size() / 3);
+    params.polys = polys.data();
+    params.polyAreas = areas.data();
+    params.polyFlags = flags.data();
+    params.polyCount = length;
+    params.nvp = VERTS_PER_POLY;
+    params.walkableHeight = 1.8f;
+    params.walkableRadius = 0.4f;
+    params.walkableClimb = 0.4f;
+    params.bmax[0] = static_cast<float>(length);
+    params.bmax[1] = 1.0f;
+    params.bmax[2] = 4.0f;
+    params.cs = 1.0f;
+    params.ch = 1.0f;
+    params.buildBvTree = true;
+
+    unsigned char* data = nullptr;
+    int size = 0;
+    std::unique_ptr<dtNavMesh, NavMeshDeleter> mesh(dtAllocNavMesh());
+    if (!dtCreateNavMeshData(&params, &data, &size) || !initNavMeshTakingData(*mesh, data, size))
+    {
+        return nullptr;
+    }
+    return mesh;
 }
 
 } // namespace Vestige::Test

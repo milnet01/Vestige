@@ -16,6 +16,17 @@ class dtNavMeshQuery;
 namespace Vestige
 {
 
+/// @brief Why a path stops short of the requested end.
+enum class PathGap
+{
+    NONE,      ///< It does not.
+    NO_WAY,    ///< Nothing leads there. The path goes to the nearest place that can be reached.
+    TOO_LONG,  ///< There is a way, longer than one query holds. This is its first part: ask
+               ///< again from the last waypoint.
+    GAVE_UP,   ///< The search ran out of room before it reached the end, so whether there
+               ///< is a way is not known. The path leads to the nearest place it saw.
+};
+
 /// @brief Result of a path query with partial-result flagging.
 ///
 /// Phase 10.9 Slice 3 S8. Before this struct, `findPath` collapsed
@@ -34,6 +45,9 @@ struct PathResult
     /// consumers should decide what to do next (re-plan from the last
     /// waypoint, notify, give up) rather than treat it as "arrived".
     bool partial = false;
+
+    /// @brief Why it stops short; NONE when it does not, and when there is no path at all.
+    PathGap gap = PathGap::NONE;
 };
 
 namespace detail
@@ -50,6 +64,11 @@ namespace detail
 /// @param dtStatus Raw `dtStatus` value from a `dtNavMeshQuery` call.
 /// @return True iff the status is successful and the path is short.
 bool isPartialPathStatus(unsigned int dtStatus);
+
+/// @brief Why the path of a Detour status stops short.
+/// @param dtStatus As above.
+/// @return NONE unless isPartialPathStatus().
+PathGap pathGapOf(unsigned int dtStatus);
 
 } // namespace detail
 
@@ -75,6 +94,9 @@ public:
     /// @brief Releases the query object.
     void shutdown();
 
+    /// @brief Maximum polygons in a path query.
+    static constexpr int MAX_PATH_POLYS = 256;
+
     /// @brief Whether the query is ready for use.
     bool isReady() const { return m_query != nullptr; }
 
@@ -87,7 +109,10 @@ public:
     /// stops short of the requested target. AI
     /// consumers should branch on `partial` to decide between
     /// arriving, re-planning, or notifying.
-    PathResult findPathWithStatus(const glm::vec3& start, const glm::vec3& end);
+    /// @param mostPolygons A path over more polygons is cut short there
+    /// (PathGap::TOO_LONG). From 1 to MAX_PATH_POLYS.
+    PathResult findPathWithStatus(const glm::vec3& start, const glm::vec3& end,
+                                  int mostPolygons = MAX_PATH_POLYS);
 
     /// @brief Finds a path between two world positions.
     /// @param start Start position in world space.
@@ -112,9 +137,6 @@ public:
 
 private:
     dtNavMeshQuery* m_query = nullptr;
-
-    /// @brief Maximum polygons in a path query.
-    static constexpr int MAX_PATH_POLYS = 256;
 };
 
 } // namespace Vestige

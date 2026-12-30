@@ -88,6 +88,10 @@ public:
     /// @param worldTravel On the ground (x, z), in metres. Zero makes it stand.
     void carry(const glm::vec2& worldTravel) { m_carried = worldTravel; }
 
+    /// @brief True while a step given by carry() was not taken: the character is down,
+    ///        paused, or something else moves it.
+    bool isStepWaiting() const { return m_carried.has_value(); }
+
     /// @brief True once it stands at the last point of a route that does not loop.
     bool isRouteDone() const { return m_routeDone; }
 

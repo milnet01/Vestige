@@ -9,8 +9,10 @@
 /// on that floor (y = 0) and reaching close to its edges. The walkable area
 /// stops one agent radius short of each edge, so "close" allows 2 m.
 
+#include "animation/motion_matching_component.h"
 #include "core/logger.h"
 #include "gl_test_fixture.h"
+#include "navigation/nav_agent_component.h"
 #include "navigation/nav_mesh_builder.h"
 #include "navigation/nav_mesh_overlay_cache.h"
 #include "renderer/mesh.h"
@@ -339,7 +341,8 @@ TEST_F(NavMeshBuilderTest, ASharedMeshIsReadOnce)
 }
 
 // A character stands on the ground, not in it: a bake that takes it for a
-// building leaves a hole under its feet.
+// building leaves a hole under its feet. What it wears goes with it. A building
+// that is drawn like a character, with bones, is a building.
 TEST_F(NavMeshBuilderTest, CharactersAreLeftOut_1843)
 {
     std::vector<Vertex> corners(3);
@@ -349,16 +352,30 @@ TEST_F(NavMeshBuilderTest, CharactersAreLeftOut_1843)
     {
         corner.boneWeights = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
     }
-    const auto character = std::make_shared<Mesh>();
-    character->upload(corners, {0, 1, 2});
-    ASSERT_TRUE(character->isSkinned());
+    const auto skinned = std::make_shared<Mesh>();
+    skinned->upload(corners, {0, 1, 2});
+    ASSERT_TRUE(skinned->isSkinned());
+    const auto rigid = std::make_shared<Mesh>(Mesh::createPlane(1.0f));
 
     Scene scene;
     addFloor(scene, std::make_shared<Mesh>(Mesh::createPlane(10.0f)), glm::vec3(0.0f));
-    addFloor(scene, character, glm::vec3(0.0f));
+    const auto addHat = [&](Entity& wearer)
+    {
+        wearer.addChild(std::make_unique<Entity>("Hat"))->addComponent<MeshRenderer>()
+            ->setMesh(rigid);
+    };
+    Entity* walker = addFloor(scene, skinned, glm::vec3(0.0f));
+    walker->addComponent<NavAgentComponent>();
+    addHat(*walker);
+    Entity* dancer = addFloor(scene, skinned, glm::vec3(3.0f, 0.0f, 0.0f));
+    dancer->addComponent<MotionMatchingComponent>();
+    addHat(*dancer);
     scene.update(0.0f);
-
     EXPECT_EQ(collectNavMeshGeometry(scene).instances.size(), 1u);
+
+    addFloor(scene, skinned, glm::vec3(6.0f, 0.0f, 0.0f));
+    scene.update(0.0f);
+    EXPECT_EQ(collectNavMeshGeometry(scene).instances.size(), 2u) << "a building with bones";
 }
 
 // The bake runs between frames of a renderer that keeps its own bindings

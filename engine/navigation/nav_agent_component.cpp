@@ -9,6 +9,7 @@ namespace Vestige
 {
 
 std::atomic<int> NavAgentComponent::s_liveCount{0};
+std::atomic<std::uint32_t> NavAgentComponent::s_lastRevision{0};
 
 NavAgentComponent::NavAgentComponent()
 {
@@ -23,13 +24,13 @@ NavAgentComponent::~NavAgentComponent()
 void NavAgentComponent::walkTo(const glm::vec3& goal)
 {
     m_goal = goal;
-    ++m_goalRevision;
+    m_goalRevision = ++s_lastRevision;
 }
 
 void NavAgentComponent::stop()
 {
     m_goal.reset();
-    ++m_goalRevision;
+    m_goalRevision = ++s_lastRevision;
 }
 
 std::unique_ptr<Component> NavAgentComponent::clone() const

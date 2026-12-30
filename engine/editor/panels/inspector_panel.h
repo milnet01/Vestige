@@ -92,6 +92,7 @@ private:
     void drawBreakable(Entity& entity);
     void drawRagdoll(Entity& entity);
     void drawMotionMatching(Entity& entity);
+    void drawNavAgent(Entity& entity);
     void drawDismemberable(Entity& entity);
     void drawIK(Entity& entity);
     void drawSkeletonAnimator(Entity& entity);

@@ -8,6 +8,7 @@
 #include "animation/motion_matching_component.h"
 #include "core/engine.h"
 #include "core/first_person_controller.h"
+#include "core/logger.h"
 #include "navigation/nav_agent_component.h"
 #include "physics/physics_character_controller.h"
 #include "scene/entity.h"
@@ -17,6 +18,7 @@
 #include "systems/navigation_system.h"
 
 #include <algorithm>
+#include <string>
 
 namespace Vestige
 {
@@ -27,8 +29,9 @@ namespace
 constexpr float PLAYER_RADIUS = 0.3f;  ///< Metres.
 constexpr float PLAYER_HEIGHT = 1.8f;
 
-/// How long a character that found no way stands before it tries its next place (s).
-constexpr float NO_WAY_REST = 1.0f;
+/// How long a character that did not set out, as no way leads there or it is there
+/// already, stands before it tries its next place (s).
+constexpr float LEAST_REST = 1.0f;
 
 /// The most a character goes in one frame, as a share of its top speed: a push
 /// adds to its own step, but must not make it jump.
@@ -60,6 +63,7 @@ void CrowdSystem::clear()
     m_crowd.shutdown();
     m_members.clear();
     m_playerObstacle = NavCrowd::NONE;
+    m_hasToldOfTooMany = false;
 }
 
 bool CrowdSystem::followNavMesh()
@@ -81,9 +85,16 @@ bool CrowdSystem::followNavMesh()
 
 void CrowdSystem::update(float deltaTime)
 {
-    if (NavAgentComponent::liveCount() == 0 || !m_navigation || !m_playbackGate.playing()
-        || deltaTime <= 0.0f)
+    if (!m_navigation || !m_playbackGate.playing() || deltaTime <= 0.0f)
     {
+        return;
+    }
+    if (NavAgentComponent::liveCount() == 0)
+    {
+        if (m_crowd.isReady())
+        {
+            clear();  // or the last of them would still stand in it
+        }
         return;
     }
     Scene* scene = m_scenes->getActiveScene();
@@ -136,7 +147,7 @@ void CrowdSystem::update(float deltaTime)
         const glm::vec3 next = m_crowd.getPosition(step.walker);
         glm::vec2 travel(next.x - step.position.x, next.z - step.position.z);
         const float length = glm::length(travel);
-        const float most = FASTEST_PUSH * step.agent->maxSpeed * deltaTime;
+        const float most = FASTEST_PUSH * step.maxSpeed * deltaTime;
         if (length > most)
         {
             travel *= most / length;
@@ -153,25 +164,45 @@ void CrowdSystem::join(Entity& entity, NavAgentComponent& agent, float deltaTime
         return;  // nothing would move it
     }
     const glm::vec3 position = entity.getWorldPosition();
-    const NavWalkerBody body{agent.radius, agent.height, agent.maxSpeed, agent.maxAcceleration};
+    const NavWalkerBody body =
+        NavWalkerBody{agent.radius, agent.height, agent.maxSpeed, agent.maxAcceleration}
+            .withinLimits();
+    const bool isNew = m_members.count(entity.getId()) == 0;
+    if (isNew && !hasRoomForAnother())
+    {
+        agent.state = NavWalkState::STANDING;
+        character->carry(glm::vec2(0.0f));
+        return;
+    }
     Member& member = m_members[entity.getId()];
     member.seenInFrame = m_frame;
-    if (member.walker == NavCrowd::NONE)
+    if (isNew)
     {
         member.walker = m_crowd.addWalker(position, body);
-        if (member.walker == NavCrowd::NONE)
-        {
-            character->carry(glm::vec2(0.0f));  // the crowd is full
-            return;
-        }
     }
     else
     {
         m_crowd.setBody(member.walker, body);
     }
     m_crowd.place(member.walker, position);
+    m_crowd.setHeld(member.walker, character->isStepWaiting());
     giveGoal(agent, member, deltaTime);
-    m_steps.push_back({&agent, character, position, member.walker});
+    m_steps.push_back({&agent, character, position, member.walker, body.maxSpeed});
+}
+
+bool CrowdSystem::hasRoomForAnother()
+{
+    if (m_members.size() < static_cast<std::size_t>(MAX_WALKERS))
+    {
+        return true;
+    }
+    if (!m_hasToldOfTooMany)
+    {
+        m_hasToldOfTooMany = true;
+        Logger::warning("[CrowdSystem] More than " + std::to_string(MAX_WALKERS)
+                        + " characters have a Nav Agent. Those past that stand still");
+    }
+    return false;
 }
 
 void CrowdSystem::giveGoal(NavAgentComponent& agent, Member& member, float deltaTime)
@@ -182,7 +213,9 @@ void CrowdSystem::giveGoal(NavAgentComponent& agent, Member& member, float delta
     {
         member.restSeconds = agent.restSeconds;
     }
-    else if (!isNewGoal && !agent.rounds.empty())
+    // Standing with a goal it waits for its way to be looked up.
+    else if (!isNewGoal && !agent.rounds.empty()
+             && !(state == NavWalkState::STANDING && agent.getGoal()))
     {
         member.restSeconds -= deltaTime;
         if (member.restSeconds <= 0.0f)
@@ -200,9 +233,10 @@ void CrowdSystem::giveGoal(NavAgentComponent& agent, Member& member, float delta
     {
         m_crowd.stop(member.walker);
     }
-    else if (!m_crowd.walkTo(member.walker, *agent.getGoal()))
+    else
     {
-        member.restSeconds = std::max(agent.restSeconds, NO_WAY_REST);
+        m_crowd.walkTo(member.walker, *agent.getGoal());
+        member.restSeconds = std::max(agent.restSeconds, LEAST_REST);
     }
 }
 

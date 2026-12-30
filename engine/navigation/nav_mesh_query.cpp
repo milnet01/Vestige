@@ -9,6 +9,8 @@
 #include <DetourNavMesh.h>
 #include <DetourNavMeshQuery.h>
 
+#include <algorithm>
+
 namespace Vestige
 {
 
@@ -25,6 +27,19 @@ bool isPartialPathStatus(unsigned int status)
     // A full buffer cuts the path short just as an unreachable target does.
     return dtStatusSucceed(status)
         && dtStatusDetail(status, DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL);
+}
+
+PathGap pathGapOf(unsigned int status)
+{
+    if (!isPartialPathStatus(status))
+    {
+        return PathGap::NONE;
+    }
+    if (!dtStatusDetail(status, DT_PARTIAL_RESULT))
+    {
+        return PathGap::TOO_LONG;  // the search did reach the end
+    }
+    return dtStatusDetail(status, DT_OUT_OF_NODES) ? PathGap::GAVE_UP : PathGap::NO_WAY;
 }
 
 } // namespace detail
@@ -73,7 +88,8 @@ void NavMeshQuery::shutdown()
     }
 }
 
-PathResult NavMeshQuery::findPathWithStatus(const glm::vec3& start, const glm::vec3& end)
+PathResult NavMeshQuery::findPathWithStatus(const glm::vec3& start, const glm::vec3& end,
+                                            int mostPolygons)
 {
     PathResult out;
 
@@ -108,7 +124,8 @@ PathResult NavMeshQuery::findPathWithStatus(const glm::vec3& start, const glm::v
     int pathCount = 0;
 
     dtStatus status = m_query->findPath(startRef, endRef, startNearest, endNearest,
-                                         &filter, pathPolys, &pathCount, MAX_PATH_POLYS);
+                                         &filter, pathPolys, &pathCount,
+                                         std::clamp(mostPolygons, 1, MAX_PATH_POLYS));
     if (dtStatusFailed(status) || pathCount == 0)
     {
         return out;
@@ -117,7 +134,7 @@ PathResult NavMeshQuery::findPathWithStatus(const glm::vec3& start, const glm::v
     // S8: surface it when the path stops short of the requested target
     // (e.g. target inside a disconnected island, behind an obstacle
     // Detour cannot route around, or too many polygons away).
-    out.partial = detail::isPartialPathStatus(status);
+    out.gap = detail::pathGapOf(status);
 
     // Convert polygon path to waypoints using string pulling
     float straightPath[MAX_PATH_POLYS * 3];
@@ -131,7 +148,11 @@ PathResult NavMeshQuery::findPathWithStatus(const glm::vec3& start, const glm::v
     {
         return PathResult();
     }
-    out.partial = out.partial || detail::isPartialPathStatus(status);
+    if (out.gap == PathGap::NONE)
+    {
+        out.gap = detail::pathGapOf(status);
+    }
+    out.partial = out.gap != PathGap::NONE;
 
     out.waypoints.reserve(static_cast<size_t>(straightPathCount));
     for (int i = 0; i < straightPathCount; ++i)

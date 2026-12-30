@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -25,12 +26,18 @@ namespace Vestige
 /// Data only: CrowdSystem reads it while the scene plays. It belongs beside a
 /// MotionMatchingComponent, which moves the character and animates its steps;
 /// without one nothing moves. The path keeps clear of walls by the agent radius
-/// the navmesh was baked for, not by this one. Not saved in scenes.
+/// the navmesh was baked for, not by this one. Scenes keep its size, its speed
+/// and its rounds, not where walkTo() sent it.
 class NavAgentComponent : public Component
 {
 public:
     NavAgentComponent();
     ~NavAgentComponent() override;
+
+    /// What a scene file and the Inspector accept; for the rest see NavWalkerBody.
+    static constexpr std::size_t MAX_ROUNDS = 256;
+    static constexpr float MAX_COORDINATE = 100000.0f;  ///< Of a place, in metres.
+    static constexpr float MAX_REST = 3600.0f;          ///< Seconds.
 
     /// @brief Agent collision radius (meters).
     float radius = 0.4f;
@@ -63,7 +70,8 @@ public:
     /// @brief Where it was sent last; nothing before that and after stop().
     const std::optional<glm::vec3>& getGoal() const { return m_goal; }
 
-    /// @brief Changes with every walkTo() and stop().
+    /// @brief Changes with every walkTo() and stop(), to a number no other call
+    ///        gets, on this component or another. 0 before the first.
     std::uint32_t getGoalRevision() const { return m_goalRevision; }
 
     /// @brief Creates a deep copy of this component, without its goal.
@@ -77,6 +85,7 @@ private:
     std::uint32_t m_goalRevision = 0;
 
     static std::atomic<int> s_liveCount;
+    static std::atomic<std::uint32_t> s_lastRevision;
 };
 
 } // namespace Vestige

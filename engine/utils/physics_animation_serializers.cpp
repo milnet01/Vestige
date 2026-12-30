@@ -3,8 +3,8 @@
 
 /// @file physics_animation_serializers.cpp
 /// @brief JSON read/write for RigidBody, Joint, Breakable, Ragdoll, Dismemberable,
-///        IK, SkeletonAnimator, AnimationStateMachine, MotionMatching, Tween,
-///        Interactable and Freezable components.
+///        IK, SkeletonAnimator, AnimationStateMachine, MotionMatching, NavAgent,
+///        Tween, Interactable and Freezable components.
 #include "utils/physics_animation_serializers.h"
 
 #include "animation/animation_state_machine_component.h"
@@ -13,6 +13,7 @@
 #include "animation/skeleton_animator.h"
 #include "animation/tween.h"
 #include "core/logger.h"
+#include "navigation/nav_agent_component.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
 #include "physics/joint_component.h"
@@ -275,6 +276,57 @@ void readMotionMatching(const json& j, Entity& e, ResourceManager&)
             continue;
         }
         c->excludedClips.push_back(name.get<std::string>());
+    }
+}
+
+// --- NavAgent ---
+json writeNavAgent(const NavAgentComponent& c)
+{
+    json rounds = json::array();
+    for (const glm::vec3& place : c.rounds)
+    {
+        rounds.push_back(vec3Json(place));
+    }
+    return {{"radius", c.radius},
+            {"height", c.height},
+            {"maxSpeed", c.maxSpeed},
+            {"maxAcceleration", c.maxAcceleration},
+            {"rounds", rounds},
+            {"restSeconds", c.restSeconds}};
+}
+
+void readNavAgent(const json& j, Entity& e, ResourceManager&)
+{
+    using C = NavAgentComponent;
+    using Body = NavWalkerBody;
+    auto* c = e.addComponent<C>();
+    c->radius = JsonField::readInRange(j, "radius", c->radius, Body::MIN_RADIUS, Body::MAX_RADIUS);
+    c->height = JsonField::readInRange(j, "height", c->height, Body::MIN_HEIGHT, Body::MAX_HEIGHT);
+    c->maxSpeed = JsonField::readInRange(j, "maxSpeed", c->maxSpeed, 0.0f, Body::MAX_SPEED);
+    c->maxAcceleration = JsonField::readInRange(j, "maxAcceleration", c->maxAcceleration, 0.0f,
+                                                Body::MAX_ACCELERATION);
+    c->restSeconds = JsonField::readInRange(j, "restSeconds", c->restSeconds, 0.0f, C::MAX_REST);
+    for (const json& saved : JsonField::arrayAt(j, "rounds"))
+    {
+        if (c->rounds.size() == C::MAX_ROUNDS)
+        {
+            JsonField::warn("\"rounds\" is cut short: too many places");
+            break;
+        }
+        glm::vec3 place(0.0f);
+        // Half a place would send the character somewhere else.
+        if (!saved.is_array() || saved.size() != 3 || !JsonNumber::toFloat(saved[0], place.x)
+            || !JsonNumber::toFloat(saved[1], place.y) || !JsonNumber::toFloat(saved[2], place.z))
+        {
+            JsonField::warn("a place in \"rounds\" is not three numbers; it is left out");
+            continue;
+        }
+        if (glm::clamp(place, -C::MAX_COORDINATE, C::MAX_COORDINATE) != place)
+        {
+            JsonField::warnLimited("rounds");
+            place = glm::clamp(place, -C::MAX_COORDINATE, C::MAX_COORDINATE);
+        }
+        c->rounds.push_back(place);
     }
 }
 
@@ -584,6 +636,7 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
                                         writeStateMachine, readStateMachine);
     add<MotionMatchingComponent>(registry, "MotionMatching", writeMotionMatching,
                                  readMotionMatching);
+    add<NavAgentComponent>(registry, "NavAgent", writeNavAgent, readNavAgent);
     add<InteractableComponent>(registry, "Interactable", writeInteractable, readInteractable);
     add<FreezableComponent>(registry, "Freezable", writeFreezable, readFreezable);
     add<TweenManager>(registry, "Tween", writeTween, readTween);
