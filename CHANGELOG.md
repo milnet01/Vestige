@@ -32,6 +32,16 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-30 Fixed — the 2D starter games
+
+- **Fixed**: the side-scroller starter's camera stops at the ends of the level, so
+  the emptiness past them no longer shows. On a window wider than the level, the
+  level sits in the middle. Scenes you already made play as before (3D_E-1852).
+- **Fixed**: the shoot-'em-up starter's ship flies to both sides of the picture on
+  any screen shape, and its stars reach across very wide screens. Before, it kept
+  to the middle 56 % of a 16:9 screen. Scenes you already made play as before
+  (3D_E-1852).
+
 ## [0.1.80] - 2026-12-30
 
 **Theme:** Updating on Windows works again, figures keep their size, and light looks right
