@@ -225,6 +225,19 @@ TEST_F(PeopleFileTest, PastItsMostEntriesTheRestIsLeftOut_1843)
     EXPECT_EQ(countWarningsContaining("is cut short"), 4u);
 }
 
+TEST_F(PeopleFileTest, ABadListIsOneLineInTheLog_1843)
+{
+    json reaction = {{"name", "r"}};
+    for (int i = 0; i < 30; ++i)
+    {
+        reaction["deeds"].push_back("deed " + std::to_string(i));
+        reaction["deeds"].push_back(i);
+    }
+    ASSERT_TRUE(load(json({{"reactions", json::array({reaction})}}).dump()));
+    EXPECT_EQ(countWarningsContaining("which is not there"), 1u);
+    EXPECT_EQ(countWarningsContaining("\"deeds\""), 1u);
+}
+
 TEST_F(PeopleFileTest, NumbersOutsideTheirLimitsAreLimited_1843)
 {
     const char* tooFar = R"({

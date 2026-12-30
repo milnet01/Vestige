@@ -455,7 +455,8 @@ Each builds, passes its tests and can be merged alone.
   number that is none keeps its default. A `version` that is no number, or above
   1, refuses the file. A broken entry (no name, a name already
   taken, or an unknown word for `when`, `move` or `look`) is skipped. Each is
-  logged, and the good entries work.
+  logged, a list of texts or deed names with one line however many are bad, and
+  the good entries work.
   *Test:* `tests/test_people_library.cpp`, one bad file for each.
   *Breaks when:* a value is used unchecked, or one bad entry drops the file.
 - **INV-13** — Each shipped reaction to a deed or a meeting has a move, a look or

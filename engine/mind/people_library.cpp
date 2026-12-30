@@ -82,10 +82,11 @@ bool readChoice(const json& saved, const char* key, const std::array<const char*
     return false;
 }
 
-/// The texts in a list of at most @a most.
+/// The texts in a list of at most @a most. What is no text is told of once.
 std::vector<std::string> readTexts(const json& saved, const char* key, std::size_t most)
 {
     std::vector<std::string> texts;
+    bool hasOthers = false;
     std::size_t place = 0;
     for (const json& text : JsonField::arrayAt(saved, key))
     {
@@ -95,12 +96,18 @@ std::vector<std::string> readTexts(const json& saved, const char* key, std::size
                             + std::to_string(most) + " are used");
             break;
         }
-        if (!text.is_string())
+        if (text.is_string())
         {
-            JsonField::warnUnusable(key);
-            continue;
+            texts.push_back(text.get<std::string>());
         }
-        texts.push_back(text.get<std::string>());
+        else
+        {
+            hasOthers = true;
+        }
+    }
+    if (hasOthers)
+    {
+        JsonField::warnUnusable(key);
     }
     return texts;
 }
@@ -276,17 +283,22 @@ bool PeopleLibrary::loadFromJson(const json& root)
     for (const Reaction& reaction : m_reactions)
     {
         std::bitset<MAX_DEEDS>& answered = m_answeredDeeds.emplace_back();
+        const std::string* missing = nullptr;
         for (const std::string& name : reaction.deeds)
         {
             if (const auto deed = findDeed(name))
             {
                 answered.set(*deed);
             }
-            else
+            else if (!missing)
             {
-                JsonField::warn("the reaction '" + reaction.name + "' answers the deed '" + name
-                                + "', which is not there");
+                missing = &name;
             }
+        }
+        if (missing)  // one line, however many there are
+        {
+            JsonField::warn("the reaction '" + reaction.name + "' answers the deed '" + *missing
+                            + "', which is not there");
         }
     }
     return true;
