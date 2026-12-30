@@ -34,6 +34,7 @@
 #include "systems/destruction_system.h"
 #include "systems/dismemberment_system.h"
 #include "systems/crowd_system.h"
+#include "systems/mind_system.h"
 #include "systems/motion_matching_system.h"
 #include "systems/ragdoll_system.h"
 #include "systems/character_system.h"
@@ -467,6 +468,8 @@ bool Engine::initialize(const EngineConfig& config)
     auto* terrainSys = m_systemRegistry.registerSystem<TerrainSystem>();
     m_systemRegistry.registerSystem<ClothSystem>();
     m_systemRegistry.registerSystem<DestructionSystem>();
+    // Before the crowd: who decides to walk sets out in the same frame.
+    m_systemRegistry.registerSystem<MindSystem>();
     // Before motion matching, which takes the steps it works out.
     m_systemRegistry.registerSystem<CrowdSystem>();
     // Motion matching first: a ragdoll's limbs follow the pose it corrects.
@@ -694,6 +697,7 @@ bool Engine::initialize(const EngineConfig& config)
         m_editor->setRenderer(m_renderer.get());
         m_editor->setProfiler(&m_profiler);
         m_editor->setNavigationSystem(m_systemRegistry.getSystem<NavigationSystem>());
+        m_editor->setMindSystem(m_systemRegistry.getSystem<MindSystem>());
         m_editor->setAudioSystem(m_systemRegistry.getSystem<AudioSystem>());
         m_editor->setUISystem(m_systemRegistry.getSystem<UISystem>());
         m_editor->setLocalizationService(

@@ -18,6 +18,8 @@
 #include "editor/panels/hierarchy_panel.h"
 #include "editor/panels/inspector_panel.h"
 #include "editor/selection.h"
+#include "mind/mind_component.h"
+#include "mind/people_library.h"
 #include "navigation/nav_agent_component.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
@@ -35,6 +37,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include <optional>
 
@@ -551,6 +554,35 @@ TEST_F(InspectorSectionUndoTest, NavAgentRoundsAreUndoable_1843)
     ASSERT_TRUE(m_history.canUndo()) << "the button was not recorded";
     m_history.undo();
     EXPECT_TRUE(agent->rounds.empty());
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+TEST_F(InspectorSectionUndoTest, APersonalityIsPickedFromTheListAndUndoable_1843)
+{
+    m_windowHeight = 470.0f;
+    PeopleLibrary people;
+    ASSERT_TRUE(people.loadFromJson(nlohmann::json::parse(
+        R"({"personalities": [{"name": "timid"}, {"name": "proud"}]})")));
+    m_panel.setPeople(&people);
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;  // as in the editor
+    auto* mind = m_entity->addComponent<MindComponent>();
+    frame();
+    const ImGuiID combo = ImHashStr("Personality", 0, itemId("Mind"));
+    const auto place = locateAnywhere(combo);
+    ASSERT_TRUE(place.has_value()) << "the Mind section is not drawn";
+    click(*place);
+    // The entry below "(ordinary)", by keyboard.
+    for (const ImGuiKey key : {ImGuiKey_DownArrow, ImGuiKey_Enter})
+    {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        idle(2);
+        ImGui::GetIO().AddKeyEvent(key, false);
+        idle(2);
+    }
+    ASSERT_EQ(mind->personality, "timid");
+    ASSERT_TRUE(m_history.canUndo()) << "the choice was not recorded";
+    m_history.undo();
+    EXPECT_EQ(mind->personality, "");
     EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
 }
 

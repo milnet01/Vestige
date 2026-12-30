@@ -23,6 +23,7 @@
 #include "scene/light_component.h"
 #include "scene/mesh_renderer.h"
 #include "scene/scene.h"
+#include "systems/mind_system.h"
 #include "systems/navigation_system.h"
 #include "systems/audio_system.h"     // AX12 — mix-monitor activation poll
 #include "audio/audio_engine.h"       // AX12 — setMixMonitorActive
@@ -2113,6 +2114,11 @@ void Editor::setProfiler(PerformanceProfiler* profiler)
 void Editor::setNavigationSystem(NavigationSystem* navSystem)
 {
     m_navigationSystem = navSystem;
+}
+
+void Editor::setMindSystem(const MindSystem* mindSystem)
+{
+    m_inspectorPanel.setPeople(mindSystem ? &mindSystem->getPeople() : nullptr);
 }
 
 void Editor::setAudioSystem(AudioSystem* audioSystem)

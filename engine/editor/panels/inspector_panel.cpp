@@ -40,6 +40,8 @@
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
 #include "animation/animation_state_machine_component.h"
+#include "mind/mind_component.h"
+#include "mind/people_library.h"
 #include "navigation/nav_agent_component.h"
 #include "physics/fabric_material.h"
 #include "editor/commands/component_property_command.h"
@@ -382,6 +384,15 @@ struct NavAgentFields
             && maxAcceleration == o.maxAcceleration && restSeconds == o.restSeconds
             && rounds == o.rounds;
     }
+};
+
+struct MindFields
+{
+    std::string personality;
+
+    static MindFields capture(const MindComponent& c) { return {c.personality}; }
+    void apply(MindComponent& c) const { c.personality = personality; }
+    bool operator==(const MindFields& o) const { return personality == o.personality; }
 };
 
 struct DismemberableFields
@@ -1006,6 +1017,10 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
     if (entity->hasComponent<NavAgentComponent>())
     {
         drawNavAgent(*entity);
+    }
+    if (entity->hasComponent<MindComponent>())
+    {
+        drawMind(*entity);
     }
     if (entity->hasComponent<DismemberableComponent>())
     {
@@ -4081,6 +4096,75 @@ void InspectorPanel::drawNavAgent(Entity& entity)
     {
         drawProblem("Will not walk: it needs a Motion Matching component as well.");
     }
+    ImGui::Spacing();
+}
+
+/// Says what a person lacks to show what is in its mind.
+static void drawWhatAMindLacks(const Entity& entity)
+{
+    if (!entity.hasComponent<NavAgentComponent>())
+    {
+        drawProblem("Notices and remembers, but cannot walk: it needs a Nav Agent component"
+                    " as well.");
+    }
+    if (!entity.hasComponent<MotionMatchingComponent>())
+    {
+        drawProblem("Cannot walk or turn: it needs a Motion Matching component as well.");
+    }
+    const auto* ik = entity.getComponent<IKComponent>();
+    if (!ik || ik->mode != IKComponent::Mode::LOOK_AT)
+    {
+        ImGui::TextWrapped("Does not turn its head: that takes an IK component in"
+                           " Look-at mode.");
+    }
+}
+
+/// Mind (3D_E-1843), with undo.
+void InspectorPanel::drawMind(Entity& entity)
+{
+    auto* mind = entity.getComponent<MindComponent>();
+    if (!mind || !drawComponentHeader("Mind"))
+    {
+        return;
+    }
+    static constexpr const char* ORDINARY = "(ordinary)";
+    static const std::vector<Personality> NONE;
+    const std::vector<Personality>& kinds = m_people ? m_people->getPersonalities() : NONE;
+    const bool isKnown =
+        mind->personality.empty()
+        || std::any_of(kinds.begin(), kinds.end(), [mind](const Personality& kind)
+                       { return kind.name == mind->personality; });
+
+    static SectionUndo<MindComponent, MindFields> s_undo;
+    s_undo.begin(*mind);
+    EditTracker tr;
+    ImGui::PushID("Mind");
+    const std::string shown = mind->personality.empty() ? ORDINARY : mind->personality;
+    if (ImGui::BeginCombo("Personality", shown.c_str()))
+    {
+        // -1 is the ordinary person, who has no name.
+        for (int i = -1; i < static_cast<int>(kinds.size()); ++i)
+        {
+            const std::string name = i < 0 ? std::string() : kinds[static_cast<size_t>(i)].name;
+            ImGui::PushID(i);
+            const bool picked =
+                ImGui::Selectable(i < 0 ? ORDINARY : name.c_str(), name == mind->personality);
+            tr.track(picked);
+            ImGui::PopID();
+            if (picked)
+            {
+                mind->personality = name;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PopID();
+    s_undo.end(tr, *mind, entity.getId(), m_commandHistory, m_currentScene, "Change personality");
+    if (!isKnown)
+    {
+        drawProblem("people.json has no such personality: acts as an ordinary person.");
+    }
+    drawWhatAMindLacks(entity);
     ImGui::Spacing();
 }
 

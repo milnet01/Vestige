@@ -33,27 +33,28 @@ std::string stripTrailingSlash(const std::string& path)
     return path;
 }
 
+/// @a file, a path inside the asset root, joined to that root.
+std::string underAssetRoot(const std::string& assetPath, const std::string& file)
+{
+    const std::string root = stripTrailingSlash(assetPath);
+    return root.empty() ? file : root + "/" + file;
+}
+
 } // namespace
 
 std::string captionMapPath(const std::string& assetPath)
 {
-    const std::string root = stripTrailingSlash(assetPath);
-    if (root.empty())
-    {
-        return "captions.json";
-    }
-    return root + "/captions.json";
+    return underAssetRoot(assetPath, "captions.json");
+}
+
+std::string peopleFilePath(const std::string& assetPath)
+{
+    return underAssetRoot(assetPath, "people.json");
 }
 
 std::string synthBankPath(const std::string& assetPath)
 {
-    const std::string root = stripTrailingSlash(assetPath);
-    const std::string rel = "audio/synthesis/footstep_modal.json";
-    if (root.empty())
-    {
-        return rel;
-    }
-    return root + "/" + rel;
+    return underAssetRoot(assetPath, "audio/synthesis/footstep_modal.json");
 }
 
 } // namespace Vestige

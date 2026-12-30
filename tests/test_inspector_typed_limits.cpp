@@ -198,6 +198,7 @@ std::vector<EditedComponent> editedComponents()
          {{"NavAgent", "Radius"}, {"NavAgent", "Height"}, {"NavAgent", "Top speed (m/s)"},
           {"NavAgent", "Acceleration (m/s2)"}, {"NavAgent", "Rests at each (s)"},
           {"NavAgent", "$0", "Place", "$1", ""}}},
+        {"Mind", asIs, {}},
         {"Interactable", asIs, {{"Max Grab Mass"}, {"Throw Impulse"}, {"Grab Distance"},
                                 {"Hold Distance"}, {"Hold Stiffness"}, {"Hold Damping"}}},
         {"Freezable", asIs, {{"Freeze Duration"}, {"Time Scale"}}},
