@@ -291,6 +291,8 @@ add_executable(vestige_tests
     test_nav_mesh_query.cpp
     test_nav_crowd.cpp
     test_crowd_system.cpp
+    test_mind_memory.cpp
+    test_people_library.cpp
     test_nav_mesh_builder.cpp
     test_nav_mesh_bake_job.cpp
     test_mesh_renderer.cpp

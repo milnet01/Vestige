@@ -123,12 +123,13 @@ Their entries in `people.json`; `mood` is the usual pleasure and excitement:
 
 ### 4.3 Notice and remember
 
-1. A `DeedEvent` is put to each person within reach. Reach and facing are
+1. A `DeedEvent` is put to each person within reach but the doer. Reach and facing are
    judged at that moment: within sight distance and 100° to either side of
    where the person faces it may be seen; within hearing distance it is heard.
 2. Each witness takes it in after its own delay of 0.2 to 0.4 s. Only then is
    the line of sight tested, by one `PhysicsWorld::rayCast` that only the
-   `STATIC` layer stops, from eye height to the position. At most
+   `STATIC` layer stops, from eye height to 0.1 m short of the position, so that
+   the ground it was done on does not hide it. At most
    `MAX_RAYS_PER_FRAME = 16` are cast in a frame; the rest wait a frame.
    The thing it was done to does not block it.
 3. Seen: a note of full strength that names the doer. Only heard: half the
@@ -445,8 +446,10 @@ Each builds, passes its tests and can be merged alone.
   *Breaks when:* a field of the moment is written or cloned.
 - **INV-12** — `people.json` is untrusted input: over 1 MiB it is refused; past 64
   personalities, 64 deeds, 256 reactions or 8 lines a reaction the rest is
-  left out; numbers out of range are limited; a broken entry is skipped. Each
-  is logged, and the good entries work.
+  left out, broken entries counted in; numbers out of range are limited; a
+  number that is none keeps its default. A broken entry (no name, a name already
+  taken, or an unknown word for `when`, `move` or `look`) is skipped. Each is
+  logged, and the good entries work.
   *Test:* `tests/test_people_library.cpp`, one bad file for each.
   *Breaks when:* a value is used unchecked, or one bad entry drops the file.
 - **INV-13** — Each shipped reaction to a deed or a meeting has a move, a look or

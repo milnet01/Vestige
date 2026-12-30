@@ -441,6 +441,10 @@ set(ENGINE_SOURCES
     navigation/nav_mesh_query.cpp
     navigation/nav_agent_component.cpp
     navigation/nav_crowd.cpp
+    # What people notice, remember and feel
+    mind/memory.cpp
+    mind/mind_rules.cpp
+    mind/people_library.cpp
     systems/navigation_system.cpp
     # Visual scripting system
     scripting/script_value.cpp
