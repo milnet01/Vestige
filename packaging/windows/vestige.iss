@@ -232,13 +232,19 @@ end;
 procedure PutBackShortcut(Copied, Shortcut: String);
 var
   Tries: Integer;
+  IsBack: Boolean;
 begin
   Tries := 0;
-  while FileExists(Copied) and not CopyFile(Copied, Shortcut, False) and (Tries < 50) do
+  IsBack := False;
+  while FileExists(Copied) and not IsBack and (Tries < 50) do
   begin
-    Sleep(100);
+    IsBack := CopyFile(Copied, Shortcut, False);
+    if not IsBack then
+      Sleep(100);
     Tries := Tries + 1;
   end;
+  if not IsBack then
+    Log('Not put back: ' + Shortcut);
 end;
 
 procedure RemoveSceneType;
@@ -293,8 +299,8 @@ begin
   for I := 0 to 1 do
   begin
     HadShortcut[I] := FileExists(ShortcutFile(I));
-    if HadShortcut[I] then
-      CopyFile(ShortcutFile(I), ExpandConstant('{tmp}\shortcut') + IntToStr(I), False);
+    if HadShortcut[I] and not CopyFile(ShortcutFile(I), ExpandConstant('{tmp}\shortcut') + IntToStr(I), False) then
+      Log('Not copied, so it cannot be put back: ' + ShortcutFile(I));
   end;
   for I := 0 to 3 do
     HadValue[I] := RegQueryStringValue(HKEY_CURRENT_USER, SceneKey(I), '', OldValue[I]);
@@ -354,7 +360,10 @@ var
 begin
   Result := False;
   if IsSystemFolder(Folder) then
+  begin
+    Log('A folder of the system: ' + Folder);
     Exit;
+  end;
   FirstMade := '';
   Parent := Folder;
   while (Parent <> '') and not DirExists(Parent) and (ExtractFileDir(Parent) <> Parent) do
@@ -474,7 +483,8 @@ begin
   end;
   // When Windows still has to delete a file of Vestige's at its next start, Inno Setup
   // asks here with two radio buttons whether to restart. In high contrast their words can
-  // be unreadable. So it is only said, and nothing restarts by itself.
+  // be unreadable. So it is only said, and nothing restarts by itself in the
+  // wizard. With /VERYSILENT Inno Setup restarts without asking, unless /NORESTART is given.
   if (CurPageID = wpPreparing) and WizardForm.PreparingYesRadio.Visible then
   begin
     WizardForm.PreparingNoRadio.Checked := True;
@@ -561,7 +571,7 @@ end;
   it can be uninstalled again. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Helper: String;
+  Helper, Listed: String;
   ExitCode: Integer;
 begin
   if CurUninstallStep = usPostUninstall then
@@ -588,7 +598,10 @@ begin
     Abort;
   end;
   // They can be those of another copy: one installed while this one's drive was away.
-  if PathSame(RemoveBackslash(AppListText('Inno Setup: App Path')), RemoveBackslash(ExpandConstant('{app}'))) then
+  // Nothing listed means that the other copy was uninstalled; its options are then unknown,
+  // so a desktop shortcut stays.
+  Listed := AppListText('Inno Setup: App Path');
+  if (Listed = '') or PathSame(RemoveBackslash(Listed), RemoveBackslash(ExpandConstant('{app}'))) then
     RemoveShortcutsAndFileType(AppListText('Inno Setup: Selected Tasks'));
   TellWhatStays(ExitCode);
 end;

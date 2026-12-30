@@ -265,6 +265,14 @@ function Test-Failures([string]$outer) {
     foreach ($item in $startMenu, $desktop, $sceneKey) {
         if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item }
     }
+    Put $startMenu 'my shortcut'
+    $held = [IO.File]::Open($startMenu, 'Open', 'Read', 'None')
+    try { Check 'a first install fails while the shortcut is held open' ((Invoke-Setup $setupFails) -ne 0) }
+    finally { $held.Close() }
+    Check 'the log names the shortcut that was not copied or put back' ((Test-LogSays 'setup.log' 'Not copied, so') -and
+        (Test-LogSays 'setup.log' 'Not put back: '))
+    Check 'it is as it was' ((Get-Text $startMenu) -eq 'my shortcut')
+    Remove-Item -LiteralPath $startMenu
     Check 'an install without options ends with 0' ((Invoke-Setup $setup1 @('/TASKS=""')) -eq 0)
     Check 'an upgrade that adds them fails' ((Invoke-Setup $setupFails @('/TASKS=desktopicon,scenefiles')) -ne 0)
     Check "none of them is left: $(Get-Traces)" ((Get-Traces) -eq 'list of apps, Start menu')
@@ -278,6 +286,12 @@ function Test-Failures([string]$outer) {
     foreach ($item in $startMenu, $sceneKey, 'HKCU:\Software\Classes\Vestige.scene') {
         if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse }
     }
+
+    Write-Output 'The list of apps names no copy any more'
+    Check 'the install ends with 0' ((Invoke-Setup $setup1) -eq 0)
+    Remove-Item -LiteralPath $listKey
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    Check "Windows keeps no trace: $(Get-Traces)" ((Get-Traces) -eq '')
 
     Write-Output 'The folder is a link to another place'
     $target = Join-Path $work 'the other place'
@@ -295,9 +309,11 @@ function Test-Failures([string]$outer) {
     Check 'INV-14 an app that is not ours is refused' ((Invoke-Setup $setup1) -eq 7)
     Check 'INV-14 it is unchanged, and no trace is left' ((Get-Listing $outer) -eq $before -and (Get-Traces) -eq '')
     Remove-Item -LiteralPath $outer -Recurse
-    # An administrator can write in both, and any user in the second.
+    # An administrator could write in both, and any user in the second. The log tells this
+    # refusal from that of a folder which this user may not write to.
     foreach ($forbidden in (Join-Path $env:ProgramFiles 'Vestige'), (Join-Path $env:SystemRoot "Temp\vestige-setup-test-$PID")) {
         Check "a folder of the system is refused: $forbidden" ((Invoke-Setup $setup1 @("/DIR=`"$forbidden`"")) -ne 0)
+        Check 'it is refused as a folder of the system' (Test-LogSays 'setup.log' 'A folder of the system')
         Check 'nothing is there, and no trace is left' (-not (Test-Path -LiteralPath $forbidden) -and (Get-Traces) -eq '')
         if (Test-Path -LiteralPath $forbidden) { Invoke-Uninstall $forbidden | Out-Null }
     }
@@ -331,8 +347,9 @@ function Test-Real([string]$setup, [string]$stage) {
 $rights = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 $isOrdinary = -not $rights.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($Ordinary -and -not $isOrdinary) { Write-Output 'this must run without administrator rights'; exit 2 }
-if ((Get-Traces) -ne '' -or (Test-Path -LiteralPath $defaultOuter) -or (Test-Path -LiteralPath $msiKey)) {
-    Write-Output "Vestige, or something of it, is on this computer already ($(Get-Traces)); nothing was done"
+if ((Get-Traces) -ne '' -or (Test-Path -LiteralPath $defaultOuter) -or (Test-Path -LiteralPath $msiKey) -or
+    (Test-Path -LiteralPath $sceneKey)) {  # another program's .scene, which a check here replaces
+    Write-Output "Vestige, something of it, or a .scene file type is on this computer already ($(Get-Traces)); nothing was done"
     exit 2
 }
 if ($Tests) { $Tests = (Resolve-Path -LiteralPath $Tests).ProviderPath }
