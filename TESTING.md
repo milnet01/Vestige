@@ -44,6 +44,8 @@ Each release carries:
 - `vestige-<version>-linux-x86_64.tar.gz` — Linux tarball, extract and run
 - `Vestige-<version>-x86_64.AppImage` — Linux single-file app; `chmod +x` it
   and run directly (no install; updates itself via AppImageUpdate)
+- `vestige-<version>-windows-x86_64-setup.exe` — Windows setup: installs Vestige
+  for you only, with a Start menu entry and an uninstaller
 - `vestige-<version>-windows-x86_64.zip` — Windows ZIP, extract and run
   (see *First run on Windows* below)
 
@@ -62,18 +64,10 @@ latest release and you want to test unreleased work), you can:
 ## First run on Windows
 
 The Windows build is **not code-signed** yet (signing certificates cost
-money — it's planned for a later release). Two things are normal the first
-time you launch it, and neither means the file is unsafe:
-
-- **A SmartScreen warning** — Windows may show a blue *"Windows protected
-  your PC"* box. Click **More info → Run anyway**. This appears for any
-  unsigned app.
-- **A "missing `vcruntime140.dll`" error (rare)** — Vestige uses the
-  Microsoft Visual C++ runtime, which nearly every Windows 10/11 machine
-  already has (most games and apps install it). If you hit this on launch,
-  install the free [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-  and try again — **and please mention it in your report**, since it tells
-  the maintainer the runtime needs bundling into the ZIP.
+money — it's planned for a later release). So Windows may show a blue
+*"Windows protected your PC"* box the first time you open the setup or
+`vestige.exe`. Click **More info → Run anyway**. This appears for any unsigned
+app, again for each new release, and does not mean the file is unsafe.
 
 ---
 
@@ -83,7 +77,8 @@ Launch the editor:
 
 - **Linux AppImage:** `chmod +x` the file, then run it (nothing to extract)
 - **Linux archive:** extract it, then run `./vestige-editor`
-- **Windows:** unzip, then double-click `vestige.exe` (or `vestige-editor.cmd`)
+- **Windows setup:** choose *Vestige* in the Start menu
+- **Windows ZIP:** unzip, then double-click `vestige.exe` (or `vestige-editor.cmd`)
 
 Then exercise each of the following. Note anything surprising — crashes,
 flickers, low frame rate, misaligned text, controls that don't work:
