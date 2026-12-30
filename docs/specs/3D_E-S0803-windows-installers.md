@@ -253,8 +253,9 @@ Behaviour:
   user's own shortcut, or another program's `.scene`. At an uninstall, a `.scene` type
   that another program has taken since stays.
 - Inno asks with two radio buttons whether to restart when Windows still has to delete
-  a file of Vestige's at its next start. The script only says so instead (high contrast,
-  as on the licence page). No other page has plain radio buttons or tick boxes: Inno
+  a file of Vestige's at its next start. In the wizard the script only says so instead
+  (high contrast, as on the licence page). With `/VERYSILENT` Inno restarts without
+  asking, unless `/NORESTART` is given. No other page has plain radio buttons or tick boxes: Inno
   draws those of the task list and the last page itself.
 - Setup runs the helper with `--quiet` and shows its own translated text with
   `SuppressibleMsgBox`; the scenario script passes `/SUPPRESSMSGBOXES`, or a
@@ -538,9 +539,10 @@ accepts only an absolute path, touches only `app`, `app.*` and `vestige-setup.tx
 | `remove` cannot copy a file | The old folder stays, and a message says so (exit 11). |
 | `remove` cannot delete an old folder, because a file in it is open | It stays, and a message names it (exit 12). |
 | `remove` is cut short or cannot keep the manifest | Exit 1: the message says Vestige was not removed completely, and to uninstall again. |
-| Two installers run at once | A second setup `.exe` asks to close the first. If the first is itself asking something then, Inno shows an "access violation" there now and then; after OK it works on (seen on Windows 10). Otherwise the second one's `set-aside` is refused (exit 2), and its other verbs change nothing; the first is not disturbed. |
+| Two installers run at once | A second setup `.exe` asks to close the first. If the first is itself asking something then, it can show an "access violation" and work on after OK. Seen on Windows 10 when a program brought the windows to the front, not in ten rounds with a mouse; the cause is not known. Ruled out: `SetupMutex` (it came without it too) and any harm to files while copying, after Yes and after No. It did not come with Inno's own window style off (`/NOSTYLE`). Otherwise the second one's `set-aside` is refused (exit 2), and its other verbs change nothing; the first is not disturbed. |
 | The user deletes the outer folder by hand | The setup `.exe`'s entry stays in the list of apps and cannot run; installing again repairs it. The `.msi` uninstalls normally. |
-| The drive with Vestige is away, a second copy is installed elsewhere, and the drive comes back | Windows' list has one entry for both. Uninstalling the first copy by its own `unins000.exe` leaves the second one's shortcuts, but takes the entry, which Inno removes itself; installing the second again brings it back. No file is lost. |
+| The drive with Vestige is away, a second copy is installed elsewhere, and the drive comes back | Windows' list has one entry for both. Uninstalling the first copy by its own `unins000.exe` leaves the second one's shortcuts, but takes the entry, which Inno removes itself; installing the second again brings it back. Uninstalling the second without the entry takes the Start menu entry and the file type too, but leaves a desktop shortcut. No file is lost. |
+| A first install is killed, and the next Setup is cancelled | The shortcuts and file type of the killed one stay, since Setup cannot tell them from the user's. A Setup that finishes, or an uninstall after it, clears them. |
 | Something else already opens `.scene` | The user's own choice in Windows wins. |
 | A path grows past 260 characters, as `app.old` is longer than `app` | The file stays in the old folder, as one that cannot be copied. |
 | Installer blocked by SmartScreen | *More info → Run anyway*, as TESTING.md says for the zip. |
@@ -574,7 +576,8 @@ Windows only. It runs in three places:
 `scripts/local-ci.sh` cannot run it (Wine is not Windows Installer) and says so.
 
 By hand on the Windows computer, before the item closes: each wizard clicked
-through, in English and in Hebrew for the `.exe`; the wizard in a contrast theme; two
+through, in English and in Hebrew for the `.exe`; the wizard in a contrast theme, with its
+language list, its message boxes and the uninstaller's question; two
 of the setup `.exe` open at once, and an upgrade while the wizard waits; the window opens from the
 Start menu and from a double-clicked `.scene`; the icon shows; and a setup
 `.exe` copy updates itself to the next real release.
