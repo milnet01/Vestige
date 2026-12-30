@@ -62,9 +62,10 @@ protected:
         return agent;
     }
 
+    /// Where the last frame has put it. The world matrix follows in the next one.
     static glm::vec3 placeOf(const NavAgentComponent& agent)
     {
-        return agent.getOwner()->getWorldPosition();
+        return agent.getOwner()->transform.position;
     }
 
     static std::string clipOf(const NavAgentComponent& agent)

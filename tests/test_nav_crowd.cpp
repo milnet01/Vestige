@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <vector>
 
 namespace Vestige::Test
@@ -69,6 +70,34 @@ protected:
     {
         m_worstPress =
             std::max(m_worstPress, apart - glm::length(glm::vec2(a.x - b.x, a.z - b.z)));
+    }
+
+    /// Sends ten each way through a doorway from places, to places and at speeds
+    /// that differ with @a seed.
+    void meetInTheDoorway(unsigned seed)
+    {
+        m_walkers.clear();
+        m_worstPress = 0.0f;
+        build(groundWithDoorway(1.2f));
+        std::minstd_rand random(seed);
+        const auto within = [&random](float most)
+        {
+            return most * (static_cast<float>(random() % 1000) / 499.5f - 1.0f);
+        };
+        for (int i = 0; i < 20; ++i)
+        {
+            const float side = i % 2 == 0 ? -1.0f : 1.0f;
+            const float x = side * (3.0f + 0.8f * static_cast<float>(i / 10));
+            const float z = -1.6f + 0.8f * static_cast<float>((i / 2) % 5);
+            NavWalkerBody body;
+            body.maxSpeed = 1.25f + within(0.35f);
+            const float startX = x + within(0.15f);
+            const float startZ = z + within(0.15f);
+            const int id = addWalker({startX, 0.0f, startZ});
+            m_crowd.setBody(id, body);
+            const float goalZ = z + within(0.15f);
+            ASSERT_TRUE(m_crowd.walkTo(id, {-x, 0.0f, goalZ}));
+        }
     }
 
     /// Steps until everybody has arrived.
@@ -150,6 +179,18 @@ TEST_F(NavCrowdTest, TwoStreamsMeetInADoorwayAndAllGetThrough_1843)
               << m_worstPress << " m" << std::endl;
     EXPECT_LT(seconds, 60.0f);
     EXPECT_LT(m_worstPress, 2.0f * MAX_PRESS) << "in the crush of the doorway";
+}
+
+// Two who push each other head on can both stand still for good, but only from
+// some places: so this tries several.
+TEST_F(NavCrowdTest, HoweverTheyMeetInADoorwayNobodyStaysStuck_1843)
+{
+    for (unsigned seed = 1; seed <= 8; ++seed)
+    {
+        meetInTheDoorway(seed);
+        EXPECT_LT(secondsUntilAllArrive(120.0f), 120.0f) << "seed " << seed;
+        EXPECT_LT(m_worstPress, 2.0f * MAX_PRESS) << "seed " << seed;
+    }
 }
 
 TEST_F(NavCrowdTest, AStandingPlayerIsWalkedRound_1843)

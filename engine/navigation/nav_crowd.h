@@ -109,9 +109,12 @@ private:
 
     struct Walker
     {
+        NavWalkerBody body;
         NavWalkState state = NavWalkState::STANDING;
         std::optional<glm::vec3> goal;
-        float heldUpSeconds = 0.0f;  ///< How long it has hardly moved on its way.
+        glm::vec3 passed{0.0f};      ///< Where it last got on.
+        float heldUpSeconds = 0.0f;  ///< How long it has not got on from there.
+        bool isPushing = false;      ///< Held up for long, it squeezes past people.
     };
 
     dtCrowdAgent* agentOf(int id) const;
@@ -120,6 +123,15 @@ private:
     void settle(dtCrowdAgent& agent, const glm::vec3& position);
     void step(float deltaTime);
     void noteProgress(int id, float deltaTime);
+    /// Ends a walk: the walker stands, and gives way to others again.
+    void halt(int id, NavWalkState state);
+    /// Whether somebody close to an agent is pushing: two who push each other can
+    /// both be stuck, so one at a time does.
+    bool isPushedByNeighbour(const dtCrowdAgent& agent) const;
+    /// Sets whether a walker squeezes past people or keeps out of their way.
+    void setPushing(int id, bool isPushing);
+    /// Tells Detour of a walker's body, and of how it now goes about.
+    void applyBody(int id);
 
     std::unique_ptr<dtCrowd, Deleter> m_crowd;
     NavMeshQuery m_ways;            ///< Says whether a way leads to a goal.

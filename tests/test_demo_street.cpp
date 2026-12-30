@@ -101,9 +101,10 @@ TEST_F(StreetDemoTest, ItsPeopleKeepGoingAndKeepApart_1843)
     float nearest = 100.0f;
     int throughTheGate = 0;
     std::vector<bool> beyond(walkers.size(), false);
-    for (int i = 0; i < 60 * 60; ++i)
+    constexpr int FRAMES_A_SECOND = 30;  // half as many as elsewhere, to walk for longer
+    for (int i = 0; i < 90 * FRAMES_A_SECOND; ++i)
     {
-        frame();
+        frame(1.0f / static_cast<float>(FRAMES_A_SECOND));
         for (std::size_t a = 0; a < walkers.size(); ++a)
         {
             const Entity& person = *walkers[a]->getOwner();
@@ -123,11 +124,12 @@ TEST_F(StreetDemoTest, ItsPeopleKeepGoingAndKeepApart_1843)
         }
     }
     const auto [fewest, most] = std::minmax_element(arrivals.begin(), arrivals.end());
-    std::cout << "[ MEASURED ] in a minute each arrived " << *fewest << " to " << *most
+    std::cout << "[ MEASURED ] in 90 s each arrived " << *fewest << " to " << *most
               << " times, " << throughTheGate << " went through the gate, nearest "
               << nearest << " m" << std::endl;
-    EXPECT_GE(*fewest, 2) << "somebody is stuck";
-    EXPECT_GE(throughTheGate, 10);
+    // The longest rounds take 50 s for three places, without anybody in the way.
+    EXPECT_GE(*fewest, 3) << "somebody is stuck";
+    EXPECT_GE(throughTheGate, 15);
     EXPECT_GT(nearest, 0.4f) << "two walked through each other";
 }
 

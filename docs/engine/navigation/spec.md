@@ -202,6 +202,7 @@ class NavigationSystem : public ISystem
 - Vertex ingestion assumes the engine's standard vertex layout: position vec3, normal vec3, texCoords vec2, tangent vec3, bitangent vec3 = 14 floats / 56 bytes / position at offset 0. The bake takes the stride and position offset from `sizeof(Vertex)` and `offsetof` (`nav_mesh_builder.cpp`).
 - `collectNavMeshGeometry` leaves out skinned meshes: a character walks about, and baked in it would stand in a hole of its own.
 - `NavCrowd::walkTo` refuses a goal no complete path leads to; Detour's crowd alone would walk to the nearest place it can reach. A walker held up near its goal counts as arrived, so people sent to one spot gather round it.
+- Keeping out of each other's way can end with nobody moving: two face each other in a doorway, or one stands before a row of people who have arrived. So a walker that hardly gets on for a while pushes: it goes straight on, slower, and those it touches are moved aside. While anybody pushes, `update` takes shorter steps, which keeps bodies from being pressed into each other. Only one pushes at a time in any one place, because two who push each other can both be stuck, and one that gets nowhere by pushing leaves the turn to another.
 - An obstacle is a crowd agent marked as off the navmesh: Detour neither steers nor moves it, but the walkers still avoid it.
 - A path keeps clear of walls by the radius the navmesh was baked for (`NavMeshBuildConfig::agentRadius`), not by `NavAgentComponent::radius`, which only keeps people apart.
 
