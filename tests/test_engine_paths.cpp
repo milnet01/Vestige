@@ -51,6 +51,12 @@ TEST(EnginePaths, CaptionMapPath_TrailingSlashAssetRoot_DoesNotDoubleSlash)
               "/opt/vestige-game/assets/captions.json");
 }
 
+TEST(EnginePaths, PeopleFileLiesBesideTheCaptions_1843)
+{
+    EXPECT_EQ(peopleFilePath("assets/"), "assets/people.json");
+    EXPECT_EQ(peopleFilePath(""), "people.json");
+}
+
 TEST(EnginePaths, CaptionMapPath_EmptyAssetRoot_ProducesBarefilename)
 {
     // Edge case: a consumer that has not yet configured an asset

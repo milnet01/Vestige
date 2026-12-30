@@ -3,7 +3,7 @@
 
 /// @file physics_animation_serializers.cpp
 /// @brief JSON read/write for RigidBody, Joint, Breakable, Ragdoll, Dismemberable,
-///        IK, SkeletonAnimator, AnimationStateMachine, MotionMatching, NavAgent,
+///        IK, SkeletonAnimator, AnimationStateMachine, MotionMatching, NavAgent, Mind,
 ///        Tween, Interactable and Freezable components.
 #include "utils/physics_animation_serializers.h"
 
@@ -13,6 +13,7 @@
 #include "animation/skeleton_animator.h"
 #include "animation/tween.h"
 #include "core/logger.h"
+#include "mind/mind_component.h"
 #include "navigation/nav_agent_component.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
@@ -330,6 +331,18 @@ void readNavAgent(const json& j, Entity& e, ResourceManager&)
     }
 }
 
+// --- Mind ---
+json writeMind(const MindComponent& c)
+{
+    return json::object({{"personality", c.personality}});
+}
+
+void readMind(const json& j, Entity& e, ResourceManager&)
+{
+    auto* c = e.addComponent<MindComponent>();
+    c->personality = JsonField::readOr(j, "personality", c->personality);
+}
+
 // --- Dismemberable ---
 json writeDismemberable(const DismemberableComponent& c, const ResourceManager& resources)
 {
@@ -637,6 +650,7 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
     add<MotionMatchingComponent>(registry, "MotionMatching", writeMotionMatching,
                                  readMotionMatching);
     add<NavAgentComponent>(registry, "NavAgent", writeNavAgent, readNavAgent);
+    add<MindComponent>(registry, "Mind", writeMind, readMind);
     add<InteractableComponent>(registry, "Interactable", writeInteractable, readInteractable);
     add<FreezableComponent>(registry, "Freezable", writeFreezable, readFreezable);
     add<TweenManager>(registry, "Tween", writeTween, readTween);

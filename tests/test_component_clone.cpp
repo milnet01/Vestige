@@ -32,12 +32,15 @@
 /// as a lock against future silent-drop regressions.
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
 #include "animation/motion_matching_component.h"
 #include "animation/tween.h"
 #include "audio/audio_source_component.h"
+#include "mind/mind_component.h"
+#include "mind/people_library.h"
 #include "navigation/nav_agent_component.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
@@ -94,7 +97,8 @@ using CloneableComponentTypes = ::testing::Types<
     FacialAnimationComponent,
     LipSyncComponent,
     TweenManager,
-    NavAgentComponent
+    NavAgentComponent,
+    MindComponent
 >;
 TYPED_TEST_SUITE(ComponentCloneTest, CloneableComponentTypes);
 
@@ -104,6 +108,27 @@ TYPED_TEST(ComponentCloneTest, DefaultInstanceClonesToSameDynamicType)
     auto copy = comp.clone();
     ASSERT_NE(copy, nullptr);
     EXPECT_NE(dynamic_cast<TypeParam*>(copy.get()), nullptr);
+}
+
+// INV-11 of 3D_E-1843: a copy of a person is a stranger to what it went through.
+TEST(ComponentClone, ACopiedPersonKeepsItsKindAndRemembersNothing_1843)
+{
+    PeopleLibrary people;
+    ASSERT_TRUE(people.loadFromJson(nlohmann::json::parse(R"({"deeds": [{"name": "theft"}]})")));
+    MindComponent mind;
+    mind.personality = "proud";
+    mind.state.play = 3;
+    mind.state.mood.pleasure = -0.5f;
+    mind.state.reaction.emplace();
+    ASSERT_TRUE(mind.state.memory.remember(MemoryNote(), people, 0.0f, 0));
+
+    const auto copy = mind.clone();
+    const auto& same = static_cast<const MindComponent&>(*copy);
+    EXPECT_EQ(same.personality, "proud");
+    EXPECT_EQ(same.state.play, 0u);
+    EXPECT_EQ(same.state.memory.size(), 0u);
+    EXPECT_FLOAT_EQ(same.state.mood.pleasure, 0.0f);
+    EXPECT_FALSE(same.state.reaction.has_value());
 }
 
 TEST(ComponentClone, AShipKeepsWhereItMayGo)

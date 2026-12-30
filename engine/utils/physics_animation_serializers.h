@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file physics_animation_serializers.h
-/// @brief Registry entries for the physics and animation components, and for NavAgent.
+/// @brief Registry entries for the physics and animation components, and for NavAgent and Mind.
 #pragma once
 
 namespace Vestige

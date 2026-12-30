@@ -167,6 +167,8 @@ Vestige/                              # repo root (the Vestige source tree)
 │   │              UIPanel), UiSignal
 │   ├── navigation/ NavMeshBuilder (Recast), NavMeshQuery (Detour),
 │   │              NavMeshConfig, NavAgentComponent, NavCrowd (DetourCrowd)
+│   ├── mind/       Memory, PeopleLibrary (people.json), mind rules (mood and choice),
+│   │              MindComponent
 │   ├── scripting/  ScriptValue, PinId, Blackboard, NodeTypeRegistry,
 │   │              ScriptGraph, ScriptInstance, ScriptContext,
 │   │              ScriptComponent, ScriptingSystem (the ISystem impl lives
@@ -175,7 +177,7 @@ Vestige/                              # repo root (the Vestige source tree)
 │   ├── systems/    Domain ISystem impls: Atmosphere, Particle, Water, Vegetation,
 │   │              Terrain, Cloth, Destruction, MotionMatching, Ragdoll,
 │   │              Dismemberment, AnimationEvent, Character, Lighting, Audio, UI,
-│   │              Navigation, FacialAnimation
+│   │              Navigation, FacialAnimation, Crowd, Mind
 │   │              (ScriptingSystem lives in engine/scripting/ above)
 │   ├── editor/     ImGui editor (dockable)
 │   │   ├── editor.cpp, editor_camera, selection, entity_factory,

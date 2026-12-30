@@ -23,6 +23,7 @@ namespace Vestige
 
 class CommandHistory;
 class Entity;
+class PeopleLibrary;
 struct ParticleEmitterConfig;
 struct WaterSurfaceConfig;
 class ResourceManager;
@@ -56,6 +57,10 @@ public:
 
     /// @brief Sets the resource manager for material library operations.
     void setResourceManager(ResourceManager* rm) { m_resourceManager = rm; }
+
+    /// @brief Sets where the personalities to pick from come from. Not owned; may
+    ///        be null.
+    void setPeople(const PeopleLibrary* people) { m_people = people; }
 
     /// @brief Draws the inspector contents inside the current ImGui window.
     /// @param scene Active scene (may be nullptr).
@@ -93,6 +98,7 @@ private:
     void drawRagdoll(Entity& entity);
     void drawMotionMatching(Entity& entity);
     void drawNavAgent(Entity& entity);
+    void drawMind(Entity& entity);
     void drawDismemberable(Entity& entity);
     void drawIK(Entity& entity);
     void drawSkeletonAnimator(Entity& entity);
@@ -105,6 +111,7 @@ private:
     // Undo support
     CommandHistory* m_commandHistory = nullptr;
     ResourceManager* m_resourceManager = nullptr;
+    const PeopleLibrary* m_people = nullptr;
     std::string m_assetPath;
     Scene* m_currentScene = nullptr;
 

@@ -22,6 +22,7 @@ set(ENGINE_SOURCES
     systems/dismemberment_system.cpp
     systems/ragdoll_system.cpp
     systems/crowd_system.cpp
+    systems/mind_system.cpp
     systems/motion_matching_system.cpp
     systems/animation_event_system.cpp
     systems/character_system.cpp
@@ -443,6 +444,11 @@ set(ENGINE_SOURCES
     navigation/nav_mesh_query.cpp
     navigation/nav_agent_component.cpp
     navigation/nav_crowd.cpp
+    # What people notice, remember and feel
+    mind/memory.cpp
+    mind/mind_component.cpp
+    mind/mind_rules.cpp
+    mind/people_library.cpp
     systems/navigation_system.cpp
     # Visual scripting system
     scripting/script_value.cpp

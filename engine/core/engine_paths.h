@@ -28,6 +28,10 @@ namespace Vestige
 /// @return Full path to the caption-map file.
 std::string captionMapPath(const std::string& assetPath);
 
+/// @brief Build the path to `people.json`, the kinds of people, deeds and
+///        reactions of the game, beside the caption map.
+std::string peopleFilePath(const std::string& assetPath);
+
 /// @brief Build the path to the procedural-audio material bank JSON (AX4 S5).
 ///
 /// The bank lives at `<assetPath>/audio/synthesis/footstep_modal.json`
