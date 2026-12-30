@@ -39,8 +39,8 @@ constexpr int MAX_STEPS = 5;               ///< The most in one update, however 
 /// The most polygons it walks over in one part of a long way. Detour joins its own
 /// first guess, up to 32 polygons, to what it finds, and must stay below 256.
 constexpr int STAGE_POLYGONS = 200;
-constexpr float STAGE_NEAR = 3.0f;         ///< This near the end of one part of a long way it
-                                           ///< looks up the next (m).
+constexpr int STAGE_LEFT = 10;             ///< With so few polygons left of one part of a long
+                                           ///< way it looks up the next.
 constexpr float PLACED_APART = 0.3f;       ///< Further than this from its own idea of where it is, a
                                            ///< walker was put elsewhere, not held back (m).
 constexpr float OTHER_FLOOR = 1.0f;        ///< The same, up or down (m).
@@ -467,7 +467,10 @@ void NavCrowd::noteProgress(int id, float deltaTime)
         walker.heldUpSeconds = 0.0f;
     }
     const bool isHeldUp = walker.heldUpSeconds >= HELD_UP_SECONDS;
-    if (walker.isOnStage && distance <= STAGE_NEAR)
+    // By the way that is left: the end of the part can lie close by behind a wall. While
+    // Detour still searches, a new request would throw its search away.
+    if (walker.isOnStage && agent.targetState == DT_CROWDAGENT_TARGET_VALID
+        && agent.corridor.getPathCount() <= STAGE_LEFT)
     {
         walker.needsWay = true;  // it walks on while it waits for the next part
     }

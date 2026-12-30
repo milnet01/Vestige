@@ -299,6 +299,29 @@ TEST_F(NavCrowdTest, AWayTooLongForOneSearchIsWalkedInParts_1843)
     EXPECT_NEAR(m_crowd.getPosition(walker).x, 698.0f, 0.35f);
 }
 
+// The end of a part can lie close by behind a wall, with much of the way still to go.
+TEST_F(NavCrowdTest, OnASwitchbackItWalksEachPartToItsEnd_1843)
+{
+    // From where it starts 200 polygons lead up the first lane and back down the
+    // second one, to right beside it.
+    constexpr int LANES = 4;
+    constexpr int LANE_LENGTH = 110;
+    m_ground.navMesh = makeSwitchback(LANES, LANE_LENGTH);
+    ASSERT_NE(m_ground.navMesh, nullptr);
+    ASSERT_TRUE(m_crowd.initialize(m_ground.navMesh.get(), 4));
+    const int walker = addWalker({10.5f, 0.0f, 0.5f});
+    NavWalkerBody runner;
+    runner.maxSpeed = 5.0f;
+    m_crowd.setBody(walker, runner);
+    // The last lane ends on the side where the first begins.
+    const glm::vec3 goal(0.5f, 0.0f, 2.0f * static_cast<float>(LANES) - 1.5f);
+    m_crowd.walkTo(walker, goal);
+    // About 433 m at 5 m/s.
+    EXPECT_LT(secondsUntilAllArrive(200.0f), 105.0f)
+        << "it is at " << m_crowd.getPosition(walker).x << ", " << m_crowd.getPosition(walker).z;
+    EXPECT_LT(glm::distance(m_crowd.getPosition(walker), goal), 0.35f);
+}
+
 TEST_F(NavCrowdTest, WhereTheSearchGivesUpItSaysTooFar_1843)
 {
     m_ground.navMesh = makeStrip(3000);

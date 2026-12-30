@@ -12,7 +12,9 @@
 #include <DetourNavMeshBuilder.h>
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -71,44 +73,75 @@ inline NavMeshGeometry groundWithDoorway(float width)
     return geometry;
 }
 
-/// A straight strip of @a length square polygons, 1 m along X and 4 m wide.
-inline std::unique_ptr<dtNavMesh, NavMeshDeleter> makeStrip(int length)
+/// A rectangle of ground at height 0, its corners in whole metres.
+struct GroundCell
+{
+    int lowX = 0;
+    int lowZ = 0;
+    int highX = 0;
+    int highZ = 0;
+};
+
+/// A navmesh with one polygon for each cell. Each cell leads to the next one, with
+/// which it must share a whole side, and to nothing else.
+inline std::unique_ptr<dtNavMesh, NavMeshDeleter> makeChain(const std::vector<GroundCell>& cells)
 {
     constexpr int VERTS_PER_POLY = 4;
     constexpr unsigned short NO_NEIGHBOUR = 0xffff;
-    std::vector<unsigned short> verts;
-    for (int x = 0; x <= length; ++x)
-    {
-        const auto column = static_cast<unsigned short>(x);
-        verts.insert(verts.end(), {column, 0, 0, column, 0, 4});
-    }
-    std::vector<unsigned short> polys;
-    for (int i = 0; i < length; ++i)
-    {
-        const auto first = static_cast<unsigned short>(2 * i);
-        const auto at = [first](int offset) { return static_cast<unsigned short>(first + offset); };
-        const auto before = i > 0 ? static_cast<unsigned short>(i - 1) : NO_NEIGHBOUR;
-        const auto after = i + 1 < length ? static_cast<unsigned short>(i + 1) : NO_NEIGHBOUR;
-        polys.insert(polys.end(), {at(0), at(1), at(3), at(2),
-                                   before, NO_NEIGHBOUR, after, NO_NEIGHBOUR});
-    }
-    std::vector<unsigned char> areas(static_cast<size_t>(length), 0);
-    std::vector<unsigned short> flags(static_cast<size_t>(length), 1);
-
+    const auto asShort = [](std::size_t value) { return static_cast<unsigned short>(value); };
     dtNavMeshCreateParams params = {};
+    std::vector<unsigned short> verts;
+    std::vector<unsigned short> polys;
+    for (std::size_t i = 0; i < cells.size(); ++i)
+    {
+        const GroundCell& cell = cells[i];
+        const auto lowX = static_cast<unsigned short>(cell.lowX);
+        const auto lowZ = static_cast<unsigned short>(cell.lowZ);
+        const auto highX = static_cast<unsigned short>(cell.highX);
+        const auto highZ = static_cast<unsigned short>(cell.highZ);
+        verts.insert(verts.end(), {lowX, 0, lowZ, lowX, 0, highZ, highX, 0, highZ, highX, 0, lowZ});
+        // What lies beyond the sides at low X, high Z, high X and low Z.
+        unsigned short beyond[VERTS_PER_POLY] = {NO_NEIGHBOUR, NO_NEIGHBOUR, NO_NEIGHBOUR,
+                                                 NO_NEIGHBOUR};
+        const auto join = [&](std::size_t other)
+        {
+            const GroundCell& next = cells[other];
+            const int side = next.highX == cell.lowX   ? 0
+                             : next.lowZ == cell.highZ ? 1
+                             : next.lowX == cell.highX ? 2
+                                                       : 3;
+            beyond[side] = asShort(other);
+        };
+        if (i > 0)
+        {
+            join(i - 1);
+        }
+        if (i + 1 < cells.size())
+        {
+            join(i + 1);
+        }
+        for (std::size_t corner = 0; corner < VERTS_PER_POLY; ++corner)
+        {
+            polys.push_back(asShort(VERTS_PER_POLY * i + corner));
+        }
+        polys.insert(polys.end(), std::begin(beyond), std::end(beyond));
+        params.bmax[0] = std::max(params.bmax[0], static_cast<float>(cell.highX));
+        params.bmax[2] = std::max(params.bmax[2], static_cast<float>(cell.highZ));
+    }
+    std::vector<unsigned char> areas(cells.size(), 0);
+    std::vector<unsigned short> flags(cells.size(), 1);
+
     params.verts = verts.data();
     params.vertCount = static_cast<int>(verts.size() / 3);
     params.polys = polys.data();
     params.polyAreas = areas.data();
     params.polyFlags = flags.data();
-    params.polyCount = length;
+    params.polyCount = static_cast<int>(cells.size());
     params.nvp = VERTS_PER_POLY;
     params.walkableHeight = 1.8f;
     params.walkableRadius = 0.4f;
     params.walkableClimb = 0.4f;
-    params.bmax[0] = static_cast<float>(length);
     params.bmax[1] = 1.0f;
-    params.bmax[2] = 4.0f;
     params.cs = 1.0f;
     params.ch = 1.0f;
     params.buildBvTree = true;
@@ -121,6 +154,39 @@ inline std::unique_ptr<dtNavMesh, NavMeshDeleter> makeStrip(int length)
         return nullptr;
     }
     return mesh;
+}
+
+/// A straight strip of @a length polygons, 1 m along X and 4 m wide.
+inline std::unique_ptr<dtNavMesh, NavMeshDeleter> makeStrip(int length)
+{
+    std::vector<GroundCell> cells;
+    for (int x = 0; x < length; ++x)
+    {
+        cells.push_back({x, 0, x + 1, 4});
+    }
+    return makeChain(cells);
+}
+
+/// A path 1 m wide that goes to and fro along X, in lanes with 1 m between them. A
+/// polygon is 1 m x 1 m. It starts at the origin.
+inline std::unique_ptr<dtNavMesh, NavMeshDeleter> makeSwitchback(int lanes, int laneLength)
+{
+    std::vector<GroundCell> cells;
+    for (int lane = 0; lane < lanes; ++lane)
+    {
+        const int z = 2 * lane;
+        for (int i = 0; i < laneLength; ++i)
+        {
+            const int x = lane % 2 == 0 ? i : laneLength - 1 - i;
+            cells.push_back({x, z, x + 1, z + 1});
+        }
+        if (lane + 1 < lanes)
+        {
+            const int x = cells.back().lowX;
+            cells.push_back({x, z + 1, x + 1, z + 2});
+        }
+    }
+    return makeChain(cells);
 }
 
 } // namespace Vestige::Test
