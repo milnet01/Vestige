@@ -261,11 +261,12 @@ bool PeopleLibrary::loadFromJson(const json& root)
         JsonField::warn("it is not a JSON object; it is refused");
         return false;
     }
-    const int version = JsonField::readOr(root, "version", NEWEST_VERSION);
-    if (version > NEWEST_VERSION)
+    const auto version = root.find("version");
+    if (version != root.end()
+        && (!version->is_number() || version->get<double>() > static_cast<double>(NEWEST_VERSION)))
     {
-        JsonField::warn("it is of version " + std::to_string(version)
-                        + ", from a newer Vestige; it is refused");
+        JsonField::warn("its \"version\" is no number up to " + std::to_string(NEWEST_VERSION)
+                        + ", so it may be from a newer Vestige; it is refused");
         return false;
     }
     m_personalities =

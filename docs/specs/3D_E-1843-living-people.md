@@ -452,7 +452,8 @@ Each builds, passes its tests and can be merged alone.
 - **INV-12** — `people.json` is untrusted input: over 1 MiB it is refused; past 64
   personalities, 64 deeds, 256 reactions or 8 lines a reaction the rest is
   left out, broken entries counted in; numbers out of range are limited; a
-  number that is none keeps its default. A broken entry (no name, a name already
+  number that is none keeps its default. A `version` that is no number, or above
+  1, refuses the file. A broken entry (no name, a name already
   taken, or an unknown word for `when`, `move` or `look`) is skipped. Each is
   logged, and the good entries work.
   *Test:* `tests/test_people_library.cpp`, one bad file for each.

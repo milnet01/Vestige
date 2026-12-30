@@ -195,6 +195,12 @@ TEST_F(PeopleFileTest, ANewerVersionOrNoObjectIsRefused_1843)
     EXPECT_FALSE(load(R"({"version": 2, "deeds": [{"name": "theft"}]})"));
     EXPECT_EQ(countWarningsContaining("newer"), 1u);
     EXPECT_TRUE(m_people.getDeeds().empty());
+    for (const char* version : {"4294967296", "1e300", "1.5", "\"2\"", "null"})
+    {
+        EXPECT_FALSE(load(std::string("{\"version\": ") + version + "}")) << version;
+        EXPECT_EQ(countWarningsContaining("newer"), 1u) << version;
+    }
+    EXPECT_TRUE(load("{\"version\": 1}"));
     EXPECT_FALSE(load("[1, 2]"));
     EXPECT_EQ(countWarningsContaining("not a JSON object"), 1u);
     EXPECT_FALSE(load("{\"deeds\": ["));
