@@ -174,6 +174,10 @@ private:
     /// @brief Generates a single procedural texture for a foliage type.
     GLuint generateProceduralTexture(uint32_t typeId);
 
+    /// @brief Loads and adopts setTypeTexture's image; may throw.
+    /// @return False when the current texture was kept.
+    bool readTypeTexture(uint32_t typeId, const std::string& path);
+
     /// @brief Uploads a straight-RGBA8 pixel buffer as an immutable-storage 2D
     ///        texture with a full mip chain (LINEAR_MIPMAP_LINEAR / CLAMP_TO_EDGE).
     ///        Shared by the procedural generator and `setTypeTexture` so the GL

@@ -8,6 +8,7 @@
 #include "renderer/texture.h"
 #include "profiler/run_inputs.h"
 #include "utils/load_guard.h"
+#include "utils/stb_pixels.h"
 #include "core/logger.h"
 
 #include <glm/glm.hpp>
@@ -121,7 +122,11 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
         Logger::error("Cubemap requires exactly 6 face images");
         return false;
     }
+    return loadOrRefuse("Texture", faces.front(), [&] { return readCubemap(faces); });
+}
 
+bool Skybox::readCubemap(const std::vector<std::string>& faces)
+{
     stbi_set_flip_vertically_on_load_thread(0);  // Cubemaps are not flipped
 
     for (const std::string& face : faces)
@@ -170,7 +175,8 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
     int width = 0;
     int height = 0;
     int channels = 0;
-    unsigned char* firstData = stbi_load(faces[0].c_str(), &width, &height, &channels, 4);
+    StbPixels<unsigned char> firstData(
+        stbi_load(faces[0].c_str(), &width, &height, &channels, 4));
     if (!firstData)
     {
         Logger::error("Failed to load cubemap face: " + faces[0]);
@@ -182,7 +188,6 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
     if (width != firstW || height != firstH)
     {
         Logger::error("Cubemap face decoded to a size other than its header: " + faces[0]);
-        stbi_image_free(firstData);
         return false;
     }
 
@@ -199,8 +204,8 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
 
     // Upload first face (face 0 = +X)
     glTextureSubImage3D(cubemap, 0, 0, 0, 0, width, height, 1,
-                        format, GL_UNSIGNED_BYTE, firstData);
-    stbi_image_free(firstData);
+                        format, GL_UNSIGNED_BYTE, firstData.get());
+    firstData.reset();
 
     // Load and upload remaining 5 faces
     for (unsigned int i = 1; i < 6; i++)
@@ -208,12 +213,12 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
         int faceW = 0;
         int faceH = 0;
         int faceCh = 0;
-        unsigned char* data = stbi_load(faces[i].c_str(), &faceW, &faceH, &faceCh, 4);
+        const StbPixels<unsigned char> data(
+            stbi_load(faces[i].c_str(), &faceW, &faceH, &faceCh, 4));
 
         if (data && (faceW != width || faceH != height))
         {
             Logger::error("Cubemap face size differs from the first face: " + faces[i]);
-            stbi_image_free(data);
             glDeleteTextures(1, &cubemap);
             return false;
         }
@@ -221,8 +226,7 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
         if (data)
         {
             glTextureSubImage3D(cubemap, 0, 0, 0, static_cast<GLint>(i),
-                                faceW, faceH, 1, GL_RGBA, GL_UNSIGNED_BYTE, data);
-            stbi_image_free(data);
+                                faceW, faceH, 1, GL_RGBA, GL_UNSIGNED_BYTE, data.get());
         }
         else
         {
@@ -286,10 +290,11 @@ GLuint createSkyCubemap(int faceSize)
 GLuint buildCubemapOnCpu(const float* hdrData, const unsigned char* ldrData,
                          int width, int height, int faceSize)
 {
+    // Taken before the cubemap is made: running out of memory here throws.
+    std::vector<float> faceData(static_cast<size_t>(faceSize * faceSize * 3));
     const GLuint newCubemap = createSkyCubemap(faceSize);
 
     // Convert each cubemap face
-    std::vector<float> faceData(static_cast<size_t>(faceSize * faceSize * 3));
     constexpr float PI = 3.14159265358979323846f;
 
     for (int face = 0; face < 6; face++)
@@ -490,6 +495,11 @@ std::vector<float> loadExrTopDown(const std::string& path, int& width, int& heig
 bool Skybox::loadEquirectangular(const std::string& path,
                                  const EquirectToCubemap* converter)
 {
+    return loadOrRefuse("Texture", path, [&] { return readEquirectangular(path, converter); });
+}
+
+bool Skybox::readEquirectangular(const std::string& path, const EquirectToCubemap* converter)
+{
     // AUDIT M26: cap on-disk equirect size before handing off to stb_image.
     // A hostile 10 GB HDR header would otherwise drive stbi into multi-GB
     // allocations.
@@ -539,8 +549,8 @@ bool Skybox::loadEquirectangular(const std::string& path,
     const bool isHdr = isExr || stbi_is_hdr(path.c_str());
 
     std::vector<float> exrPixels;
-    float* stbHdrData = nullptr;
-    unsigned char* ldrData = nullptr;
+    StbPixels<float> stbHdrData;
+    StbPixels<unsigned char> ldrPixels;
 
     if (isExr)
     {
@@ -549,14 +559,15 @@ bool Skybox::loadEquirectangular(const std::string& path,
     else if (isHdr)
     {
         noteRunInput(path);
-        stbHdrData = stbi_loadf(path.c_str(), &width, &height, &channels, 3);
+        stbHdrData.reset(stbi_loadf(path.c_str(), &width, &height, &channels, 3));
     }
     else
     {
         noteRunInput(path);
-        ldrData = stbi_load(path.c_str(), &width, &height, &channels, 3);
+        ldrPixels.reset(stbi_load(path.c_str(), &width, &height, &channels, 3));
     }
-    const float* hdrData = exrPixels.empty() ? stbHdrData : exrPixels.data();
+    const float* hdrData = exrPixels.empty() ? stbHdrData.get() : exrPixels.data();
+    const unsigned char* ldrData = ldrPixels.get();
 
     if (!hdrData && !ldrData)
     {
@@ -569,8 +580,6 @@ bool Skybox::loadEquirectangular(const std::string& path,
     if (!equirectSizeAcceptable(width, height))
     {
         Logger::error("Skybox equirect decoded to an unusable size: " + path);
-        if (stbHdrData) stbi_image_free(stbHdrData);
-        if (ldrData) stbi_image_free(ldrData);
         return false;
     }
 
@@ -598,9 +607,6 @@ bool Skybox::loadEquirectangular(const std::string& path,
     }
     const double convertMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - convertStart).count();
-
-    if (stbHdrData) stbi_image_free(stbHdrData);
-    if (ldrData) stbi_image_free(ldrData);
 
     glTextureParameteri(newCubemap, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTextureParameteri(newCubemap, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

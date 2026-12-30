@@ -435,6 +435,7 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
 - Shader load failure → `Logger::error` + propagate `false` to `Engine::initialize` → engine aborts (renderer cannot run without shaders).
 - FBO incomplete after a resize → `Logger::error("Framebuffer incomplete, status = 0x...")` + the next `beginFrame` rebinds the default framebuffer (degraded but live).
 - HDRI load failure → `Logger::warning` + procedural-gradient fallback skybox; IBL cubemaps regenerate from the gradient.
+- A picture whose reading throws (a damaged file, no memory left) → refused by `loadOrRefuse` (`engine/utils/load_guard.h`): one `Logger::error` naming the file, then as for any failed load. This covers `Texture`, `Skybox`, `FoliageRenderer::setTypeTexture` and, in `engine/environment`, `TerrainMaterialSet`.
 
 ## 6. CPU / GPU placement
 

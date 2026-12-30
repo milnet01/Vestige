@@ -12,6 +12,8 @@
 #include "renderer/scoped_cull_face.h"
 #include "renderer/tree_renderer.h"
 #include "core/logger.h"
+#include "utils/load_guard.h"
+#include "utils/stb_pixels.h"
 
 #include <stb_image.h>
 
@@ -759,7 +761,11 @@ void FoliageRenderer::setTypeTexture(uint32_t typeId, const std::string& path)
     {
         return;  // empty path = "no override": silently keep the current texture
     }
+    loadOrRefuse("Texture", path, [&] { return readTypeTexture(typeId, path); });
+}
 
+bool FoliageRenderer::readTypeTexture(uint32_t typeId, const std::string& path)
+{
     // Engine texture convention (matches terrain_material_set): row 0 is the image
     // top, so flip on load to map image-top -> quad-top (texCoord v = 1).
     stbi_set_flip_vertically_on_load_thread(true);
@@ -767,7 +773,8 @@ void FoliageRenderer::setTypeTexture(uint32_t typeId, const std::string& path)
     int h = 0;
     int channels = 0;
     noteRunInput(path);
-    unsigned char* data = stbi_load(path.c_str(), &w, &h, &channels, 4);  // force RGBA
+    StbPixels<unsigned char> data(
+        stbi_load(path.c_str(), &w, &h, &channels, 4));  // force RGBA
     const bool decodeNull = (data == nullptr);
 
     // Upload into a TEMPORARY handle first — the old texture is never freed until
@@ -776,8 +783,8 @@ void FoliageRenderer::setTypeTexture(uint32_t typeId, const std::string& path)
     GLuint uploaded = 0;
     if (!decodeNull)
     {
-        uploaded = uploadRGBA8(data, w, h);
-        stbi_image_free(data);
+        uploaded = uploadRGBA8(data.get(), w, h);
+        data.reset();
     }
 
     if (!foliageAdoptLoadedTexture(/*pathEmpty=*/false, decodeNull, uploaded))
@@ -791,7 +798,7 @@ void FoliageRenderer::setTypeTexture(uint32_t typeId, const std::string& path)
             : "GL upload failed";
         Logger::warning("FoliageRenderer::setTypeTexture: could not load '" + path
                         + "' (" + why + "); keeping current texture");
-        return;
+        return false;
     }
 
     // Adopt: free the old handle (the procedural default) before replacing it.
@@ -801,6 +808,7 @@ void FoliageRenderer::setTypeTexture(uint32_t typeId, const std::string& path)
         glDeleteTextures(1, &it->second);
     }
     m_typeTextures[typeId] = uploaded;
+    return true;
 }
 
 GLuint FoliageRenderer::uploadInstances(const std::vector<FoliageInstance>& instances)
