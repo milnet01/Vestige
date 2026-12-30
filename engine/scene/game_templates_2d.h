@@ -78,7 +78,8 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
 ///
 ///   "ShmupWorld"        (root)
 ///     ├── "Player"      (sprite + RB2D kinematic + Collider2D box
-///     │                  + ShmupController2D: the movement keys fly it)
+///     │                  + ShmupController2D: the movement keys fly it,
+///     │                  to the sides of the picture)
 ///     ├── "Space"       (tilemap — one large tile, the sky behind the stars)
 ///     ├── "ScrollingBackdrop" (tilemap — star field, scrolls downward
 ///     │                  in Play; invisible without an atlas)

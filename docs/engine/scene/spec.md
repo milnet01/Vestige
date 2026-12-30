@@ -459,7 +459,7 @@ enum class ColliderShape2D { Box, Circle, Capsule, Polygon, EdgeChain };
 class RigidBody2DComponent  : public Component { /* type, mass, friction, ..., JPH::BodyID */ };
 class Collider2DComponent   : public Component { /* shape, halfExtents, radius, height, vertices */ };
 class CharacterController2DComponent : public Component { /* coyote / buffer / wall-slide tuning + runtime state */ };
-class ShmupController2DComponent : public Component { /* speed, and the area the ship stays in */ };
+class ShmupController2DComponent : public Component { /* speed, and the area the ship stays in, or the picture's width in its place */ };
 class Camera2DComponent     : public Component { /* deadzone + critical-damped spring + world-bounds clamp, for the centre or for the picture's sides */ };
 
 bool stepCharacterController2D(CharacterController2DComponent&, Entity&,

@@ -628,7 +628,9 @@ json writeShmupController2D(const ShmupController2DComponent& c)
     return {
         {"moveSpeed", c.moveSpeed},
         {"areaMin", vecJson(c.areaMin)},
-        {"areaMax", vecJson(c.areaMax)}
+        {"areaMax", vecJson(c.areaMax)},
+        {"useViewWidth", c.useViewWidth},
+        {"viewSideMargin", c.viewSideMargin}
     };
 }
 
@@ -636,6 +638,9 @@ void readShmupController2D(const json& j, Entity& e)
 {
     auto* c = e.addComponent<ShmupController2DComponent>();
     c->moveSpeed = JsonField::readInRange(j, "moveSpeed", c->moveSpeed, 0.0f, kMaxExtent);
+    c->useViewWidth = JsonField::readOr(j, "useViewWidth", c->useViewWidth);
+    c->viewSideMargin = JsonField::readInRange(j, "viewSideMargin", c->viewSideMargin,
+                                               0.0f, kMaxExtent);
     c->areaMin = readVec(j, "areaMin", c->areaMin);
     const glm::vec2 areaMax = readVec(j, "areaMax", c->areaMax);
     c->areaMax = glm::max(areaMax, c->areaMin);
