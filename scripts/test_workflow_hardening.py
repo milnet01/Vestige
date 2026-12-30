@@ -7,7 +7,7 @@
 * The step that holds the update signing key installs only hashed packages (C-672).
 * The gitleaks download is checked against a pinned sha256 before it is unpacked (C-673).
 * Every package that ships OpenAL Soft also ships its LGPL text (3D_E-1794).
-* Inno Setup is checked against a pinned sha256 before it runs, and the setup .exe is
+* Inno Setup is checked against a pinned sha256 before it runs, and the setup .exe, as the .msi, is
   made from the zip's files, tried out, signed and attached (3D_E-S0803).
 
 Run: python3 -I scripts/test_workflow_hardening.py
@@ -112,6 +112,20 @@ class WindowsSetup(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertIn("vestige-*-windows-x86_64-setup.exe", step_run_block(windows, step)[0])
         self.assertIn("vestige-*-windows-x86_64-setup.exe.sig", windows)
+
+    def test_the_msi_goes_through_every_step_in_order(self):
+        steps = ["Stage release tree", "Build WiX from its source", "Build the .msi",
+                 "Install and uninstall the .msi", "Sign release assets", "Upload as workflow artifact",
+                 "Attach to GitHub Release"]
+        windows = RELEASE[RELEASE.index("\n  windows-release:"):RELEASE.index("\n  publish:")]
+        places = [windows.find(f"- name: {step}\n") for step in steps]
+        self.assertNotIn(-1, places)
+        self.assertEqual(places, sorted(places))
+        for step, start, end in zip(steps, places, [*places[1:], len(windows)], strict=True):
+            if step in steps[4:]:
+                with self.subTest(step=step):
+                    self.assertIn("vestige-*-windows-x86_64.msi", windows[start:end])
+        self.assertEqual(windows.count("vestige-*-windows-x86_64.msi.sig\n"), 2)
 
 
 class SecretScanWorkflow(unittest.TestCase):

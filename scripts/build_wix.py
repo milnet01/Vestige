@@ -161,7 +161,9 @@ def main() -> int:
     build_program(folder, source)
     build_native(folder, source)
     # Microsoft's rules for a package, for "wix msi validate".
-    shutil.copy2(source / "src/wix/WixToolset.Core.Native/cubes/darice.cub", folder / "wix")
+    (folder / "wix" / "cubes").mkdir()
+    shutil.copy2(source / "src/wix/WixToolset.Core.Native/cubes/darice.cub",
+                 folder / "wix" / "cubes")
     check_it_asks_for_nothing(folder)
     for leftover in (downloads, folder / "native", folder / "project"):
         shutil.rmtree(leftover)

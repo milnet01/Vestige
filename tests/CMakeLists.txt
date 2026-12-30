@@ -715,6 +715,14 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_release_manifest.py
     )
 
+    # What goes into the Windows .msi, and that WiX is built without its fee
+    # agreement (3D_E-S0803).
+    add_test(
+        NAME MsiFiles
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_msi_files.py
+    )
+
     # What the string and shader lints and the version hook must catch
     # (3D_E-1296).
     add_test(

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Anthony Schemel -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The wizard's texts of the Windows .msi that differ from WiX's own (3D_E-S0803). -->
+<WixLocalization Culture="en-US" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <!-- The page asks for nothing: the MIT licence needs no consent. -->
+  <String Id="LicenseAgreementDlgTitle" Value="{\WixUI_Font_Title}Licence" />
+  <String Id="LicenseAgreementDlgDescription" Value="Vestige is free to use, change and share under these terms." />
+  <String Id="CustomizeDlgTitle" Value="{\WixUI_Font_Title}Options" />
+  <String Id="CustomizeDlgDescription" Value="Choose what to install, and where." />
+  <String Id="CustomizeDlgText" Value="Arrow keys choose an option; the space bar changes it." />
+  <String Id="MaintenanceWelcomeDlgDescription" Value="The Setup Wizard can repair Vestige, or remove it from your computer. Your own files stay. Click Next to continue or Cancel to exit the Setup Wizard." />
+  <String Id="MaintenanceTypeDlgTitle" Value="{\WixUI_Font_Title}Repair or remove Vestige" />
+  <String Id="MaintenanceTypeDlgChangeDisabledText" Value="To change the options, remove Vestige and install it again." />
+  <!-- Shown when the setup helper refused (TrySetAside and SetAside in vestige.wxs). -->
+  <String Id="Error1722" Value="Vestige stays as it was.&#13;&#10;&#13;&#10;It is running or updating, or another program has one of its files open. Close it, and try again in a few minutes.&#13;&#10;&#13;&#10;If that does not help, Vestige's log says why.{{ Action [2], location: [3], command: [4]}}" />
+</WixLocalization>

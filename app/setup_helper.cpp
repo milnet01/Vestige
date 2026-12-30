@@ -51,6 +51,31 @@ std::wstring wide(const std::string& utf8)
     return text;
 }
 
+/// Moves this thread's message box to the top of the screen, once it is open. Windows
+/// Installer starts this program from a service. Windows then opens the box behind the
+/// installer's own window, in the middle of the screen, and refuses to put it in front.
+void CALLBACK moveMessageUp(HWND, UINT, UINT_PTR timer, DWORD)
+{
+    ::KillTimer(nullptr, timer);
+    ::EnumThreadWindows(
+        ::GetCurrentThreadId(),
+        [](HWND window, LPARAM) -> BOOL
+        {
+            RECT box = {};
+            MONITORINFO screen = {};
+            screen.cbSize = sizeof(screen);
+            if (::IsWindowVisible(window) && ::GetWindowRect(window, &box)
+                && ::GetMonitorInfoW(::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                                     &screen))
+            {
+                ::SetWindowPos(window, nullptr, box.left, screen.rcWork.top, 0, 0,
+                               SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            return TRUE;
+        },
+        0);
+}
+
 /// Runs the verb once no other helper runs, for two installers may be at work.
 SetupExit runAlone(const std::string& verb, const std::filesystem::path& outer)
 {
@@ -104,6 +129,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         const UINT icon = result == SetupExit::FilesLeft ? MB_ICONINFORMATION : MB_ICONWARNING;
         const std::string text = Vestige::Update::setupMessage(
             result, verb, std::filesystem::path(arguments[2]).lexically_normal());
+        ::SetTimer(nullptr, 0, 100, moveMessageUp);
         ::MessageBoxW(nullptr, wide(text).c_str(), L"Vestige", MB_OK | MB_SETFOREGROUND | icon);
     }
     return static_cast<int>(result);

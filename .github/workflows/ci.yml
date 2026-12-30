@@ -236,7 +236,7 @@ jobs:
         # compile breakage; non-GL tests still run and assert.
         run: ctest --test-dir build -C Release --output-on-failure ${{ github.event_name != 'schedule' && '-LE perf' || '' }}
 
-      # 3D_E-S0803: two small installers made as a release makes its own, then
+      # 3D_E-S0803: small installers of both kinds made as a release makes its own, then
       # installed, upgraded, broken and uninstalled. scripts/local-ci.sh cannot do
       # this, as Wine is not Windows; scripts/wintest_installers.sh can.
       - name: Build the test installers
@@ -247,6 +247,9 @@ jobs:
           python scripts/build_windows_setup.py tests --iscc inno-setup/ISCC.exe \
             --helper build/bin/Release/vestige-setup-helper.exe \
             --stand-in build/bin/Release/update_swap_stand_in.exe --out test-installers
+          python scripts/build_wix.py wix
+          python scripts/build_windows_msi.py tests --wix wix \
+            --helper build/bin/Release/vestige-setup-helper.exe --out test-installers
 
       - name: Install, upgrade and uninstall
         shell: powershell

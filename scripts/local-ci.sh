@@ -420,8 +420,8 @@ print("^(" + "|".join(map(re.escape, names)) + ")$" if names else "")')" || exit
         VESTIGE_TEST_NO_GL=1 "${GL_WRAP[@]}" ctest --test-dir build-msvc --output-on-failure -j "$JOBS" -LE perf \
             --timeout "$MSVC_TEST_TIMEOUT" \
             -E "$host_python" || exit 1
-        echo "  Not run here: ci.yml also installs and uninstalls Vestige's setup .exe, which Wine"
-        echo "  cannot show. scripts/wintest_installers.sh does it on a Windows computer."
+        echo "  Not run here: ci.yml also installs and uninstalls Vestige's setup .exe and .msi, which"
+        echo "  Wine cannot show. scripts/wintest_installers.sh does it on a Windows computer."
     )
     local rc=$?
     if [[ $rc -eq 0 ]]; then record "$label" ok $((SECONDS - start)); else record "$label" fail $((SECONDS - start)); fi

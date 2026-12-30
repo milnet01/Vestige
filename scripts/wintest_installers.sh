@@ -9,12 +9,14 @@
 # scripts/wintest.sh does: a plain ssh session has administrator rights there, so it
 # could not show that the installer needs none. Someone must be logged on.
 #
-# Make the installers first (scripts/build_windows_setup.py; on Linux under Wine).
+# Make the installers first (scripts/build_windows_setup.py, then
+# scripts/build_windows_msi.py; on Linux under Wine).
 #
 # Usage:
-#   scripts/wintest_installers.sh --tests DIR          # what "build_windows_setup.py tests" wrote
-#   scripts/wintest_installers.sh --real SETUP.EXE --stage DIR
-#                                    # a release: install, open the editor, uninstall
+#   scripts/wintest_installers.sh --tests DIR [--only exe|msi]
+#                                    # what both scripts' "tests" wrote
+#   scripts/wintest_installers.sh --real SETUP.EXE --real-msi FILE.MSI --stage DIR
+#                                    # a release, one or both: install, open the editor, uninstall
 #
 # Every ssh command below fills in local variables on purpose: the box runs cmd.exe.
 # shellcheck disable=SC2029
@@ -24,23 +26,29 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOST="${VESTIGE_WINTEST_HOST:-wintest}"
 REMOTE_NAME="vestige-installer-test"  # in the user's home folder
 TASK_NAME="VestigeInstallerTest"
-TIMEOUT_S=1500
-TESTS="" REAL="" STAGE=""
+TIMEOUT_S=2400
+TESTS="" ONLY="" REAL="" REAL_MSI="" STAGE=""
 
 die() { printf 'wintest_installers: %s\n' "$*" >&2; exit 1; }
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --tests) TESTS="$2"; shift 2 ;;
+        --only)  ONLY="$2"; shift 2 ;;
         --real)  REAL="$2"; shift 2 ;;
+        --real-msi) REAL_MSI="$2"; shift 2 ;;
         --stage) STAGE="$2"; shift 2 ;;
-        -h|--help) sed -n '5,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '5,23p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
-[[ -n "$TESTS$REAL" ]] || die "give --tests or --real"
-[[ -z "$TESTS" || -f "$TESTS/setup-0.0.2-incomplete.exe" ]] || die "no test installers in $TESTS"
-[[ -z "$REAL" || ( -f "$REAL" && -f "$STAGE/release-manifest.txt" ) ]] \
-    || die "--real needs the installer and, with --stage, its staged folder"
+[[ -n "$TESTS$REAL$REAL_MSI" ]] || die "give --tests, --real or --real-msi"
+[[ "$ONLY" == "" || "$ONLY" == exe || "$ONLY" == msi ]] || die "--only is exe or msi"
+[[ -z "$TESTS" || ( -f "$TESTS/setup-0.0.2-incomplete.exe" && -f "$TESTS/msi-0.0.2.msi" ) ]] \
+    || die "not all test installers are in $TESTS"
+[[ -z "$REAL" || -f "$REAL" ]] || die "no installer $REAL"
+[[ -z "$REAL_MSI" || -f "$REAL_MSI" ]] || die "no installer $REAL_MSI"
+[[ -z "$REAL$REAL_MSI" || -f "$STAGE/release-manifest.txt" ]] \
+    || die "a real installer needs, with --stage, its staged folder"
 
 remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 remote ver >/dev/null 2>&1 || die "cannot reach '$HOST' over ssh. Is the box switched on?"
@@ -62,11 +70,19 @@ scp -q "$REPO_ROOT/scripts/test_windows_installers.ps1" "$HOST:$REMOTE_NAME/"
 if [[ -n "$TESTS" ]]; then
     scp -q -r "$TESTS" "$HOST:$REMOTE_NAME/tests"
     arguments+=" -Tests \"$folder\\tests\""
+    [[ -z "$ONLY" ]] || arguments+=" -Only $ONLY"
 fi
 if [[ -n "$REAL" ]]; then
     scp -q "$REAL" "$HOST:$REMOTE_NAME/real-setup.exe"
+    arguments+=" -Real \"$folder\\real-setup.exe\""
+fi
+if [[ -n "$REAL_MSI" ]]; then
+    scp -q "$REAL_MSI" "$HOST:$REMOTE_NAME/real.msi"
+    arguments+=" -RealMsi \"$folder\\real.msi\""
+fi
+if [[ -n "$REAL$REAL_MSI" ]]; then
     scp -q -r "$STAGE" "$HOST:$REMOTE_NAME/stage"
-    arguments+=" -Real \"$folder\\real-setup.exe\" -Stage \"$folder\\stage\" -OpenEditor"
+    arguments+=" -Stage \"$folder\\stage\" -OpenEditor"
 fi
 runner="$(mktemp)"
 printf '%s\r\n' '@echo off' \

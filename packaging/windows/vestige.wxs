@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Anthony Schemel -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  The Windows .msi (3D_E-S0803, spec §4.4), for our own build of WiX 7.0.1
+  (scripts/build_wix.py). scripts/build_windows_msi.py compiles it, together with the list
+  of files and the wizard's pages, which scripts/write_msi_files.py writes.
+
+  The files under app are Vestige's own. This package only copies them there;
+  vestige-setup-helper.exe (spec §4.2) puts the user's files aside before, back after, and
+  deletes what an uninstall removes.
+
+  Defined on WiX's command line:
+    AppVersion    three numbers, which is all Windows Installer compares
+    StageDir      the staged folder, for the list of files
+    HelperExe     vestige-setup-helper.exe
+    IconFile      vestige.ico
+    MarkerFile    installed-by-msi.txt
+    licenseRtf, exclamationIco, infoIco, newIco, upIco    for the wizard's pages
+    FailAfterCopy only for the tests: stops with an error once all is copied
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- UpgradeCode is fixed for ever: later versions find earlier installs by it. -->
+  <Package Name="Vestige" Manufacturer="Anthony Schemel" Version="$(AppVersion)"
+           UpgradeCode="{67B43160-9C2F-4338-B16F-1C98CC18001D}" Language="1033"
+           Scope="perUser" InstallerVersion="500" Compressed="yes" Codepage="65001">
+    <SummaryInformation Description="Vestige $(AppVersion)" Keywords="Installer" />
+    <!-- The first cabinet is copied first. It has only the manifest: with it, a copy that is
+         cut off can be told from the user's files. -->
+    <Media Id="1" Cabinet="first.cab" EmbedCab="yes" CompressionLevel="high" />
+    <Media Id="2" Cabinet="files.cab" EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- The earlier version leaves Windows' list only once this one is in place. Windows
+         Installer cannot put it back there for a user who is no administrator.
+         A rebuilt package of one version replaces it. -->
+    <MajorUpgrade Schedule="afterInstallFinalize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Vestige is installed. Nothing was changed. To go back to this one, first uninstall Vestige in Windows' list of apps; the files you made or changed stay." />
+
+    <!-- What is on this computer. -->
+    <Property Id="EARLIERFOLDER" Secure="yes">
+      <RegistrySearch Id="EarlierFolder" Root="HKCU" Key="Software\Vestige\Msi" Name="InstallFolder" Type="raw" />
+    </Property>
+    <Property Id="OTHERKIND" Secure="yes">
+      <!-- The setup .exe's entry in Windows' list of apps; the id is AppId in vestige.iss. -->
+      <RegistrySearch Id="OtherKind" Root="HKCU" Name="UninstallString" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{F85A0794-4979-4402-8556-F80B699EBCCB}_is1" />
+    </Property>
+    <Property Id="WINDOWSBUILD" Secure="yes">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Name="CurrentBuildNumber" Type="raw"
+                      Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" />
+    </Property>
+    <Property Id="SCENEOWNER" Secure="yes">
+      <RegistrySearch Id="SceneOwner" Root="HKCU" Key="Software\Classes\.scene" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR NOT OTHERKIND"
+            Message="Vestige is already installed on this computer by its setup program. Nothing was changed. Uninstall it first in Windows' list of apps; the files you made or changed stay." />
+    <!-- The first Windows that honours cmake/utf8_code_page.manifest. -->
+    <Launch Condition="Installed OR WINDOWSBUILD &gt;= 18362"
+            Message="Vestige needs Windows 10, version 1903, or a newer Windows." />
+
+    <!-- An upgrade, a repair and an uninstall stay in the folder of the first install: the
+         user's files are there. -->
+    <SetProperty Id="INSTALLFOLDER" Value="[EARLIERFOLDER]" After="AppSearch" Sequence="both"
+                 Condition="EARLIERFOLDER" />
+    <!-- Write every file, whatever is in app now: set-aside takes that away before the copy,
+         but after Windows Installer chose what to copy. -->
+    <SetProperty Id="REINSTALLMODE" Value="amus" Before="CostInitialize" Sequence="execute" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <!-- Closing Vestige from outside could lose unsaved work. The helper refuses instead. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <!-- Without room for the way back, stop; never go on without it. -->
+    <Property Id="PROMPTROLLBACKCOST" Value="F" />
+
+    <Icon Id="vestige.ico" SourceFile="$(IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="vestige.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/milnet01/Vestige" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/milnet01/Vestige/issues" />
+    <!-- A change of options would put app aside and not copy it again. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Vestige">
+          <Directory Id="APPFOLDER" Name="app" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Vestige" Title="Vestige" Description="The program and its files." Level="1"
+             AllowAbsent="no" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER" Display="expand">
+      <ComponentGroupRef Id="AppFiles" />
+      <Component Id="OuterFolder" Directory="INSTALLFOLDER" Guid="{53A6612F-8C3D-4E37-9D46-F6C2B1B4BA7C}">
+        <!-- Also read by the setup .exe (OtherKindInstalled in vestige.iss). -->
+        <RegistryValue Root="HKCU" Key="Software\Vestige\Msi" Name="InstallFolder" Type="string"
+                       Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <!-- Tells Vestige how it was installed (engine/update/update_installer.h). -->
+        <File Id="InstalledByMsi" Name="installed-by-msi.txt" Source="$(MarkerFile)" DiskId="2" />
+        <RemoveFolder Id="OuterFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="ProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+      </Component>
+      <Component Id="StartMenu" Directory="ProgramMenuFolder" Guid="{447287FC-7004-44B9-BB3D-E91CE080FE2E}">
+        <RegistryValue Root="HKCU" Key="Software\Vestige\Msi" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="StartMenu" Name="Vestige" Target="[APPFOLDER]vestige.exe" WorkingDirectory="APPFOLDER" />
+      </Component>
+    </Feature>
+    <Feature Id="DesktopShortcut" Title="Desktop shortcut" Description="Puts Vestige on the desktop."
+             Level="2" AllowAdvertise="no">
+      <Component Id="Desktop" Directory="DesktopFolder" Guid="{3BB24CB4-146D-4962-9807-B9C5F960D5EA}">
+        <RegistryValue Root="HKCU" Key="Software\Vestige\Msi" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="Desktop" Name="Vestige" Target="[APPFOLDER]vestige.exe" WorkingDirectory="APPFOLDER" />
+      </Component>
+    </Feature>
+    <Feature Id="SceneFiles" Title="Open .scene files"
+             Description="Opens a scene in Vestige when you double-click its file." Level="1" AllowAdvertise="no">
+      <Component Id="SceneFiles" Directory="APPFOLDER" Guid="{E1054884-9C1D-4665-AD3F-BDA5CFE8A76E}">
+        <RegistryValue Root="HKCU" Key="Software\Vestige\Msi" Name="SceneFiles" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryKey Root="HKCU" Key="Software\Classes\Vestige.scene">
+          <RegistryValue Type="string" Value="Vestige scene" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[APPFOLDER]vestige.exe,0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[APPFOLDER]vestige.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKCU" Key="Software\Classes\[SCENEKEY]" Type="string" Value="Vestige.scene" />
+      </Component>
+    </Feature>
+    <!-- Windows Installer would delete the .scene file type at an uninstall, also when another
+         program has taken it since. Then this names our own key instead, which goes anyway. -->
+    <Property Id="SCENEKEY" Value=".scene" />
+    <SetProperty Id="SCENEKEY" Value="Vestige.scene" After="AppSearch" Sequence="execute"
+                 Condition="REMOVE~=&quot;ALL&quot; AND SCENEOWNER AND SCENEOWNER &lt;&gt; &quot;Vestige.scene&quot;" />
+
+    <!-- The setup helper (spec §4.2), from the package itself, as the user.
+         The dot: the folder ends in a backslash, which would swallow the closing quote.
+         A silent run shows no windows, so the helper must not either. Where it refuses it is
+         always quiet: Windows Installer then shows Error1722, in front and with the keyboard,
+         which the helper's own message cannot have. -->
+    <SetProperty Id="HELPERQUIET" Value="--quiet" Before="LaunchConditions" Sequence="execute" Condition="UILevel = 2" />
+    <!-- Named "SetupHelper" it pushed Microsoft's rules out of "wix msi validate" (error 2721). -->
+    <Binary Id="VestigeSetupHelper" SourceFile="$(HelperExe)" />
+    <CustomAction Id="GoBack" BinaryRef="VestigeSetupHelper" Execute="rollback" Impersonate="yes" Return="ignore"
+                  ExeCommand="go-back &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
+    <CustomAction Id="SetAside" BinaryRef="VestigeSetupHelper" Execute="deferred" Impersonate="yes" Return="check"
+                  ExeCommand="set-aside &quot;[INSTALLFOLDER].&quot; --quiet" />
+    <!-- Commit actions run once nothing else can fail. One that fails would make Windows
+         Installer go back all the same, so these two are never counted as failed. -->
+    <CustomAction Id="Carry" BinaryRef="VestigeSetupHelper" Execute="commit" Impersonate="yes" Return="ignore"
+                  ExeCommand="carry &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
+    <CustomAction Id="Remove" BinaryRef="VestigeSetupHelper" Execute="commit" Impersonate="yes" Return="ignore"
+                  ExeCommand="remove &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
+    <!-- Asked before Windows Installer changes anything: if it only failed later, an ordinary
+         user's Vestige would be gone from Windows' list of apps, as Windows Installer cannot
+         put that back. Two steps: put app aside, which refuses while Vestige runs or a file
+         is held open, and bring it back at once. -->
+    <CustomAction Id="TrySetAside" BinaryRef="VestigeSetupHelper" Execute="immediate" Impersonate="yes" Return="check"
+                  ExeCommand="set-aside &quot;[INSTALLFOLDER].&quot; --quiet" />
+    <CustomAction Id="TryGoBack" BinaryRef="VestigeSetupHelper" Execute="immediate" Impersonate="yes" Return="check"
+                  ExeCommand="go-back &quot;[INSTALLFOLDER].&quot; [HELPERQUIET]" />
+    <!-- Without rollback Windows Installer runs neither GoBack nor the two commit actions. -->
+    <CustomAction Id="NoWayBack"
+                  Error="Windows is set to install without a way back after a failure. Vestige's setup needs it to keep your files safe. Nothing was changed." />
+    <InstallExecuteSequence>
+      <Custom Action="NoWayBack" After="InstallValidate" Condition="RollbackDisabled" />
+      <Custom Action="TrySetAside" After="NoWayBack" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="TryGoBack" After="TrySetAside" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <!-- An upgrade ends with the earlier version's own uninstall, when app is the new
+           version's: that one runs no helper and deletes no files. -->
+      <Custom Action="GoBack" Before="SetAside" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="SetAside" Before="ProcessComponents" Condition="NOT Installed OR REINSTALL OR (REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE)" />
+      <RemoveFiles Condition="NOT UPGRADINGPRODUCTCODE" />
+      <RemoveFolders Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="Carry" Before="InstallFinalize" Condition="(NOT Installed OR REINSTALL) AND NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="Remove" Before="InstallFinalize" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <?ifdef FailAfterCopy ?>
+    <CustomAction Id="FailAfterCopy" BinaryRef="VestigeSetupHelper" Execute="deferred" Impersonate="yes" Return="check"
+                  ExeCommand="fail-for-the-test &quot;[INSTALLFOLDER].&quot; --quiet" />
+    <InstallExecuteSequence>
+      <!-- Not later: an ordinary user's Windows Installer cannot take back RegisterProduct. -->
+      <Custom Action="FailAfterCopy" Before="RegisterProduct" Condition="NOT Installed" />
+    </InstallExecuteSequence>
+    <?endif?>
+
+    <!-- The wizard: WiX's own pages, as write_msi_files.py changes them. -->
+    <UIRef Id="WixUI_FeatureTree_X64" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Start Vestige" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="StartVestige" Directory="APPFOLDER" ExeCommand="&quot;[APPFOLDER]vestige.exe&quot;"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <UI>
+      <Error Id="1722" Message="!(loc.Error1722)" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="StartVestige" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>
