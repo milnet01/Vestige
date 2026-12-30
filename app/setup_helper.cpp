@@ -57,8 +57,9 @@ SetupExit runAlone(const std::string& verb, const std::filesystem::path& outer)
     constexpr DWORD FIVE_MINUTES = 300'000;  // copying a large library takes a while
     const HANDLE turn = ::CreateMutexW(nullptr, FALSE, L"Local\\VestigeSetupHelper");
     const bool isOurs = !turn || ::WaitForSingleObject(turn, FIVE_MINUTES) != WAIT_TIMEOUT;
-    const SetupExit result =
-        isOurs ? Vestige::Update::runSetupVerb(verb, outer) : Vestige::Update::exitForNoTurn(verb);
+    Vestige::Update::SetupHost host;
+    host.hasTurn = [isOurs] { return isOurs; };
+    const SetupExit result = Vestige::Update::runSetupVerb(verb, outer, host);
     if (turn && isOurs)
     {
         ::ReleaseMutex(turn);

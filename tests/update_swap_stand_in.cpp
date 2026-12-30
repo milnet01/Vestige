@@ -6,8 +6,8 @@
 /// 
 /// Reads `stand-in.txt` beside itself, "<role> <milliseconds> <exit code>
 /// [<an option it does not know>]", and adds its role to `started.txt` in the folder above, and to `arguments.txt`
-/// there "<role>|<working folder>|<each argument>...". One that is
-/// told to run for ten seconds or more runs the clean-up, from three seconds in, as
+/// there "<role>|<working folder>|<each argument>...". It first puts
+/// back what a failed update left, as main.cpp does. One that is told to run for ten seconds or more runs the clean-up, from three seconds in, as
 /// the engine does. Given
 /// the option it does not know, it exits with 2 at once, as the engine does.
 /// 
@@ -61,6 +61,7 @@ int main(int argc, char** argv)
         return 2;
     }
 
+    Vestige::Update::putBackAtStart(Vestige::Update::InstallKind::WindowsZip, folder);
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     std::unique_ptr<Vestige::Update::UpdateCleanup> cleanup;
     if (milliseconds >= 10'000)

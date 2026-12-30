@@ -270,7 +270,10 @@ bool SetupRun::isHalfMade() const
     // not yet moved, or back.
     return m_mark == SetAsideMark::FirstInstall
            || (m_mark == SetAsideMark::EarlierVersion && isVersionFolder(m_old))
-           || isVestigesNote(m_app / VESTIGE_FOLDER_NOTE_NAME);
+           || isVestigesNote(m_app / VESTIGE_FOLDER_NOTE_NAME)
+           // What the update helper could not delete when it had to leave the version in
+           // app.old. Setup and the updater put no version here without its manifest.
+           || (!readManifest(m_app) && isCompleteInstall(m_old));
 }
 
 /// Ends a setAside() that did not move `app`: no mark, or goBack() would undo an
@@ -703,17 +706,17 @@ SetupExit removeInstall(const fs::path& outer, const SetupHost& host)
     return SetupRun(outer, host).removeInstall();
 }
 
-SetupExit exitForNoTurn(std::string_view verb)
-{
-    return verb == "remove" || verb == "carry" ? SetupExit::Failed : SetupExit::Running;
-}
-
 SetupExit runSetupVerb(std::string_view verb, const fs::path& outer, const SetupHost& host)
 {
     if (!outer.is_absolute()
         || outer.native().find(fs::path::value_type('"')) != fs::path::string_type::npos)
     {
         return SetupExit::Failed;
+    }
+    if (!host.hasTurn())
+    {
+        // The callers of these two take only Failed for "not finished".
+        return verb == "remove" || verb == "carry" ? SetupExit::Failed : SetupExit::Running;
     }
     try
     {

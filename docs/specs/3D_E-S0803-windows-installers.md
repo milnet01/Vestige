@@ -106,7 +106,8 @@ wrong and may have swallowed `--quiet`.
 - **Whole or half-made.** `app` is whole when it holds every file its manifest
   lists, and is then the newest version whatever the mark says, because the user
   may have started it. Otherwise it is half-made when the mark says an install
-  was at work, or when it holds `vestige-folder.txt`. `set-aside` puts that file in
+  was at work, when it holds `vestige-folder.txt`, or when it has no manifest and
+  `app.old` is whole, as an update that could not go back leaves them. `set-aside` puts that file in
   the new `app` before the installer copies anything; it goes once `app` is whole.
 - **Whose folder, whose file: one rule**, for the helper and for Vestige's own
   clean-up (`engine/update/update_folders.h`). In doubt the file stays.

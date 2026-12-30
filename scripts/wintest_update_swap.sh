@@ -14,7 +14,7 @@
 #   cmake --build build-msvc --target update_swap_stand_in
 #
 # Usage:
-#   scripts/wintest_update_swap.sh                      # about eleven minutes
+#   scripts/wintest_update_swap.sh                      # about twelve minutes
 #   scripts/wintest_update_swap.sh --released v0.1.76   # which release's helper
 #   scripts/wintest_update_swap.sh --bin DIR            # where the stand-in is
 set -euo pipefail

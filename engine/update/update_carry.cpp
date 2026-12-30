@@ -324,52 +324,54 @@ fs::path moveBeside(const fs::path& relative, const fs::path& dir)
     return {};
 }
 
-/// One file of putBackShippedFiles(). True once its place holds it.
+/// One file of putBackFiles(). True once its place holds it and @a oldDir does not.
 bool putBackFile(const fs::path& relative, const fs::path& oldDir, const fs::path& installDir,
-                 const fs::path& tempDir, const StopSignal& stop)
+                 const StopSignal& stop)
 {
+    const fs::path source = oldDir / relative;
     const fs::path target = installDir / relative;
     const Spot spot = spotAt(installDir, relative);
     if (spot == Spot::Blocked)
     {
         return false;
     }
+    fs::path beside;
     if (spot == Spot::File)
     {
-        const auto same = sameContent(oldDir / relative, target, stop);
-        if (!same || *same)
+        const auto same = sameContent(source, target, stop);
+        if (!same)
         {
-            return same.has_value();
+            return false;
+        }
+        if (*same)
+        {
+            // Or a later run would put it over what the user makes of the other one.
+            deleteTree(source, stop);
+            return !isTaken(source);
+        }
+        beside = moveBeside(relative, installDir);
+        if (beside.empty())
+        {
+            return false;
         }
     }
-    // Copied first, so that the place is empty for no longer than two renames take.
-    const fs::path ready = tempDir / "ready";
-    if (!copyFile(oldDir / relative, tempDir / "unfinished", ready, stop))
-    {
-        return false;
-    }
+    // Should the power go here, the next start finds the place free.
     std::error_code ec;
-    const fs::path beside = spot == Spot::File ? moveBeside(relative, installDir) : fs::path();
-    if (spot == Spot::File && beside.empty())
-    {
-        fs::remove(ready, ec);
-        return false;
-    }
     fs::create_directories(target.parent_path(), ec);
-    if (!moveWithoutReplacing(ready, target))
+    if (!moveWithoutReplacing(source, target))
     {
         if (!beside.empty())
         {
-            fs::rename(installDir / beside, target, ec);
+            moveWithoutReplacing(installDir / beside, target);
         }
-        fs::remove(ready, ec);
         return false;
     }
+    deleteTree(source, stop);  // a second name for the same file, where it could not go
     Logger::info("Update: " + nameForLog(relative) + " is the installed version's again"
                  + (beside.empty() ? std::string()
                                    : "; what was there is " + nameForLog(beside)
                                          + " in the Vestige folder"));
-    return true;
+    return !isTaken(source);
 }
 
 }  // namespace
@@ -528,8 +530,7 @@ CarryResult carryUserFiles(std::vector<CarrySource>& sources, const fs::path& ne
     return result;
 }
 
-bool putBackShippedFiles(const fs::path& oldDir, const fs::path& installDir,
-                         const fs::path& tempDir, const StopSignal& stop)
+bool putBackFiles(const fs::path& oldDir, const fs::path& installDir, const StopSignal& stop)
 {
     if (!isLeftByGoingBack(oldDir))
     {
@@ -555,21 +556,14 @@ bool putBackShippedFiles(const fs::path& oldDir, const fs::path& installDir,
     bool isDone = listFiles(oldDir, stop, files, links);
     for (const fs::path& relative : files)
     {
-        const bool isManifest = own && relative == RELEASE_MANIFEST_NAME;
-        const auto listed = shipped.find(manifestKey(relative));
-        if (!isManifest && listed == shipped.end())
+        if (relative == VESTIGE_FOLDER_NOTE_NAME || putBackFile(relative, oldDir, installDir, stop))
         {
             continue;
         }
-        const auto hash = hashFile(oldDir / relative, stop);
-        if (hash && !isManifest && *hash != listed->second)
-        {
-            continue;  // the user changed it: carryUserFiles() copies it
-        }
-        if (!hash || !putBackFile(relative, oldDir, installDir, tempDir, stop))
-        {
-            isDone = false;
-        }
+        // One the user added can still go beside: carryUserFiles() sees to that.
+        const bool isShipped = (own && relative == RELEASE_MANIFEST_NAME)
+                               || shipped.count(manifestKey(relative)) > 0;
+        isDone = isDone && !isShipped;
     }
     return isDone;
 }

@@ -622,6 +622,91 @@ TEST_F(CleanupAfterGoingBackTest, WhatCannotBePutBackYetIsKept)
     EXPECT_FALSE(fs::exists(m_old));
 }
 
+// Vestige may end before its first frame for want of the file, so before the clean-up.
+TEST_F(CleanupAfterGoingBackTest, AStartPutsItBackFirst)
+{
+    leaveInOld(m_shader, "new shader");
+    int logs = 0;
+    putBackAtStart(InstallKind::Tarball, m_install, [&logs] { ++logs; });
+    EXPECT_EQ(read(m_install / m_shader), "new shader");
+    putBackAtStart(InstallKind::WindowsZip, m_install, [&logs] { ++logs; });
+    EXPECT_EQ(read(m_install / m_shader), "old shader");
+    EXPECT_EQ(logs, 1);
+
+    // What the user makes of it before the old folder is deleted stays in use.
+    write(m_install / m_shader, "my shader");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / m_shader), "my shader");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+// The power went between moving one away and the other in.
+TEST_F(CleanupAfterGoingBackTest, AStartPutsAMissingFileBack)
+{
+    leaveInOld(m_shader, "new shader");
+    fs::remove(m_install / m_shader);
+    putBackAtStart(InstallKind::WindowsZip, m_install);
+    EXPECT_EQ(read(m_install / m_shader), "old shader");
+}
+
+TEST_F(CleanupAfterGoingBackTest, AStartWaitsForASetupAtWork)
+{
+    const fs::path app = m_root / "app";
+    fs::rename(m_install, app);
+    fs::rename(m_old, m_root / "app.old");
+    write(m_root / "app.old" / m_shader, "old shader");
+    write(app / m_shader, "new shader");
+    ASSERT_TRUE(writeSetAsideMark(m_root, SetAsideMark::EarlierVersion, callingProgram()));
+    putBackAtStart(InstallKind::WindowsZip, app);
+    EXPECT_EQ(read(app / m_shader), "new shader");
+    ASSERT_TRUE(clearSetAsideMark(m_root, 0ms));
+    putBackAtStart(InstallKind::WindowsZip, app);
+    EXPECT_EQ(read(app / m_shader), "old shader");
+}
+
+TEST(UpdateAtStart, MainPutsFilesBackBeforeItLooksForTheAssets)
+{
+    std::ifstream in(fs::path(VESTIGE_SOURCE_ROOT) / "app/main.cpp");
+    std::stringstream source;
+    source << in.rdbuf();
+    const std::string text = source.str();
+    ASSERT_NE(text.find("putBackAtStart("), std::string::npos);
+    EXPECT_LT(text.find("putBackAtStart("), text.find("resolveAssetPath("));
+}
+
+// Its place held the new version's, so theirs was not in use.
+TEST_F(CleanupAfterGoingBackTest, AShippedFileTheUserChangedIsInUseAgain)
+{
+    write(m_install / m_shader, "my shader");
+    leaveInOld(m_shader, "new shader");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / m_shader), "my shader");
+    EXPECT_EQ(read(m_install / "your-files-from-1" / m_shader), "new shader");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+// While its place is held it waits: a copy beside would be all that is left of it.
+TEST_F(CleanupAfterGoingBackTest, AChangedFileThatCannotBePutBackYetWaits)
+{
+    write(m_install / m_shader, "my shader");
+    leaveInOld(m_shader, "new shader");
+    fs::remove(m_install / m_shader);
+    write(m_install / m_shader / "in the way.txt", "a folder has the name");
+    finishUpdate();
+    EXPECT_EQ(read(m_old / m_shader), "my shader");
+    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1"));
+}
+
+// The helper leaves the manifest where the note's name is taken.
+TEST_F(CleanupAfterGoingBackTest, AFileOfTheUsersWithTheNotesNameComesBack)
+{
+    write(m_old / VESTIGE_FOLDER_NOTE_NAME, "my notes");
+    fs::copy_file(m_install / RELEASE_MANIFEST_NAME, m_old / RELEASE_MANIFEST_NAME);
+    finishUpdate();
+    EXPECT_EQ(read(m_install / VESTIGE_FOLDER_NOTE_NAME), "my notes");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
 TEST_F(CleanupAfterGoingBackTest, NothingIsPutIntoAnotherVersion)
 {
     leaveInOld(RELEASE_MANIFEST_NAME, std::string(64, 'a') + "  vestige.exe\n");

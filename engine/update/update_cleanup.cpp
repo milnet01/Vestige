@@ -48,17 +48,14 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
         return;
     }
     // Before the look at the manifest, which may be one of these files.
-    const fs::path tempDir = unfinishedCopiesDir(installDir);
     std::vector<fs::path> notPutBack;
     for (const fs::path& folder : previousInstalls(installDir))
     {
-        if (!putBackShippedFiles(folder, installDir, tempDir, stop))
+        if (!putBackFiles(folder, installDir, stop))
         {
             notPutBack.push_back(folder);
         }
     }
-    std::error_code ec;
-    fs::remove_all(tempDir, ec);
     if (isFromSetup)
     {
         if (!isCompleteInstall(installDir))
@@ -79,16 +76,16 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     std::vector<CarrySource> sources;
     for (const fs::path& folder : previousInstalls(installDir))
     {
-        sources.push_back({folder, planCarry(folder, installDir, stop)});
+        // What is still to be put back must not go to your-files-from-<n> meanwhile.
+        const bool isPutBack =
+            std::find(notPutBack.begin(), notPutBack.end(), folder) == notPutBack.end();
+        sources.push_back(
+            {folder, isPutBack ? planCarry(folder, installDir, stop) : CarryPlan()});
     }
+    const fs::path tempDir = unfinishedCopiesDir(installDir);
     const CarryResult result = carryUserFiles(sources, installDir, tempDir, stop);
+    std::error_code ec;
     fs::remove_all(tempDir, ec);
-    for (CarrySource& source : sources)
-    {
-        const bool isPutBack = std::find(notPutBack.begin(), notPutBack.end(), source.folder)
-                               == notPutBack.end();
-        source.hasArrived = source.hasArrived && isPutBack;
-    }
     if (result.copied > 0)
     {
         Logger::info("Update: copied " + std::to_string(result.copied)
@@ -135,6 +132,24 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
         }
     }
     deleteDoneFolders(installDir, stop);
+}
+
+void putBackAtStart(InstallKind kind, const fs::path& installDir,
+                    const std::function<void()>& openLog)
+{
+    const fs::path old = withSuffix(installDir, ".old");
+    if (kind != InstallKind::WindowsZip || !isLeftByGoingBack(old)
+        || (isInstallersFolder(installDir) && isAnotherSetupAtWork(installDir.parent_path(), {})))
+    {
+        return;
+    }
+    openLog();
+    if (!putBackFiles(old, installDir, StopSignal()))
+    {
+        Logger::warning("Update: some of Vestige's own files are still in "
+                        + nameForLog(old.filename())
+                        + ", because another program has a file open; the next start tries again");
+    }
 }
 
 UpdateCleanup::UpdateCleanup(InstallKind kind, fs::path installDir, fs::path appimagePath,

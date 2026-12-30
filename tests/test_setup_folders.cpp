@@ -969,10 +969,28 @@ TEST_F(SetupFoldersTest, ASecondSetupChangesNothingWhileTheFirstIsAtWork)
 // Windows' list of apps.
 TEST_F(SetupFoldersTest, AnUninstallThatGetsNoTurnIsNotFinished)
 {
-    EXPECT_EQ(exitForNoTurn("remove"), SetupExit::Failed);
-    EXPECT_EQ(exitForNoTurn("carry"), SetupExit::Failed);
-    EXPECT_EQ(exitForNoTurn("set-aside"), SetupExit::Running);
-    EXPECT_EQ(exitForNoTurn("go-back"), SetupExit::Running);
+    copyVersion(m_app, "1");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    const auto before = contentsOf(m_outer);
+    m_host.hasTurn = [] { return false; };
+    EXPECT_EQ(runSetupVerb("remove", m_outer, m_host), SetupExit::Failed);
+    EXPECT_EQ(runSetupVerb("carry", m_outer, m_host), SetupExit::Failed);
+    EXPECT_EQ(runSetupVerb("set-aside", m_outer, m_host), SetupExit::Running);
+    EXPECT_EQ(runSetupVerb("go-back", m_outer, m_host), SetupExit::Running);
+    EXPECT_EQ(contentsOf(m_outer), before);
+}
+
+// After a failed update that could not put the version back: the new program was open.
+TEST_F(SetupFoldersTest, ACancelledSetupGoesBackToTheVersionAnUpdateLeftInOld)
+{
+    copyVersion(m_old, "1");
+    addUserFiles(m_old);
+    write(m_app / "vestige.exe", "program 2");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "3");
+    ASSERT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+    expectUserFiles(m_app);
 }
 
 // ------------------------------------------------------------ messages

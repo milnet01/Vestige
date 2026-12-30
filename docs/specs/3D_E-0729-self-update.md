@@ -248,11 +248,13 @@ folder and starts the old `vestige.exe` the same way. Windows will not rename a 
 while a file in it is open, so the helper tries for 15 s, then moves the old
 files back one by one around the open one. First it puts `vestige-folder.txt` in
 `.old`, which says whose folder it is once only that one file is left in it. A file of the
-user's with that name is moved back like the others, never overwritten. Where the
+user's with that name is moved back like the others, never overwritten; where it cannot
+be, `.old` gets a copy of the manifest instead of the note. What is left in `.old`
+is named in a message. Where the
 new `vestige.exe` itself is held open, nothing moves back: the old version is
-started from `.old`, a message names that folder and says how to put it back, and
-the note goes into the install folder, so that the Windows installers take what is
-left there for a half-made copy. The helper
+started from `.old`, and a message names that folder and says how to put it back.
+The Windows installers take what is left in the install folder for a half-made copy,
+because it has no manifest. The helper
 deletes the staging folder last, after the wait: that folder is how the Windows
 installers know that an update is at work (3D_E-S0803 §4.2). The
 editor exits once the helper has started. The helper never deletes a `.old` it
@@ -299,10 +301,14 @@ seconds after the first frame:
    still need `app.old`. It also waits while the installer that made
    `vestige-setup.txt` runs. Then that file is deleted too, if setup wrote it
    (3D_E-S0803 §4.2).
-7. Before all of this, a shipped file that the helper could not put back, because its
-   place was held open, goes from `.old` to that place, if the install folder holds
-   the program of the same version. What stood there goes to
-   `your-files-from-<n>/<path>`. Until it is done `.old` stays.
+7. Before all of this, a file that the helper could not put back, because its place
+   was held open, moves from `.old` to that place, if the install folder holds
+   the program of the same version. The user's changed ones do so too. What stood there
+   goes to `your-files-from-<n>/<path>`. Until it is done `.old` stays. It is
+   already tried in `main()`, before Vestige looks for its assets (`putBackAtStart`),
+   since it may not reach its first frame without the file; not while setup is at
+   work. A wrong or missing library can still stop Windows before `main()`; setup or
+   the zip then repairs it.
 
 Closing the editor stops this work at once; the next start finishes it.
 

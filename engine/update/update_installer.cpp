@@ -523,24 +523,31 @@ function Restore-Old {
         [IO.File]::Move((Join-Path $old 'vestige.exe'), $exe)
     } catch {
         if (Test-NoteFree $note) { try { [IO.File]::Delete($note) } catch { } }
-        # Vestige's setup then takes this for a half-made copy and goes back to .old.
-        Write-Note $Install
         return $old
     }
     Move-Contents $old $Install
     if (Test-Path -LiteralPath $old) {
-        if (Get-AllButNote $old) { Write-Note $old }  # a file of the user's may have had the name before
-        else { try { [IO.File]::Delete($note); [IO.Directory]::Delete($old) } catch { } }
+        if (Get-AllButNote $old) {
+            Write-Note $old  # a file of the user's may have had the name before
+            # Where it still has: the list proves whose folder it is as well.
+            if (-not (Test-NoteFree $note)) { try { [IO.File]::Copy((Join-Path $Install 'release-manifest.txt'), (Join-Path $old 'release-manifest.txt')) } catch { } }
+        } else { try { [IO.File]::Delete($note); [IO.Directory]::Delete($old) } catch { } }
     }
     Drop-Aside $aside
     return $Install
 }
 
-# The old version runs from .old now, and the shortcuts lead to a folder without it.
-function Show-WhereItIs {
-    $text = "The update did not work. Your version of Vestige is whole, but it could not be put back in its folder, because another program has a file there open. Vestige and all your files are now in:`n`n$old`n`nUntil it is put back, start Vestige from there. To put it back, close Vestige, restart the computer, and move everything from that folder into this one, replacing what is there:`n`n$Install"
+function Show-Message([string]$text) {
     [Console]::WriteLine($text)  # for scripts/wintest_update_swap.ps1; the user has no console
     try { $null = (New-Object -ComObject WScript.Shell).Popup($text, $MessageSeconds, 'Vestige', 0x10030) } catch { }  # a warning, in front
+}
+# The old version runs from .old now, and the shortcuts lead to a folder without it.
+function Show-WhereItIs {
+    Show-Message "The update did not work. Your version of Vestige is whole, but it could not be put back in its folder, because another program has a file there open. Vestige and all your files are now in:`n`n$old`n`nUntil it is put back, start Vestige from there. To put it back, close Vestige, restart the computer, and move everything from that folder into this one, replacing what is there:`n`n$Install"
+}
+# Without one of these files the old version may not start.
+function Show-WhatIsLeft {
+    Show-Message "The update did not work. Your version of Vestige was put back, except for files whose places another program has open. They are still in:`n`n$old`n`nVestige puts them back when it starts and those places are free. If it does not start, or something looks wrong, restart the computer and start Vestige again."
 }
 
 $deadline = (Get-Date).AddSeconds(60)
@@ -581,6 +588,7 @@ try {
     Drop-Staging
     Start-Vestige $from | Out-Null
     if ($from -eq $old) { Show-WhereItIs }
+    elseif ((Test-Path -LiteralPath $old) -and (Get-AllButNote $old)) { Show-WhatIsLeft }
 }
 )PS";
 

@@ -69,6 +69,9 @@ struct SetupHost
     std::function<std::string()> installer = callingProgram;
     /// Whether an installer the mark names still runs.
     std::function<bool(const std::string&)> isRunning = isStillRunning;
+    /// False when another helper kept working for too long. runSetupVerb() then does
+    /// nothing: Failed for `remove` and `carry`, else Running.
+    std::function<bool()> hasTurn = [] { return true; };
 };
 
 /// @brief What in @a outer has a name setup needs and is not proven to be Vestige's
@@ -102,11 +105,6 @@ SetupExit carryBack(const std::filesystem::path& outer, const SetupHost& host = 
 ///        file is the user's. On Failed the mark stays, and an uninstall that starts
 ///        again with setAside() finishes the work.
 SetupExit removeInstall(const std::filesystem::path& outer, const SetupHost& host = {});
-
-/// @brief The exit of a verb that did nothing because another helper kept working:
-///        Failed for `remove` and `carry`, whose callers take only that for "not
-///        finished", else Running.
-SetupExit exitForNoTurn(std::string_view verb);
 
 /// @brief Runs `set-aside`, `go-back`, `carry` or `remove`. Failed, with nothing
 ///        touched, for another verb, and for an @a outer that is not absolute or holds a

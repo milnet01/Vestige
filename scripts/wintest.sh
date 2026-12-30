@@ -91,6 +91,7 @@ BIN_DIR="$REPO_ROOT/build-msvc/bin"
 SOURCE_DATA=(
     CMakeLists.txt
     VERSION
+    app
     engine
     external/smaa
     assets/shaders
