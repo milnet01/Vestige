@@ -27,6 +27,7 @@
 #include "renderer/scoped_shadow_depth_state.h"
 #include "animation/skeleton.h"
 #include "environment/foliage_manager.h"
+#include "profiler/cpu_profiler.h"
 #include "profiler/gpu_timer.h"
 #include "scene/scene.h"
 #include "core/logger.h"
@@ -3325,6 +3326,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         // it is exactly the "Shadow" GPU scope. It and the "Scene" scope opened
         // below partition renderScene, which is why gpu,Shadow + gpu,Scene reports
         // what the single gpu,Scene pass reported before the split.
+        VESTIGE_PROFILE_SCOPE("ShadowPass");
         if (m_gpuTimer) m_gpuTimer->beginPass("Shadow");
 
         // Build shadow caster list (filter out non-casting items like ground planes)

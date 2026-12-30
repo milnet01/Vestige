@@ -162,8 +162,8 @@ Two options:
         separate italic font atlas needed (`renderText2DOblique` +
         `text_oblique::applyShear` on the existing upright atlas).
       - `Colour` — warm-amber (accent-family `{0.784, 0.604, 0.243}`),
-        upright. Default — matches the partially-sighted primary
-        user priority: italic typography is harder for low-vision
+        upright. Default — matches the low-vision priority:
+        italic typography is harder for low-vision
         reading than colour differentiation, so upright + amber is
         more accessible while still visually distinct from dialogue
         white and sound-cue cyan-grey. Developers who prefer the

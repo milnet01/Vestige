@@ -173,7 +173,7 @@ Replace the bracketed bits with the actual subsystem detail. State explicitly an
 
 ## 12. Accessibility **(required)**
 
-The user is partially sighted (per memory). Subsystems that produce user-facing output (UI, audio cues, captions, focus rings, color choices) must list accessibility constraints here. Subsystems with no user-facing output write *"Not applicable — no user-facing output"* and the spec is good.
+Vestige must work for people with low vision. Subsystems that produce user-facing output (UI, audio cues, captions, focus rings, color choices) must list accessibility constraints here. Subsystems with no user-facing output write *"Not applicable — no user-facing output"* and the spec is good.
 
 **Infrastructure subsystems whose role is to *route* accessibility settings** (e.g. core, settings, input, event-bus) — list every downstream surface that consumes the routing here, even though the subsystem itself produces no UX. The rule is "if a regression in this subsystem could break accessibility downstream, document the routing."
 

@@ -449,7 +449,7 @@ Every concrete `EditorCommand` subclass that is introduced ships with a focused 
 
 ## 12. Accessibility
 
-The user is partially sighted (project memory). The editor is the engine's largest surface of user-facing pixels — accessibility constraints here are non-negotiable.
+The editor is the engine's largest surface of user-facing pixels — accessibility constraints for people with low vision are non-negotiable here.
 
 **Inspector / panel contrast.** Every Inspector field, every panel header, every dock title-bar must meet the contrast ratio target inherited from the engine theme (CODING_STANDARDS §27 references the runtime UI theme; the editor theme follows the same palette). The dark theme is set via `Editor::setupTheme()` (`engine/editor/editor.cpp` static method). High-contrast variants flow in through `Settings::accessibility.uiHighContrast` via the `UIAccessibilityApplySink`; the editor must subscribe to that in a future pass — the runtime UI does today, the editor inherits the ImGui style and currently does not switch (Open Q2).
 

@@ -266,7 +266,7 @@ Phase 11B touches user-facing input, audio, and visual surfaces heavily — ever
 | Status-effect screen distortion (poison / blur / chromatic aberration) | passes through Phase 10.8 PP suite which honours photosensitive caps | photosensitive |
 | Low-health desaturation + heartbeat pulse | desaturation amount + pulse Hz clamped by `clampStrobeHz` | photosensitive |
 | Diegetic UI as the *only* HUD path (horror) | accessibility fallback: `Settings.gameplay.diegeticUiOnly = false` re-enables a screen-space HUD for partially-sighted players | first-class accessibility surface |
-| RIG health-spine peripheral glow (first-person) | colour-blind friendly palette (full-bright not red-on-dark) — uses accent palette `{0.784, 0.604, 0.243}` (warm amber) the partially-sighted user already prefers per Phase 10.7 narrator-style decision | colour-blind |
+| RIG health-spine peripheral glow (first-person) | colour-blind friendly palette (full-bright not red-on-dark) — uses accent palette `{0.784, 0.604, 0.243}` (warm amber) already chosen for people with low vision by the Phase 10.7 narrator-style decision | colour-blind |
 | Crosshair / reticle | scalable + 4 colour presets (white / yellow / cyan / amber); never red-only | `Settings.accessibility.crosshairColor` |
 | Damage indicator (directional) | duplicates direction with audio panning + arrow icon; never colour-only | duplicate channel |
 

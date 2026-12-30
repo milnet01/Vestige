@@ -222,7 +222,7 @@ Entities need unique IDs for picking, serialization, and undo/redo:
 
 ## Accessibility Considerations
 
-The user is partially sighted. Built-in from the start:
+Built in from the start, for people with low vision:
 
 - **Large fonts:** 18px minimum, scalable via UI Scale setting
 - **High contrast theme:** Dark background (#1A1A1A), bright text (#FFFFFF), 15:1+ contrast ratio

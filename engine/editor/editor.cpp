@@ -98,7 +98,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     }
     // Do NOT enable ViewportsEnable — causes severe framerate drops on Linux/Mesa AMD
 
-    // Load editor font (larger for accessibility — user is partially sighted).
+    // Load editor font (larger, for people with low vision).
     // Inter Tight chosen for cleaner FreeType rasterisation at small sizes
     // than Arimo (the previous default) per the Phase 9C design hand-off.
     std::string fontPath = assetPath + "/fonts/inter_tight.ttf";

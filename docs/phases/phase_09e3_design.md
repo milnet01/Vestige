@@ -469,7 +469,7 @@ Per `feedback_visual_test_each_feature`: every feature gets a manual visual chec
 9. Breakpoint: set, pause, inspect, step, resume.
 10. Flow animation: trigger an event, see the connection animate.
 
-Every step: F11 capture → user reviews per `user_accessibility` memory.
+Every step: F11 capture → user reviews.
 
 ### 10.4 Performance regression test
 
@@ -551,4 +551,3 @@ A binding checklist. **All items required** for 9E-3 to be considered complete a
 - Memory: `feedback_editor_realtime` — WYSIWYG, no rebuild step
 - Memory: `feedback_visual_test_each_feature` — visual validation per step
 - Memory: `feedback_always_write_tests` — tests authored alongside features
-- Memory: `user_accessibility` — F11 frame capture for visual review

@@ -7,12 +7,17 @@
 #include "scene/character_controller_2d_component.h"
 #include "scene/collider_2d_component.h"
 #include "scene/game_templates_2d.h"
+#include "physics/physics_world.h"
 #include "scene/rigid_body_2d_component.h"
 #include "scene/scene.h"
 #include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
+#include "systems/physics2d_system.h"
+#include "systems/scene_2d_runtime.h"
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
 
 using namespace Vestige;
 
@@ -197,4 +202,130 @@ TEST(GameTemplates2D, ShmupEntitiesAreFoundById)
     auto* root = createShmupTemplate(scene);
     ASSERT_NE(root, nullptr);
     expectSubtreeIndexed(scene, *root);
+}
+
+namespace
+{
+
+/// The side-scroller template in play, stepped as the engine steps it.
+class SideScrollerPlay : public ::testing::Test
+{
+protected:
+    PhysicsWorld world;
+    Physics2DSystem system;
+    Scene scene{"s"};
+    Entity* player = nullptr;
+    static constexpr float DT = 1.0f / 60.0f;
+
+    void SetUp() override
+    {
+        ASSERT_TRUE(world.initialize());
+        system.setPhysicsWorldForTesting(&world);
+        createSideScrollerTemplate(scene);
+        system.onSceneLoad(scene);
+        player = find("Player");
+        ASSERT_NE(player, nullptr);
+    }
+
+    void TearDown() override
+    {
+        system.onSceneUnload(scene);
+        world.shutdown();
+    }
+
+    Entity* find(const std::string& name)
+    {
+        Entity* found = nullptr;
+        scene.forEachEntity([&](Entity& e) { found = e.getName() == name ? &e : found; });
+        return found;
+    }
+
+    void frame(const CharacterControl2DInput& in)
+    {
+        world.update(DT);
+        system.syncTransforms(scene);
+        stepScene2D(scene, &system, in, DT);
+    }
+
+    bool isOnGround()
+    {
+        return player->getComponent<CharacterController2DComponent>()->onGround;
+    }
+
+    /// Puts the player down at @p x on the floor and waits until it stands.
+    void standAt(float x)
+    {
+        system.setTransform(*player, glm::vec2(x, 0.95f), 0.0f);
+        system.setLinearVelocity(*player, glm::vec2(0.0f));
+        for (int i = 0; i < 60; ++i)
+        {
+            frame({});
+        }
+    }
+};
+
+} // namespace
+
+TEST_F(SideScrollerPlay, AFullJumpIsInTheAirForAboutOnePointSevenSeconds)
+{
+    standAt(-10.0f);
+    ASSERT_TRUE(isOnGround());
+    const float floorY = player->transform.position.y;
+
+    CharacterControl2DInput jump;
+    jump.wantsJump = true;
+    jump.jumpHeld = true;
+    frame(jump);
+    jump.wantsJump = false;
+    int frames = 0;
+    float top = floorY;
+    // From the press until the feet are back at the height they left.
+    do
+    {
+        frame(jump);
+        ++frames;
+        top = std::max(top, player->transform.position.y);
+    } while (frames < 600 && (top < floorY + 1.0f || player->transform.position.y > floorY + 0.02f));
+
+    const float airTime = static_cast<float>(frames) * DT;
+    const float height = top - floorY;
+    RecordProperty("airTime", std::to_string(airTime));
+    RecordProperty("height", std::to_string(height));
+    EXPECT_NEAR(airTime, 1.7f, 0.1f) << "height " << height;
+    EXPECT_NEAR(height, 7.3f, 0.15f) << "air time " << airTime;
+}
+
+TEST_F(SideScrollerPlay, EveryPlatformCanStillBeJumpedOnto)
+{
+    for (const std::string name : {"Platform_A", "Platform_B"})
+    {
+        const Entity* platform = find(name);
+        ASSERT_NE(platform, nullptr);
+        const glm::vec2 centre(platform->getWorldPosition());
+        const glm::vec2 half = platform->getComponent<Collider2DComponent>()->halfExtents;
+
+        // Jump from a row of places on either side, steering for the middle.
+        bool isReached = false;
+        for (float away = 3.0f; away <= 12.0f && !isReached; away += 0.5f)
+        {
+            for (const float side : {-1.0f, 1.0f})
+            {
+                standAt(centre.x + side * away);
+                CharacterControl2DInput in;
+                in.jumpHeld = true;
+                for (int i = 0; i < 180; ++i)
+                {
+                    const float gap = centre.x - player->transform.position.x;
+                    in.inputX = std::abs(gap) > 0.3f ? (gap > 0.0f ? 1.0f : -1.0f) : 0.0f;
+                    in.wantsJump = i == 0;
+                    frame(in);
+                }
+                const glm::vec3 at = player->transform.position;
+                isReached = isReached
+                    || (isOnGround() && std::abs(at.x - centre.x) < half.x
+                        && at.y > centre.y + half.y);
+            }
+        }
+        EXPECT_TRUE(isReached) << name;
+    }
 }

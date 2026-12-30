@@ -18,6 +18,7 @@
 #include "core/engine_paths.h"
 #include "core/demo_interaction.h"
 #include "core/demo_talking_head.h"
+#include "core/demo_street.h"
 #include "core/demo_walker.h"
 #include "core/logger.h"
 #include "core/stop_signal.h"
@@ -441,6 +442,8 @@ bool Engine::initialize(const EngineConfig& config)
                               ? std::filesystem::path(config.startupScene).stem().string()
                           : config.biblicalDemo ? "tabernacle"
                           : config.materialDemo ? "material-demo"
+                          : config.streetDemoPeople
+                              ? "street-" + std::to_string(*config.streetDemoPeople)
                                                 : "meadow";
         if (config.demoFlythroughMode)
         {
@@ -571,6 +574,10 @@ bool Engine::initialize(const EngineConfig& config)
     else if (config.materialDemo)
     {
         setupMaterialDemoScene();
+    }
+    else if (config.streetDemoPeople)
+    {
+        setupStreetDemoScene(*config.streetDemoPeople);
     }
     else
     {
@@ -4733,6 +4740,29 @@ void Engine::setupMaterialDemoScene()
     scene->update(0.0f);
 
     Logger::info("Demo scene ready: entities with components, 1 directional + 2 point lights + emissive lava + glass cube + foliage");
+}
+
+void Engine::setupStreetDemoScene(int peopleCount)
+{
+    Logger::info("Setting up the market street with " + std::to_string(peopleCount) + " people...");
+
+    // The street brings its own ground.
+    m_terrainEnabled = false;
+    syncTerrainShadowCaster();
+    m_renderer->setSkyboxEnabled(false);
+    m_renderer->setClearColor(glm::vec3(0.53f, 0.68f, 0.86f));
+    m_renderer->setAutoExposure(false);
+    m_renderer->setExposure(1.0f);
+    m_renderer->setBloomEnabled(true);
+    m_renderer->setBloomThreshold(1.0f);
+    m_renderer->setBloomIntensity(0.1f);
+    m_renderer->setSsaoEnabled(true);
+
+    Scene* scene = m_sceneManager->createScene("Street");
+    Scene::Replacement replacement(*scene);
+    buildStreetDemo(*scene, *m_resourceManager, peopleCount);
+    addStreetFlythrough(m_demoFlythrough);
+    scene->update(0.0f);  // world matrices
 }
 
 void Engine::bakeGlobalIllumination(Scene& scene)

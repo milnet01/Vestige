@@ -265,7 +265,7 @@ No `try/catch` outside the two `std::stof`/`std::stoi` blocks documented above.
 
 Not applicable — `engine/resource` produces no user-facing pixels or sound directly. The cache is upstream of every renderer / UI surface; accessibility constraints (color-vision filter, captions, photosensitive caps) are applied **downstream** (in `engine/renderer/` and `engine/ui/`) on the resources this subsystem hands out. A regression here cannot break accessibility downstream — the worst case is "asset failed to load," which is already handled with the default-texture fallback.
 
-The one indirect connection: when a texture load fails, `Logger::warning` writes to the editor console, where the `LogLevel` colour cue must be backed by a text label per the `engine/core` spec §12 (partially-sighted-user constraint). That's an `engine/core` concern, not `engine/resource`.
+The one indirect connection: when a texture load fails, `Logger::warning` writes to the editor console, where the `LogLevel` colour cue must be backed by a text label per the `engine/core` spec §12 (low-vision constraint). That's an `engine/core` concern, not `engine/resource`.
 
 ## 13. Dependencies
 

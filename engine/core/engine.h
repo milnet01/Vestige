@@ -50,6 +50,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -159,6 +160,14 @@ struct EngineConfig
     /// Kept so the material test bench is not lost when the default became the
     /// meadow. `--biblical-demo` takes precedence over this flag.
     bool materialDemo = false;
+
+    /// @brief The people in the market street demo, 0 to MAX_STREET_PEOPLE (CLI:
+    ///        --street-demo[=COUNT]). Unset: another scene. --biblical-demo and
+    ///        --material-demo go before it.
+    std::optional<int> streetDemoPeople;
+
+    static constexpr int DEFAULT_STREET_PEOPLE = 20;
+    static constexpr int MAX_STREET_PEOPLE = 200;
 
     /// @brief Optional profiler CSV log path (CLI: --profile-log[=PATH]).
     ///
@@ -316,6 +325,7 @@ private:
     ///        `setupDemoScene` emptied them (3D_E-1067).
     void rebuildMeadowAfterReplacement();
     void setupMaterialDemoScene();  ///< Legacy PBR material-test cubes (CLI: --material-demo).
+    void setupStreetDemoScene(int peopleCount);  ///< Market street (CLI: --street-demo).
     void setupTabernacleScene();
 
     /// @brief Bakes the SH probe grid and radiosity bounces for @p scene
