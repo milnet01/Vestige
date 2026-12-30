@@ -136,9 +136,32 @@ TEST_F(UpdateCarryTest, AddedFilesAreCarriedFromAVersionWithoutAManifest)
     EXPECT_EQ(read(m_install / HEBREW_NAME), "my model");
     EXPECT_EQ(read(m_install / "vestige.exe"), "new program");
     EXPECT_EQ(read(m_install / "assets/shaders/scene.vert"), "new shader");
-    EXPECT_FALSE(fs::exists(m_install / "dropped.dll"));
-    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1"));
+    // Nothing says that the user did not add or change these.
+    EXPECT_EQ(read(m_install / "dropped.dll"), "a library the new version does not use");
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/shaders/scene.vert"), "old shader");
     EXPECT_FALSE(fs::exists(m_old));
+}
+
+TEST_F(UpdateCarryTest, AChangedShippedFileInAFolderWithoutAManifestIsKept)
+{
+    write(m_old / "assets/shaders/scene.vert", "my shader");
+    write(m_old / "my tool.exe", "my own program");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/shaders/scene.vert"), "my shader");
+    EXPECT_EQ(read(m_install / "my tool.exe"), "my own program");
+}
+
+TEST_F(UpdateCarryTest, FoldersNotKnownToBeVestigesAreLeftAlone)
+{
+    fs::remove_all(m_old);
+    write(m_old / "tool.exe", "another program");
+    write(m_old / "settings.txt", "its settings");
+    write(m_root / "vestige.old-kept-1/letters.txt", "the user's");
+    write(m_root / "vestige.old-kept-1" / RELEASE_MANIFEST_NAME, "another program's list");
+    write(m_root / "vestige.old-done-1/photo.jpg", "the user's");
+    const auto before = contentsOf(m_root);
+    finishUpdate();
+    EXPECT_EQ(contentsOf(m_root), before);
 }
 
 // 3D_E-1537
@@ -263,7 +286,9 @@ TEST_F(UpdateCarryTest, StoppedHalfWayTheNextStartFinishesTheJob)
 
     {
         UpdateCleanup cleanup(InstallKind::WindowsZip, m_install, {}, 1ms);
-        for (int i = 0; i < 1000 && entriesIn(m_root) > 1; ++i)
+        // The old folder first: a listing made while it is being renamed can
+        // miss both of its names.
+        for (int i = 0; i < 1000 && (fs::exists(m_old) || entriesIn(m_root) != 1); ++i)
         {
             std::this_thread::sleep_for(10ms);
         }
@@ -325,6 +350,7 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     write(m_old / "assets/prefabs/chair.json", "newer chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/chair.json", "older chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/lamp.json", "my lamp");
+    write(m_root / "vestige.old-kept-1/vestige.exe", "an older program");
     write(m_root / "vestige.old-photos/me.jpg", "not Vestige's");
 
     finishUpdate();
@@ -340,6 +366,7 @@ TEST_F(UpdateCarryTest, ADeleteCutShortIsFinishedNotCarried)
 {
     fs::remove_all(m_old);
     write(m_root / "vestige.old-done-1/assets/shaders/dropped.vert", "shipped once");
+    write(m_root / "vestige.old-done-1/vestige.exe", "deleted last");
     finishUpdate();
     EXPECT_FALSE(fs::exists(m_root / "vestige.old-done-1"));
     EXPECT_FALSE(fs::exists(m_install / "assets/shaders/dropped.vert"));

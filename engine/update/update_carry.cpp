@@ -26,13 +26,6 @@ namespace Vestige::Update
 namespace
 {
 
-/// The folders the editor itself saves into, under the install folder:
-/// prefab_system.cpp, material_library.cpp, and the scenes folder engine.cpp
-/// looks in. Scenes, scripts and what is baked beside them go wherever the
-/// user chooses.
-constexpr const char* EDITOR_SAVE_FOLDERS[] = {"assets/prefabs/", "assets/materials/",
-                                               "assets/scenes/"};
-
 /// A relative path as the manifest writes it. Empty when the name is not
 /// valid Unicode, which Windows allows; no manifest lists such a file.
 std::string manifestKey(const fs::path& relative)
@@ -196,26 +189,6 @@ bool listFiles(const fs::path& root, const StopSignal& stop, std::vector<fs::pat
     return true;
 }
 
-/// An .exe or .dll directly in the install folder: a part of the program that
-/// a newer release may have dropped.
-bool isProgramFile(const std::string& key)
-{
-    if (key.find('/') != std::string::npos || key.size() < 4)
-    {
-        return false;
-    }
-    std::string extension = key.substr(key.size() - 4);
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-    return extension == ".exe" || extension == ".dll";
-}
-
-bool isInEditorSaveFolder(const std::string& key)
-{
-    return std::any_of(std::begin(EDITOR_SAVE_FOLDERS), std::end(EDITOR_SAVE_FOLDERS),
-                       [&key](const char* folder) { return key.rfind(folder, 0) == 0; });
-}
-
 /// Whether the old folder's file is the user's; empty when it cannot be told.
 std::optional<bool> isUserFile(const fs::path& relative, const fs::path& oldDir,
                                const fs::path& newDir,
@@ -237,17 +210,10 @@ std::optional<bool> isUserFile(const fs::path& relative, const fs::path& oldDir,
         }
         return *hash != listed->second;
     }
-    if (isProgramFile(key))
-    {
-        return false;
-    }
+    // Nothing tells what was shipped, so all but an exact copy is the user's.
     if (spotAt(newDir, relative) != Spot::File)
     {
         return true;
-    }
-    if (!isInEditorSaveFolder(key))
-    {
-        return false;
     }
     const auto same = sameContent(oldDir / relative, newDir / relative, stop);
     if (!same)
