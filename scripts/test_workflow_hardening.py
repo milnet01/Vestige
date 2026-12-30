@@ -7,6 +7,8 @@
 * The step that holds the update signing key installs only hashed packages (C-672).
 * The gitleaks download is checked against a pinned sha256 before it is unpacked (C-673).
 * Every package that ships OpenAL Soft also ships its LGPL text (3D_E-1794).
+* Inno Setup is checked against a pinned sha256 before it runs, and the setup .exe is
+  made from the zip's files, tried out, signed and attached (3D_E-S0803).
 
 Run: python3 -I scripts/test_workflow_hardening.py
 """
@@ -89,6 +91,27 @@ class PackagedLicences(unittest.TestCase):
                     self.assertEqual(len(list(target.iterdir())), len(self.LICENCES))
                 else:
                     self.assertNotEqual(run.returncode, 0)
+
+
+class WindowsSetup(unittest.TestCase):
+    def test_inno_setup_is_checked_before_it_runs(self):
+        text = (ROOT / "scripts" / "get_inno_setup.sh").read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^SHA256=[0-9a-f]{64}$")
+        check = text.find("sha256sum -c")
+        self.assertGreater(check, text.find("curl "))
+        self.assertLess(check, text.find('"$installer" "${options[@]}"'))
+
+    def test_the_setup_exe_goes_through_every_step_in_order(self):
+        steps = ["Stage release tree", "Build the setup .exe", "Install and uninstall it",
+                 "Sign release assets", "Attach to GitHub Release"]
+        windows = RELEASE[RELEASE.index("\n  windows-release:"):RELEASE.index("\n  publish:")]
+        places = [windows.find(f"- name: {step}\n") for step in steps]
+        self.assertNotIn(-1, places)
+        self.assertEqual(places, sorted(places))
+        for step in steps[3:]:
+            with self.subTest(step=step):
+                self.assertIn("vestige-*-windows-x86_64-setup.exe", step_run_block(windows, step)[0])
+        self.assertIn("vestige-*-windows-x86_64-setup.exe.sig", windows)
 
 
 class SecretScanWorkflow(unittest.TestCase):

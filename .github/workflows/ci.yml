@@ -236,6 +236,24 @@ jobs:
         # compile breakage; non-GL tests still run and assert.
         run: ctest --test-dir build -C Release --output-on-failure ${{ github.event_name != 'schedule' && '-LE perf' || '' }}
 
+      # 3D_E-S0803: two small installers made as a release makes its own, then
+      # installed, upgraded, broken and uninstalled. scripts/local-ci.sh cannot do
+      # this, as Wine is not Windows; scripts/wintest_installers.sh can.
+      - name: Build the test installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/get_inno_setup.sh inno-setup
+          python scripts/build_windows_setup.py tests --iscc inno-setup/ISCC.exe \
+            --helper build/bin/Release/vestige-setup-helper.exe \
+            --stand-in build/bin/Release/update_swap_stand_in.exe --out test-installers
+
+      - name: Install, upgrade and uninstall
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test_windows_installers.ps1 -Tests test-installers
+          exit $LASTEXITCODE
+
   audit-tool-tier1:
     name: Audit tool Tier 1 (static)
     runs-on: ubuntu-24.04
