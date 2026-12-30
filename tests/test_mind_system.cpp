@@ -260,6 +260,16 @@ TEST_F(MindSystemTest, PeopleWithFixedBoxesHideNothing_1843)
     EXPECT_FALSE(knowsThePlayerDidIt(*pastStatue)) << "a figure has no fixed box here";
 }
 
+// A thing that lies on the ground can have its middle a little below it.
+TEST_F(MindSystemTest, ADeedJustBelowTheGroundIsSeenFromAfar_1843)
+{
+    MindComponent* person = addPerson({0.0f, 0.0f, -19.0f});
+    frames(2);
+    knockOver({0.0f, -0.05f, 0.0f});
+    frames(TAKEN_IN);
+    EXPECT_TRUE(knowsThePlayerDidIt(*person)) << "the ground hides it";
+}
+
 TEST_F(MindSystemTest, WhoDidItIsNoWitness_1843)
 {
     MindComponent* doer = addPerson({0.0f, 0.0f, -1.0f});

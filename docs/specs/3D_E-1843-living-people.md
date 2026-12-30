@@ -128,8 +128,8 @@ Their entries in `people.json`; `mood` is the usual pleasure and excitement:
    where the person faces it may be seen; within hearing distance it is heard.
 2. Each witness takes it in after its own delay of 0.2 to 0.4 s. Only then is
    the line of sight tested, by one `PhysicsWorld::rayCast` that only the
-   `STATIC` layer stops, from eye height to 0.1 m short of the position, so that
-   the ground it was done on does not hide it. At most
+   `STATIC` layer stops, from eye height to 0.1 m short of a point 0.1 m above the
+   position, so that the ground it was done on does not hide it. At most
    `MAX_RAYS_PER_FRAME = 16` are cast in a frame; the rest wait a frame.
    Neither the thing it was done to blocks it, nor a person's own body or mesh,
    the witness's included. A person here is an entity with a `Mind`, `NavAgent` or

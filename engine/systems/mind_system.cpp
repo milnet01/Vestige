@@ -50,8 +50,8 @@ constexpr float AT_ITS_FEET = 0.01f;
 constexpr float EYE_SHARE = 0.9f;   ///< How high the eyes are, of a Nav Agent's height.
 constexpr float EYE_HEIGHT = 1.6f;  ///< Of a person without one (m).
 
-/// A line of sight ends this far short of the deed (m): the ground it was done on
-/// must not hide it.
+/// A line of sight ends this far above the deed and short of that (m): the ground
+/// it was done on must not hide it, nor when the place lies a little below it.
 constexpr float SIGHT_MARGIN = 0.1f;
 
 /// The strength of the note of who only heard it.
@@ -359,7 +359,8 @@ bool MindSystem::takeIn(Scene& scene, const Pending& pending)
 bool MindSystem::isInSight(Scene& scene, const Entity& person, const Pending& pending) const
 {
     const glm::vec3 eyes = eyesOf(person);
-    const glm::vec3 toDeed = pending.deed.place - eyes;
+    const glm::vec3 toDeed =
+        pending.deed.place + glm::vec3(0.0f, SIGHT_MARGIN, 0.0f) - eyes;
     const float distance = glm::length(toDeed);
     if (distance <= SIGHT_MARGIN)
     {
