@@ -78,6 +78,7 @@ class AudioMusicPlayer;
 class UISystem;
 class LocalizationService;
 class FoliageManager;
+class MindSystem;
 class NavigationSystem;
 class PerformanceProfiler;
 class Renderer;
@@ -284,6 +285,10 @@ public:
 
     /// @brief Stores a pointer to the NavigationSystem (for the Navigation panel).
     void setNavigationSystem(NavigationSystem* navSystem);
+
+    /// @brief Gives the Inspector the kinds of people it can offer. Null takes
+    ///        them away; the system must stay valid until then.
+    void setMindSystem(const MindSystem* mindSystem);
 
     /// @brief Stores a pointer to the AudioSystem (for the Audio panel).
     void setAudioSystem(AudioSystem* audioSystem);

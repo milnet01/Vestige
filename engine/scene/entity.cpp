@@ -5,6 +5,8 @@
 /// @brief Entity implementation.
 #include "scene/entity.h"
 
+#include <utility>
+
 namespace Vestige
 {
 
@@ -39,7 +41,15 @@ void Entity::restoreId(uint32_t id)
     }
 }
 
-Entity::~Entity() = default;
+Entity::~Entity()
+{
+    // A component may look for another as it goes. It must find none, for some are
+    // gone already, and so may the list be that it looks in.
+    const auto children = std::move(m_children);
+    const auto components = std::move(m_components);
+    m_children.clear();
+    m_components.clear();
+}
 
 void Entity::update(float deltaTime, const glm::mat4& parentWorldMatrix, bool isEditing)
 {

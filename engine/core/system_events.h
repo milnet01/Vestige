@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/event.h"
+#include "core/mind_ref.h"
 
 #include <glm/glm.hpp>
 
@@ -116,6 +117,16 @@ struct AnimationClipEvent : public Event
     std::string_view value;  ///< Free text from the clip.
     glm::vec3 position{0.0f};  ///< The entity's place in the world.
     float speed = 0.0f;  ///< How fast the entity moves, or its clip would carry it (m/s).
+};
+
+/// @brief Fired when somebody has done a deed that people nearby may notice, such as
+///        knocking a stall over. MindSystem listens.
+struct DeedEvent : public Event
+{
+    std::string deed;  ///< A name from people.json.
+    std::uint32_t doer = MindRef::NOBODY;
+    std::uint32_t whom = MindRef::NOBODY;  ///< The thing or person it was done to.
+    glm::vec3 position{0.0f};
 };
 
 /// @brief A request for a one-shot sound effect at a position. AudioSystem

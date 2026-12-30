@@ -6,6 +6,8 @@
 ///        the camera, pressure plate and every 2D component.
 #include "animation/sprite_animation.h"
 #include "editor/play_snapshot.h"
+#include "mind/mind_component.h"
+#include "mind/people_library.h"
 #include "navigation/nav_agent_component.h"
 #include "renderer/sprite_atlas.h"
 #include "resource/resource_manager.h"
@@ -417,6 +419,36 @@ TEST(SceneComponentSerializers, BadValuesOfACharactersWalkAreLimitedOrLeftOut_18
     ASSERT_NE(loaded, nullptr);
     EXPECT_EQ(loaded->getComponent<NavAgentComponent>()->rounds.size(),
               NavAgentComponent::MAX_ROUNDS);
+}
+
+// INV-11 of 3D_E-1843: what a person went through in Play is not saved.
+TEST(SceneComponentSerializers, OfAMindOnlyThePersonalityIsKept_1843)
+{
+    PeopleLibrary people;
+    ASSERT_TRUE(people.loadFromJson(nlohmann::json::parse(R"({"deeds": [{"name": "theft"}]})")));
+    ResourceManager resources;
+    Scene scene("Save");
+    Entity* figure = scene.createEntity("Figure");
+    auto* mind = figure->addComponent<MindComponent>();
+    mind->personality = "somebody nobody defined";
+    mind->state.play = 4;
+    mind->state.mood.excitement = 0.8f;
+    mind->state.reaction.emplace();
+    ASSERT_TRUE(mind->state.memory.remember(MemoryNote(), people, 0.0f, 0));
+
+    const auto saved = EntitySerializer::serializeEntity(*figure, resources);
+    EXPECT_EQ(saved["components"]["Mind"],
+              nlohmann::json::object({{"personality", "somebody nobody defined"}}));
+
+    Scene reopened("Open");
+    const JsonField::Scope scope("the reopened scene");
+    const Entity* loaded = EntitySerializer::deserializeEntity(saved, reopened, resources);
+    ASSERT_NE(loaded, nullptr);
+    const auto* kept = loaded->getComponent<MindComponent>();
+    ASSERT_NE(kept, nullptr);
+    EXPECT_EQ(scope.warnings(), 0);
+    EXPECT_EQ(kept->personality, "somebody nobody defined");
+    EXPECT_EQ(kept->state.memory.size(), 0u);
 }
 
 // 3D_E-1852: 2D scenes saved before the camera could stop at the level's ends

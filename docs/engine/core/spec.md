@@ -83,6 +83,7 @@ Key abstractions:
 | `DisplayApplySink` etc. | abstract bases | **Eight** sink interfaces (display / audio / HRTF / UI a11y / renderer a11y / subtitle / photosensitive / controls) — abstract-base declarations in `engine/core/settings_apply.h`, `ControlsApplySink` added by 3D_E-0628a. Input *bindings* use a different shape (`extractInputBindings` / `applyInputBindings` free functions, no sink) in the same header. |
 | `SettingsEditor` | class | Two-copy (`m_applied` / `m_pending`) dirty-tracker with live-apply and per-category restore. `engine/core/settings_editor.h:44` |
 | `captionMapPath()` | free function | Compose `<assetPath>/captions.json`. `engine/core/engine_paths.h:29` |
+| `peopleFilePath()` | free function | Compose `<assetPath>/people.json`. `engine/core/engine_paths.h` |
 
 ## 4. Public API
 
@@ -322,7 +323,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | `Logger` thread-safety + ring-buffer eviction + file output | `tests/test_logger.cpp` | Public API contract + concurrency |
 | `Settings` round-trip JSON + clamp + `LoadStatus` semantics + `.corrupt` sidecar + onboarding promotion | `tests/test_settings.cpp` | Schema, validation, atomic write |
 | `SystemRegistry` registration / phase sort / init-prefix rollback / metrics | `tests/test_system_registry.cpp` | Lifecycle + dispatch ordering |
-| `engine_paths::captionMapPath` | `tests/test_engine_paths.cpp` | Path composition + trailing-slash tolerance |
+| `engine_paths::captionMapPath`, `peopleFilePath` | `tests/test_engine_paths.cpp` | Path composition + trailing-slash tolerance |
 | Input bindings extract / apply / unknown-id drop | `tests/test_input_bindings.cpp` | Wire round-trip + forward-compat |
 | `UISystem` input routing (covers Engine → InputManager → EventBus → UI plumbing) | `tests/test_ui_system_input.cpp` | Smoke / integration |
 

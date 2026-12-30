@@ -41,6 +41,45 @@ public:
     }
 };
 
+/// Looks for the others of its object while it is deleted, as a walking figure
+/// does to put its animation back.
+template <int N>
+class LooksRoundWhenDeleted : public Component
+{
+public:
+    explicit LooksRoundWhenDeleted(int& found) : m_found(found) {}
+    ~LooksRoundWhenDeleted() override
+    {
+        const Entity& owner = *getOwner();
+        m_found += owner.hasComponent<LooksRoundWhenDeleted<0>>() ? 1 : 0;
+        m_found += owner.hasComponent<LooksRoundWhenDeleted<1>>() ? 1 : 0;
+        m_found += owner.hasComponent<LooksRoundWhenDeleted<2>>() ? 1 : 0;
+        m_found += static_cast<int>(owner.getChildren().size());
+    }
+
+    std::unique_ptr<Component> clone() const override
+    {
+        return nullptr;
+    }
+
+private:
+    int& m_found;
+};
+
+// The list they are found in is itself being deleted: on Windows that was a crash.
+TEST(EntityTest, APartOfADyingObjectFindsNoOther)
+{
+    int found = 0;
+    {
+        Entity entity("Figure");
+        entity.addComponent<LooksRoundWhenDeleted<0>>(found);
+        entity.addComponent<LooksRoundWhenDeleted<1>>(found);
+        entity.addComponent<LooksRoundWhenDeleted<2>>(found);
+        entity.addChild(std::make_unique<Entity>("Mesh"));
+    }
+    EXPECT_EQ(found, 0);
+}
+
 TEST(EntityTest, CreateWithName)
 {
     Entity entity("TestEntity");

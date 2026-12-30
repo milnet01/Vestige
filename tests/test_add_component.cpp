@@ -23,6 +23,7 @@
 #include "editor/panels/sprite_panel.h"
 #include "editor/selection.h"
 #include "imgui_panel_helpers.h"
+#include "mind/mind_component.h"
 #include "navigation/nav_agent_component.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
@@ -225,6 +226,7 @@ TEST(AddComponent, ANewComponentHasTheDefaultsOfItsClass_1806)
         {"AnimationStateMachine", [](Entity& e) { e.addComponent<AnimationStateMachineComponent>(); }},
         {"MotionMatching", [](Entity& e) { e.addComponent<MotionMatchingComponent>(); }},
         {"NavAgent", [](Entity& e) { e.addComponent<NavAgentComponent>(); }},
+        {"Mind", [](Entity& e) { e.addComponent<MindComponent>(); }},
         {"Interactable", [](Entity& e) { e.addComponent<InteractableComponent>(); }},
         {"Freezable", [](Entity& e) { e.addComponent<FreezableComponent>(); }},
         {"Tween", [](Entity& e) { e.addComponent<TweenManager>(); }},

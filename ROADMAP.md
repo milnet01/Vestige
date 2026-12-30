@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1859 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1860 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9543,6 +9543,16 @@ shipped that have no invocation path at all.
   **Layman:** Pick one of Vestige's own colour looks, save, and it is there again when you open the scene.
   Kind: enhancement.
   Source: fix lane 1230b, 2026-12-30.
+
+- ✅ [3D_E-1860] **On Windows, Vestige crashed when a walking character was deleted.**
+  As a Motion Matching component goes, it puts the animation back, and that looks
+  for the mesh through the entity whose list of components is being deleted. Found
+  by CrowdSystemTest.PeopleWalkInASecondPlayToo_1843, 30 times in 30 on Windows 10.
+  In 0.1.77 to 0.1.80. Now a component of a dying entity finds no other:
+  EntityTest.APartOfADyingObjectFindsNoOther.
+  **Layman:** Leaving Play, opening another scene or closing Vestige with a walking character in the scene could crash it on Windows. That is fixed.
+  Kind: fix.
+  Source: full test on the Windows computer, 2026-12-30.
 
 ### Full-codebase review, 2026-12-03
 
@@ -31271,6 +31281,11 @@ Biblical rendition of the Tabernacle as described in Exodus 25-40.
   event, which need a spec first; the speed on a quiet machine (20 walkers took 87
   to 102 us on a busy one, budget 100); figures of people, as the stand-in is a
   creature with a tail.
+  2026-12-30: the spec (docs/specs/3D_E-1843-living-people.md) is
+  accepted, and its slices 1 and 2 of 7 are in main: a Mind component
+  with five personalities, and people who see or hear a deed, remember
+  it and choose a reaction. Nothing shows it yet and no game code raises
+  a deed; slices 3 to 7 follow.
   **Layman:** A small test street where five kinds of people see the same event and react differently, remember it, and tell each other.
   Kind: implement.
   Source: user-request-2026-12-29.
