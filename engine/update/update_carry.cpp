@@ -28,13 +28,6 @@ namespace Vestige::Update
 namespace
 {
 
-/// The folders the editor itself saves into, under the install folder:
-/// prefab_system.cpp, material_library.cpp, and the scenes folder engine.cpp
-/// looks in. Scenes, scripts and what is baked beside them go wherever the
-/// user chooses.
-constexpr const char* EDITOR_SAVE_FOLDERS[] = {"assets/prefabs/", "assets/materials/",
-                                               "assets/scenes/"};
-
 /// A relative path as the manifest writes it. Empty when the name is not
 /// valid Unicode, which Windows allows; no manifest lists such a file.
 std::string manifestKey(const fs::path& relative)
@@ -47,12 +40,6 @@ std::string manifestKey(const fs::path& relative)
     {
         return {};
     }
-}
-
-std::string nameForLog(const fs::path& relative)
-{
-    const std::string name = manifestKey(relative);
-    return name.empty() ? "(a file whose name cannot be shown)" : name;
 }
 
 /// Feeds a file to @a use in pieces, so a stop is noticed inside a large file.
@@ -198,65 +185,22 @@ bool listFiles(const fs::path& root, const StopSignal& stop, std::vector<fs::pat
     return true;
 }
 
-/// An .exe or .dll directly in the install folder: a part of the program that
-/// a newer release may have dropped.
-bool isProgramFile(const std::string& key)
+/// Whether the old folder's file is the user's: always, unless @a shipped lists it with
+/// this content. Empty when it cannot be read.
+std::optional<bool> isUserFile(const fs::path& file, const std::string& key,
+                               const ReleaseManifest& shipped, const StopSignal& stop)
 {
-    if (key.find('/') != std::string::npos || key.size() < 4)
-    {
-        return false;
-    }
-    std::string extension = key.substr(key.size() - 4);
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-    return extension == ".exe" || extension == ".dll";
-}
-
-bool isInEditorSaveFolder(const std::string& key)
-{
-    return std::any_of(std::begin(EDITOR_SAVE_FOLDERS), std::end(EDITOR_SAVE_FOLDERS),
-                       [&key](const char* folder) { return key.rfind(folder, 0) == 0; });
-}
-
-/// Whether the old folder's file is the user's; empty when it cannot be told.
-std::optional<bool> isUserFile(const fs::path& relative, const fs::path& oldDir,
-                               const fs::path& newDir,
-                               const std::optional<ReleaseManifest>& manifest,
-                               const StopSignal& stop)
-{
-    const std::string key = manifestKey(relative);
-    if (manifest)
-    {
-        const auto listed = manifest->find(key);
-        if (listed == manifest->end())
-        {
-            return true;
-        }
-        const auto hash = hashFile(oldDir / relative, stop);
-        if (!hash)
-        {
-            return std::nullopt;
-        }
-        return *hash != listed->second;
-    }
-    if (isProgramFile(key))
-    {
-        return false;
-    }
-    if (spotAt(newDir, relative) != Spot::File)
+    const auto listed = shipped.find(key);
+    if (listed == shipped.end())
     {
         return true;
     }
-    if (!isInEditorSaveFolder(key))
-    {
-        return false;
-    }
-    const auto same = sameContent(oldDir / relative, newDir / relative, stop);
-    if (!same)
+    const auto hash = hashFile(file, stop);
+    if (!hash)
     {
         return std::nullopt;
     }
-    return !*same;
+    return *hash != listed->second;
 }
 
 /// Gives @a temp its final name unless something already has that name.
@@ -392,6 +336,7 @@ bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& targ
 {
     std::error_code ec;
     fs::create_directories(temp.parent_path(), ec);
+    noteAsVestiges(temp.parent_path());  // so that a later sweep may delete it
     // A leftover could be a second name for a file already carried, and
     // writing to it would damage that file.
     fs::remove(temp, ec);
@@ -428,7 +373,7 @@ bool copyFile(const fs::path& source, const fs::path& temp, const fs::path& targ
     return false;
 }
 
-CarryPlan planCarry(const fs::path& oldDir, const fs::path& newDir, const StopSignal& stop)
+CarryPlan planCarry(const fs::path& oldDir, const fs::path& otherDir, const StopSignal& stop)
 {
     CarryPlan plan;
     std::vector<fs::path> files;
@@ -437,27 +382,25 @@ CarryPlan planCarry(const fs::path& oldDir, const fs::path& newDir, const StopSi
         return plan;
     }
 
-    std::optional<ReleaseManifest> manifest;
     const fs::path manifestName(RELEASE_MANIFEST_NAME);
-    if (std::binary_search(files.begin(), files.end(), manifestName))
+    const std::optional<ReleaseManifest> own = readManifest(oldDir);
+    if (!own && isPlainFile(oldDir / manifestName)
+        && !readInPieces(oldDir / manifestName, stop, [](const char*, std::size_t) {}))
     {
-        std::string text;
-        if (!readInPieces(oldDir / manifestName, stop, [&text](const char* data, std::size_t size)
-                          { text.append(data, size); }))
-        {
-            return plan;
-        }
-        manifest = parseReleaseManifest(text);
+        return plan;  // it is there and cannot be read
     }
+    const ReleaseManifest shipped =
+        own ? *own : readManifest(otherDir).value_or(ReleaseManifest());
 
     plan.complete = true;
     for (const fs::path& relative : files)
     {
-        if (relative == manifestName || relative == VESTIGE_FOLDER_NOTE_NAME)
+        if ((own && relative == manifestName) || (relative == VESTIGE_FOLDER_NOTE_NAME
+                                                  && isVestigesNote(oldDir / relative)))
         {
             continue;
         }
-        const auto users = isUserFile(relative, oldDir, newDir, manifest, stop);
+        const auto users = isUserFile(oldDir / relative, manifestKey(relative), shipped, stop);
         if (stop.requested())
         {
             plan.complete = false;
@@ -530,8 +473,9 @@ bool moveLinks(const CarrySource& source, const fs::path& newDir)
             std::error_code ec;
             Logger::warning("Update: " + nameForLog(relative) + ", a link to "
                             + nameForLog(fs::read_symlink(source.folder / relative, ec))
-                            + ", could not be moved to the new version; what it points at is"
-                              " untouched");
+                            + ", could not be moved; it is still in "
+                            + nameForLog(source.folder.filename())
+                            + ", and what it points at is untouched");
         }
     }
     return complete;

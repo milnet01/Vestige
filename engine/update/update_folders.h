@@ -9,13 +9,20 @@
 /// earlier one that may still hold the user's files, and
 /// `<install>.old-done-<n>` one whose files were all carried.
 ///
-/// A folder with exactly such a name is Vestige's, whatever is left in it: a file
-/// the update helper could not move back may be all it holds.
+/// Whose folder: a name proves nothing. A folder is Vestige's when it holds
+/// Vestige's program, its release manifest or its note, or holds nothing. Any other
+/// is left alone: not copied from, not renamed, not deleted.
+///
+/// Whose file, in a folder that is Vestige's: planCarry() (update_carry.h). A file is
+/// Vestige's when a release manifest lists it with this content, and else the user's.
 #pragma once
+
+#include "update/update_carry.h"
 
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -54,25 +61,41 @@ bool isTaken(const std::filesystem::path& path);
 /// @brief A file itself, not a link to one.
 bool isPlainFile(const std::filesystem::path& path);
 
-/// In a folder of Vestige's that need not hold anything else that says so: a
-/// copy that was cut off, or a delete that was. planCarry() leaves it out.
+/// @brief @a path in UTF-8 with forward slashes, for a log; a substitute where its name
+///        is not valid Unicode.
+std::string nameForLog(const std::filesystem::path& path);
+
+/// In a folder that setup or an update made, so that a copy or a delete that was cut
+/// off is still known as Vestige's.
 inline constexpr const char* VESTIGE_FOLDER_NOTE_NAME = "vestige-folder.txt";
 
-/// @brief Whether @a folder is Vestige's: a real folder that holds the release
-///        manifest, vestige.exe or the note.
-bool isVestigeFolder(const std::filesystem::path& folder);
+/// @brief Whether @a file is the note Vestige writes. A file of the user's with that
+///        name, or a note the user wrote in, is not.
+bool isVestigesNote(const std::filesystem::path& file);
+
+/// @brief The release manifest in @a folder; empty when there is none, or a file of that
+///        name that lists nothing.
+std::optional<ReleaseManifest> readManifest(const std::filesystem::path& folder);
 
 /// @brief Whether @a folder holds a version of Vestige, or the user's files an
 ///        uninstall left with the manifest. False where only a leftover is.
 bool isVersionFolder(const std::filesystem::path& folder);
 
-/// @brief Whether @a path, named like a previous version, holds another program or is
-///        no folder. The Windows installers leave it alone; a folder with only files
-///        in it is taken for a leftover of an update.
-bool isForeign(const std::filesystem::path& path);
+/// @brief Whether @a folder, a real one, is empty or holds only the note.
+bool isFreeFolder(const std::filesystem::path& folder);
+
+/// @brief Whether @a folder is proven to be Vestige's: see the top of this file.
+bool isVestigeFolder(const std::filesystem::path& folder);
+
+/// @brief What is named `<install>.old` or `<install>.old-kept-<n>` and is not proven to
+///        be Vestige's.
+std::vector<std::filesystem::path> unprovenFolders(const std::filesystem::path& installDir);
 
 /// @brief Puts the note in @a folder. Returns whether it is there.
 bool noteAsVestiges(const std::filesystem::path& folder);
+
+/// @brief Deletes the note in @a folder, but no file of the user's with that name.
+void removeNote(const std::filesystem::path& folder);
 
 /// @brief Whether @a folder holds every file its release manifest lists. The
 ///        user may have changed some.
@@ -97,7 +120,12 @@ SetAsideMark readSetAsideMark(const std::filesystem::path& outer,
                               std::chrono::milliseconds patience = {});
 
 /// @brief Writes FirstInstall or EarlierVersion, over a mark or where nothing is.
-bool writeSetAsideMark(const std::filesystem::path& outer, SetAsideMark mark);
+/// @param installer The program at work, as callingProgram() (setup_session.h) names it.
+bool writeSetAsideMark(const std::filesystem::path& outer, SetAsideMark mark,
+                       const std::string& installer = {});
+
+/// @brief The installer the mark in @a outer names; empty when it names none.
+std::string readInstallerInMark(const std::filesystem::path& outer);
 
 /// @brief Deletes the mark, trying again for @a patience. Returns whether there is
 ///        none afterwards.
@@ -111,17 +139,26 @@ std::vector<std::filesystem::path> numberedFolders(const std::filesystem::path& 
 std::filesystem::path nextNumberedPath(const std::filesystem::path& prefix);
 
 /// @brief Previous versions that may hold the user's files, newest first: the
-///        one last replaced, then those moved aside earlier.
+///        one last replaced, then those moved aside earlier. Only folders proven to be
+///        Vestige's.
 std::vector<std::filesystem::path> previousInstalls(const std::filesystem::path& installDir);
 
 /// @brief The updater's own folders beside the install, `<install>.update-<version>`
-///        and those for its unfinished work. Not another folder whose name begins
-///        the same.
+///        and those for its unfinished work. By name only: before deleting one, ask
+///        isVestigeFolder().
 std::vector<std::filesystem::path> updaterFolders(const std::filesystem::path& installDir);
 
-/// @brief Deletes @a path and what it holds, the note last and only with the rest gone. A link is deleted,
-///        never followed.
-void deleteTree(const std::filesystem::path& path, const StopSignal& stop);
+/// @brief What deleteTree() does with a link. It never follows one.
+enum class Links
+{
+    Delete,
+    Keep
+};
+
+/// @brief Deletes @a path and what it holds. The manifest and the note go last, and only
+///        with the rest gone.
+void deleteTree(const std::filesystem::path& path, const StopSignal& stop,
+                Links links = Links::Delete);
 
 /// @brief Renames a folder that is no longer needed to `<install>.old-done-<n>`,
 ///        so that a delete cut short is never mistaken for a folder to carry
@@ -130,8 +167,10 @@ void deleteTree(const std::filesystem::path& path, const StopSignal& stop);
 bool renameToDone(const std::filesystem::path& folder, const std::filesystem::path& installDir,
                   std::chrono::milliseconds patience);
 
-/// @brief Deletes every `<install>.old-done-<n>`.
-void deleteDoneFolders(const std::filesystem::path& installDir, const StopSignal& stop);
+/// @brief Deletes every `<install>.old-done-<n>` that is Vestige's, and calls
+///        @a beforeChange before each. False, and a line in the log, when one stays.
+bool deleteDoneFolders(const std::filesystem::path& installDir, const StopSignal& stop,
+                       const std::function<void()>& beforeChange = [] {});
 
 /// @brief A new folder beside the install for unfinished copies. Its name is one
 ///        sweepStaleUpdateFiles() removes, should this process be killed.

@@ -11,14 +11,13 @@
 /// against vestige_engine or anything built with the shared C++ runtime.
 #include "core/logger.h"
 #include "update/setup_folders.h"
-#include "update/update_folders.h"
+#include "update/setup_messages.h"
 #include "utils/config_path.h"
 
 #include <cstdlib>
 #include <cwchar>
 #include <filesystem>
 #include <string>
-#include <vector>
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -42,52 +41,33 @@ std::string asciiVerb(const wchar_t* text)
     return verb;
 }
 
-/// The first old folder still in @a outer: a version that could not be deleted.
-std::wstring leftFolder(const std::filesystem::path& outer)
+std::wstring wide(const std::string& utf8)
 {
-    const std::filesystem::path app = outer / "app";
-    std::vector<std::filesystem::path> folders = Vestige::Update::previousInstalls(app);
-    const auto done = Vestige::Update::numberedFolders(Vestige::Update::withSuffix(app, ".old-done-"));
-    folders.insert(folders.end(), done.begin(), done.end());
-    return folders.empty() ? std::wstring() : folders.front().wstring();
+    const int size = static_cast<int>(utf8.size());
+    std::wstring text(
+        static_cast<std::size_t>(::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, nullptr, 0)),
+        L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, text.data(), static_cast<int>(text.size()));
+    return text;
 }
 
-std::wstring messageFor(SetupExit result, const std::string& verb, const std::wstring& folder)
+/// Runs the verb once no other helper runs, for two installers may be at work.
+SetupExit runAlone(const std::string& verb, const std::filesystem::path& outer)
 {
-    switch (result)
+    constexpr DWORD FIVE_MINUTES = 300'000;  // copying a large library takes a while
+    const HANDLE turn = ::CreateMutexW(nullptr, FALSE, L"Local\\VestigeSetupHelper");
+    const bool isOurs = !turn || ::WaitForSingleObject(turn, FIVE_MINUTES) != WAIT_TIMEOUT;
+    const SetupExit result =
+        isOurs ? Vestige::Update::runSetupVerb(verb, outer) : SetupExit::Running;
+    if (turn && isOurs)
     {
-    case SetupExit::Running:
-        return L"Vestige is running or updating, or another program has one of its files"
-               L" open.\n\nClose it and try again in a few minutes. Nothing was changed.";
-    case SetupExit::NotVestige:
-        return L"This folder holds a folder named app or app.old that is not Vestige's:\n\n" + folder
-               + L"\n\nChoose another folder. Nothing was changed.";
-    case SetupExit::FilesLeft:
-        return L"Vestige was removed. The files you made or changed are still in:\n\n" + folder
-               + L"\\app";
-    case SetupExit::FilesNotCopied:
-        return L"Vestige was removed, but some of your files could not be copied. All your files"
-               L" are in the folders whose names begin with app, in:\n\n"
-               + folder;
-    case SetupExit::Done:
-    case SetupExit::Failed:
-        break;
+        ::ReleaseMutex(turn);
     }
-    if (verb == "carry")
+    if (turn)
     {
-        return L"Vestige was installed, but some of your files could not be copied into it."
-               L" Vestige tries again each time it starts. Until then they are in the folders"
-               L" whose names begin with app.old, in:\n\n"
-               + folder;
+        ::CloseHandle(turn);
     }
-    if (const std::wstring left = verb == "remove" ? leftFolder(folder) : L""; !left.empty())
-    {
-        return L"Vestige was removed, but this folder of it could not be deleted, because"
-               L" another program has a file in it open:\n\n" + left
-               + L"\n\nYour own files, if there are any, are in the folder app beside it.";
-    }
-    return L"Vestige's setup could not work in this folder:\n\n" + folder
-           + L"\n\nIf it was cut off, run it again.";
+    return result;
 }
 
 }  // namespace
@@ -115,15 +95,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     // It names each file of the user's that got another place.
     Vestige::Logger::openLogFile(
         Vestige::ConfigPath::getLogDir(Vestige::ConfigPath::getConfigDir()));
-    const SetupExit result =
-        Vestige::Update::runSetupVerb(verb, std::filesystem::path(arguments[2]));
+    const SetupExit result = runAlone(verb, std::filesystem::path(arguments[2]));
     Vestige::Logger::info("Setup: " + verb + " ended with "
                           + std::to_string(static_cast<int>(result)));
     if (result != SetupExit::Done && !isQuiet)
     {
         const UINT icon = result == SetupExit::FilesLeft ? MB_ICONINFORMATION : MB_ICONWARNING;
-        ::MessageBoxW(nullptr, messageFor(result, verb, arguments[2]).c_str(), L"Vestige",
-                      MB_OK | MB_SETFOREGROUND | icon);
+        const std::string text = Vestige::Update::setupMessage(
+            result, verb, std::filesystem::path(arguments[2]).lexically_normal());
+        ::MessageBoxW(nullptr, wide(text).c_str(), L"Vestige", MB_OK | MB_SETFOREGROUND | icon);
     }
     return static_cast<int>(result);
 }

@@ -149,6 +149,8 @@ set(ENGINE_SOURCES
     update/update_folders.cpp
     update/update_cleanup.cpp
     update/setup_folders.cpp
+    update/setup_messages.cpp
+    update/setup_session.cpp
     update/notes_markup.cpp
     update/http_transport.cpp
     update/update_service.cpp

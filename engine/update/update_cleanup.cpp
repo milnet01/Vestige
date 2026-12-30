@@ -6,6 +6,7 @@
 #include "update/update_cleanup.h"
 
 #include "core/logger.h"
+#include "update/setup_session.h"
 #include "update/update_carry.h"
 #include "update/update_folders.h"
 
@@ -43,6 +44,23 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     {
         Logger::warning("Some of Vestige's own files are missing; run its setup again");
         return;
+    }
+    if (isFromSetup)
+    {
+        // The installer may still fail, and then needs app.old and its mark.
+        if (isAnotherSetupAtWork(installDir.parent_path(), {}))
+        {
+            Logger::info("Vestige's setup is still at work; what it leaves is tidied at the next"
+                         " start");
+            return;
+        }
+        // The copy is whole. With the note, a file missing later would make it look cut off.
+        removeNote(installDir);
+    }
+    for (const fs::path& other : unprovenFolders(installDir))
+    {
+        Logger::info("Update: " + nameForLog(other.filename())
+                     + " beside Vestige is not known to be Vestige's, so it is left alone");
     }
     deleteDoneFolders(installDir, stop);
 
@@ -87,10 +105,14 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     }
     for (const CarrySource& source : sources)
     {
-        // A link that stays behind is logged with its target and goes too. Kept for
-        // it, the folder would bring files back that the user has since deleted.
-        moveLinks(source, installDir);
-        if (!renameToDone(source.folder, installDir, PATIENCE))
+        if (!moveLinks(source, installDir))
+        {
+            // The link waits there for the next start. The files go: they would bring
+            // back what the user has since deleted.
+            noteAsVestiges(source.folder);
+            deleteTree(source.folder, stop, Links::Keep);
+        }
+        else if (!renameToDone(source.folder, installDir, PATIENCE))
         {
             Logger::warning("Update: the previous version's folder is in use; the next start"
                             " deletes it");

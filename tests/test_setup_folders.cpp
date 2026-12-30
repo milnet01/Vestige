@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "update/setup_folders.h"
+#include "update/setup_messages.h"
 #include "update/stop_signal.h"
 #include "update/update_carry.h"
 #include "update/update_cleanup.h"
@@ -19,6 +20,7 @@
 
 #include "test_helpers.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -91,7 +93,8 @@ protected:
     fs::path m_outer;
     fs::path m_app;
     fs::path m_old;
-    SetupHost m_host{[](const fs::path&) { return false; }, 0ms, [] {}};
+    SetupHost m_host{[](const fs::path&) { return false; }, 0ms, [] {},
+                     [] { return std::string("1 setup"); }, [](const std::string&) { return false; }};
 
     void SetUp() override
     {
@@ -151,6 +154,11 @@ protected:
         std::error_code ec;
         return fs::exists(fs::symlink_status(path, ec));
     }
+    /// `app` as setAside() leaves it for an installer to fill.
+    bool isAppReady() const
+    {
+        return isVestigesNote(m_app / VESTIGE_FOLDER_NOTE_NAME) && isFreeFolder(m_app);
+    }
     bool isMarked() const { return exists(m_outer / SET_ASIDE_MARKER_NAME); }
     static std::map<fs::path, std::string> contentsOf(const fs::path& folder)
     {
@@ -185,10 +193,11 @@ TEST_F(SetupFoldersTest, AnUpgradeKeepsTheUsersFiles)
     addUserFiles(m_app);
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    EXPECT_FALSE(exists(m_app));
+    EXPECT_TRUE(isAppReady());
     EXPECT_TRUE(isMarked());
     copyVersion(m_app, "2");
     ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_FALSE(exists(m_app / VESTIGE_FOLDER_NOTE_NAME));
 
     EXPECT_EQ(read(m_app / "vestige.exe"), "program 2");
     EXPECT_EQ(read(m_app / HEBREW_NAME), "my chair");
@@ -240,7 +249,7 @@ TEST_F(SetupFoldersTest, AFileThatCannotBeCopiedStaysInTheOldFolder)
         {
             GTEST_SKIP() << "this account reads every file";
         }
-        EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Failed);
+        EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::FilesNotCopied);
     }
     EXPECT_FALSE(isMarked());
     EXPECT_EQ(read(m_old / HEBREW_NAME), "my chair");
@@ -256,9 +265,21 @@ TEST_F(SetupFoldersTest, AFailedUpgradeGoesBack_INV5)
     const auto before = contentsOf(m_outer);
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    write(m_app / "vestige.exe", "program 2, and then the disk was full");
+    copyVersion(m_app, "2");
+    fs::remove(m_app / "assets/textures/wood.png");  // and then the disk was full
     EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(contentsOf(m_outer), before);
+}
+
+// Nothing tells then which files the installer copied.
+TEST_F(SetupFoldersTest, GoingBackKeepsACopyWithoutAManifest)
+{
+    copyVersion(m_app, "1");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    write(m_app / "vestige.exe", "program 2");
+    EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
+    EXPECT_EQ(read(m_outer / "app.old-kept-1/vestige.exe"), "program 2");
 }
 
 TEST_F(SetupFoldersTest, AFailedFirstInstallLeavesNothing_INV5)
@@ -416,7 +437,7 @@ TEST_F(SetupFoldersTest, ACutOffRunIsTakenUpAgain)
     write(m_app / "assets/prefabs/extra.json", "copied before the power went");
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    EXPECT_FALSE(exists(m_app));
+    EXPECT_TRUE(isAppReady());
     EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
     copyVersion(m_app, "2");
     ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
@@ -711,6 +732,25 @@ TEST_F(SetupFoldersTest, AnotherProgramsAppIsLeftAlone_INV14)
     EXPECT_EQ(contentsOf(m_outer), before);
 }
 
+// Setup was cut off before its first file and given up; the folder is another's now.
+TEST_F(SetupFoldersTest, AMarkLeftBehindDoesNotMakeAnAppVestiges_INV14)
+{
+    for (const char* name : {"other.exe", "data/letters.txt"})
+    {
+        ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+        fs::remove_all(m_app);
+        write(m_app / name, "not Vestige's");
+        write(m_app / RELEASE_MANIFEST_NAME, "another program's list");
+        const auto before = contentsOf(m_app);
+        for (const char* verb : {"go-back", "carry", "remove", "set-aside"})
+        {
+            EXPECT_NE(runSetupVerb(verb, m_outer, m_host), SetupExit::Done) << verb << ' ' << name;
+            EXPECT_EQ(contentsOf(m_app), before) << verb << ' ' << name;
+        }
+        fs::remove_all(m_outer);
+    }
+}
+
 TEST_F(SetupFoldersTest, AnAppThatIsNotAFolderIsLeftAlone_INV14)
 {
     copyVersion(m_root / "elsewhere", "1");
@@ -846,10 +886,11 @@ TEST_F(SetupFoldersTest, AnUpdateInProgressRefuses)
 
 TEST_F(SetupFoldersTest, AnotherProgramsOldFolderIsLeftAlone_INV14)
 {
-    for (const char* name : {"app.old", "app.old-kept-1"})
+    for (const char* name : {"app.old/other.exe", "app.old/plugin.dll", "app.old/letters.txt",
+                             "app.old-kept-1/plugin.dll"})
     {
         copyVersion(m_app, "1");
-        write(m_outer / name / "other.exe", "not Vestige's");
+        write(m_outer / name, "not Vestige's");
         const auto before = contentsOf(m_outer);
         EXPECT_EQ(setAside(m_outer, m_host), SetupExit::NotVestige) << name;
         EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Done) << name;
@@ -863,10 +904,166 @@ TEST_F(SetupFoldersTest, AnOldFolderWithOnlyALeftoverIsCarried)
 {
     copyVersion(m_app, "1");
     write(m_old / "assets/prefabs/lamp.json", "my lamp");
+    write(m_old / "assets/textures/wood.png", "my wood");  // a shipped one, changed
+    write(m_old / "my plugin.dll", "my plugin");
+    write(m_old / VESTIGE_FOLDER_NOTE_NAME, "Vestige's update made this folder and may delete it.");
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     copyVersion(m_app, "2");
     ASSERT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(read(m_app / "assets/prefabs/lamp.json"), "my lamp");
+    EXPECT_EQ(read(m_app / "your-files-from-1/assets/textures/wood.png"), "my wood");
+    EXPECT_EQ(read(m_app / "my plugin.dll"), "my plugin");
+}
+
+TEST_F(SetupFoldersTest, AFileOfTheUsersWithTheNotesNameIsKept)
+{
+    copyVersion(m_app, "1");
+    write(m_app / VESTIGE_FOLDER_NOTE_NAME, "my notes");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesLeft);
+    EXPECT_FALSE(exists(m_old));
+    EXPECT_EQ(read(m_app / "your-files-from-1" / VESTIGE_FOLDER_NOTE_NAME), "my notes");
+    EXPECT_FALSE(exists(m_app / VESTIGE_FOLDER_NOTE_NAME)) << "the manifest is there";
+}
+
+// ------------------------------------------------------------ two setups at once
+
+TEST_F(SetupFoldersTest, ASecondSetupChangesNothingWhileTheFirstIsAtWork)
+{
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    const auto before = contentsOf(m_outer);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "2");
+    const auto during = contentsOf(m_outer);
+
+    SetupHost second = m_host;
+    second.installer = [] { return std::string("2 setup"); };
+    second.isRunning = [](const std::string& program) { return program == "1 setup"; };
+    EXPECT_EQ(setAside(m_outer, second), SetupExit::Running);
+    EXPECT_EQ(contentsOf(m_outer), during);
+
+    ASSERT_EQ(goBack(m_outer, m_host), SetupExit::Done);
+    EXPECT_EQ(contentsOf(m_outer), before) << "the first one can still go back";
+    // Once it is gone, what it left is taken up.
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    second.isRunning = [](const std::string&) { return false; };
+    EXPECT_EQ(setAside(m_outer, second), SetupExit::Done);
+}
+
+// ------------------------------------------------------------ messages
+
+/// A message says nothing that did not happen, and names what is in the way.
+class SetupMessageTest : public SetupFoldersTest
+{
+protected:
+    std::string messageOf(const char* verb, SetupExit expected)
+    {
+        const SetupExit result = runSetupVerb(verb, m_outer, m_host);
+        EXPECT_EQ(result, expected) << verb;
+        std::string text = setupMessage(result, verb, m_outer);
+        std::replace(text.begin(), text.end(), '\\', '/');
+        return text;
+    }
+    static bool has(const std::string& text, const std::string& part)
+    {
+        return text.find(part) != std::string::npos;
+    }
+};
+
+TEST_F(SetupMessageTest, ARefusalNamesWhatIsNotVestiges)
+{
+    copyVersion(m_app, "1");
+    write(m_outer / "app.old-kept-1/plugin.dll", "not Vestige's");
+    EXPECT_TRUE(has(messageOf("set-aside", SetupExit::NotVestige), "/Vestige/app.old-kept-1\n"));
+    write(m_old / "tool.exe", "not Vestige's");
+    EXPECT_TRUE(has(messageOf("set-aside", SetupExit::NotVestige), "/Vestige/app.old\n"));
+    write(m_outer / SET_ASIDE_MARKER_NAME, "my notes");
+    EXPECT_TRUE(has(messageOf("set-aside", SetupExit::NotVestige), "/Vestige/vestige-setup.txt\n"));
+}
+
+TEST_F(SetupMessageTest, AnUninstallThatDidNothingDoesNotSayItDid)
+{
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    AtomicWrite::TestHooks::forceNextFlushFailure(2);  // the manifest, after two files
+    const std::string noManifest = messageOf("remove", SetupExit::Failed);
+    AtomicWrite::TestHooks::clearForcedFailure();
+    EXPECT_FALSE(has(noManifest, "Vestige was removed")) << noManifest;
+    EXPECT_TRUE(has(noManifest, "Uninstall Vestige again")) << noManifest;
+    EXPECT_TRUE(isMarked());
+
+    const UnreadableFile mark(m_outer / SET_ASIDE_MARKER_NAME);
+    if (!mark.works())
+    {
+        GTEST_SKIP() << "this account reads every file";
+    }
+    const std::string noMark = messageOf("remove", SetupExit::Failed);
+    EXPECT_FALSE(has(noMark, "Vestige was removed")) << noMark;
+    EXPECT_TRUE(has(noMark, "Do not delete those folders by hand")) << noMark;
+    expectUserFiles(m_old);
+}
+
+TEST_F(SetupMessageTest, AnUninstallThatLeavesAFolderNamesIt)
+{
+#ifdef _WIN32
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    const UnreadableFile open(m_old / "vestige.exe");
+    // Without its content the program may be one the user changed.
+    EXPECT_TRUE(has(messageOf("remove", SetupExit::FilesNotCopied), "not removed completely"));
+#else
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    m_host.beforeChange = [this]
+    {
+        if (exists(m_outer / "app.old-done-1"))
+        {
+            fs::permissions(m_outer, fs::perms::owner_read | fs::perms::owner_exec);
+        }
+    };
+    const SetupExit result = removeInstall(m_outer, m_host);
+    const std::string text = setupMessage(result, "remove", m_outer);
+    fs::permissions(m_outer, fs::perms::owner_all);
+    if (result == SetupExit::FilesLeft)
+    {
+        GTEST_SKIP() << "this account deletes everything";
+    }
+    EXPECT_EQ(result, SetupExit::FolderLeft);
+    EXPECT_TRUE(has(text, "Vestige was removed, but this could not be deleted")) << text;
+    EXPECT_TRUE(has(text, "/app.old-done-1\n")) << text;
+    EXPECT_TRUE(has(text, "Your own files are in:")) << text;
+    expectUserFiles(m_app);
+#endif
+}
+
+TEST_F(SetupMessageTest, AnInstallThatIsNotWholeIsNotCalledInstalled)
+{
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    copyVersion(m_app, "1");
+    fs::remove(m_app / "assets/textures/wood.png");
+    EXPECT_FALSE(has(messageOf("carry", SetupExit::Failed), "was installed"));
+}
+
+// "Nothing was changed" would be false.
+TEST_F(SetupMessageTest, ARenameThatCannotBeUndoneIsNotARefusal)
+{
+    copyVersion(m_app, "1");
+    m_host.runsFrom = [this](const fs::path& folder)
+    {
+        if (folder != m_app || exists(m_app))
+        {
+            return false;
+        }
+        write(m_app / "in the way.txt", "made by another program");
+        return true;
+    };
+    EXPECT_FALSE(has(messageOf("set-aside", SetupExit::Failed), "Nothing was changed"));
+    EXPECT_TRUE(isMarked()) << "so that going back can finish it";
+    EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
 }
 
 TEST_F(SetupFoldersTest, ALeftoverIsNoVersionToGoBackTo)
@@ -899,6 +1096,7 @@ TEST_F(SetupFoldersTest, NoVerbTouchesAnotherProgramsFolders_INV14)
     write(m_outer / "app.old-kept-1/other.exe", "not Vestige's");
     write(m_outer / "app.old-done-1/letters.txt", "not Vestige's");
     write(m_outer / "app.update-notes.txt", "a file, not a folder");
+    write(m_outer / "app.update-0.1.2/letters.txt", "not Vestige's");
     EXPECT_EQ(carryBack(m_outer, m_host), SetupExit::Done);
     EXPECT_FALSE(exists(m_app / "other.exe"));
     ASSERT_TRUE(writeSetAsideMark(m_outer, SetAsideMark::EarlierVersion));
@@ -907,6 +1105,7 @@ TEST_F(SetupFoldersTest, NoVerbTouchesAnotherProgramsFolders_INV14)
     EXPECT_TRUE(exists(m_outer / "app.old-kept-1/other.exe"));
     EXPECT_TRUE(exists(m_outer / "app.old-done-1/letters.txt"));
     EXPECT_TRUE(exists(m_outer / "app.update-notes.txt"));
+    EXPECT_TRUE(exists(m_outer / "app.update-0.1.2/letters.txt"));
     EXPECT_FALSE(exists(m_old));
 }
 
@@ -925,7 +1124,7 @@ TEST_F(SetupFoldersTest, AFileWhosePathGrowsTooLongIsNotLost)
     copyVersion(m_app, "2");
     const fs::path inOld = L"\\\\?\\" + (m_old / relative).make_preferred().native();
     const SetupExit carried = carryBack(m_outer, m_host);
-    EXPECT_TRUE(read(m_app / relative) == "my long name" || carried == SetupExit::Failed);
+    EXPECT_TRUE(read(m_app / relative) == "my long name" || carried == SetupExit::FilesNotCopied);
     EXPECT_EQ(read(inOld), "my long name");
 
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
@@ -959,10 +1158,10 @@ TEST_F(SetupFoldersTest, ACopyThatCannotBeDeletedIsAFailureUntilItIsGone)
     ASSERT_TRUE(noteAsVestiges(left));
     {
         const UnreadableFile open(left / "assets/open.png");
-        EXPECT_EQ(goBack(m_outer, m_host), SetupExit::Failed);
+        EXPECT_EQ(goBack(m_outer, m_host), SetupExit::FolderLeft);
         EXPECT_EQ(read(m_app / "vestige.exe"), "program 1");
         ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-        EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed)
+        EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FolderLeft)
             << "it was no longer known as Vestige's";
     }
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
@@ -979,7 +1178,7 @@ TEST_F(SetupFoldersTest, AVersionThatCannotBeDeletedIsAFailure)
     const HANDLE open = ::CreateFileW((m_old / "vestige.exe").c_str(), GENERIC_READ,
                                       FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     ASSERT_NE(open, INVALID_HANDLE_VALUE);
-    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FolderLeft);
     EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
     expectUserFiles(m_app);
 
@@ -1027,6 +1226,7 @@ TEST_F(SetupFoldersTest, AnUninstallWithoutUserFilesLeavesNothing)
 {
     copyVersion(m_app, "1");
     write(m_outer / "app.update-0.1.2/half.zip", "a cut-off update");
+    ASSERT_TRUE(noteAsVestiges(m_outer / "app.update-0.1.2"));
     fs::last_write_time(m_outer / "app.update-0.1.2", fs::file_time_type::clock::now() - 1h);
     write(m_outer / "app.old-done-4/vestige.exe", "a delete cut short");
 
@@ -1086,7 +1286,7 @@ TEST_F(SetupFoldersTest, AnUninstallDeletesNothingWhenTheManifestCannotBeKept)
     addUserFiles(m_app);
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     AtomicWrite::TestHooks::forceNextFlushFailure(2);  // after the two files of the user's
-    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesNotCopied);
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed);
     AtomicWrite::TestHooks::clearForcedFailure();
     EXPECT_EQ(read(m_old / "vestige.exe"), "program 1");
     expectUserFiles(m_old);
@@ -1098,13 +1298,14 @@ TEST_F(SetupFoldersTest, AnUninstallDeletesNothingWhenTheManifestCannotBeKept)
     EXPECT_FALSE(exists(m_old));
 }
 
-// Neither a manifest nor, with a folder of that name in its place, the note.
 TEST_F(SetupFoldersTest, AnUninstallDeletesNothingWhenAppCannotBeMarkedAsVestiges)
 {
-    write(m_app / "vestige.exe", "a version without a manifest");
-    write(m_app / VESTIGE_FOLDER_NOTE_NAME / "file", "in the way");
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::FilesNotCopied);
+    fs::remove_all(m_app);
+    m_host.beforeChange = [this] { fs::create_directories(m_app / VESTIGE_FOLDER_NOTE_NAME); };
+    EXPECT_EQ(removeInstall(m_outer, m_host), SetupExit::Failed);
     EXPECT_TRUE(exists(m_old / "vestige.exe"));
     EXPECT_TRUE(isMarked());
 }

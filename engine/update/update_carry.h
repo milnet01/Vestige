@@ -42,11 +42,11 @@ struct CarryPlan
 
 /// @brief Finds the user's files in @a oldDir.
 ///
-/// With a manifest in @a oldDir: a file it does not list, or whose content
-/// differs from its hash. Without one: a file @a newDir does not have, other
-/// than an .exe or .dll beside the program, and a file in a folder the editor
-/// saves into whose content differs from the new one's.
-CarryPlan planCarry(const std::filesystem::path& oldDir, const std::filesystem::path& newDir,
+/// Every file is the user's, unless the release manifest in @a oldDir lists it with
+/// this content. Without a manifest there the one in @a otherDir is asked, so what
+/// that version does not ship counts as the user's: rather a copy too many than a
+/// file lost.
+CarryPlan planCarry(const std::filesystem::path& oldDir, const std::filesystem::path& otherDir,
                     const StopSignal& stop);
 
 /// @brief A previous version's folder, and what is to be carried from it.
@@ -73,8 +73,7 @@ bool copyFile(const std::filesystem::path& source, const std::filesystem::path& 
 /// @brief Copies the planned files into @a newDir, the last changed first, so that
 ///        of several versions of a file the newest takes its path. A path already
 ///        taken by other content is never overwritten: that file goes to
-///        `your-files-from-<n>/<path>`. Safe to run again after a stop. Plan every
-///        source first: a file one of them has carried would look shipped to the next.
+///        `your-files-from-<n>/<path>`. Safe to run again after a stop.
 /// @param tempDir A folder on the same disk as @a newDir, for unfinished
 ///        copies. Created when needed; the caller removes it.
 CarryResult carryUserFiles(std::vector<CarrySource>& sources, const std::filesystem::path& newDir,

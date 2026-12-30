@@ -4,6 +4,7 @@
 /// @file update_installer.cpp
 #include "update/update_installer.h"
 
+#include "update/stop_signal.h"
 #include "update/update_folders.h"
 #include "utils/asset_locator.h"
 #include "utils/path_sandbox.h"
@@ -422,7 +423,8 @@ param([string]$Install, [string]$Staged, [string]$StagingRoot, [string]$StartIn,
 # -Path would read as a wildcard pattern.
 $exe = Join-Path $Install 'vestige.exe'
 $old = "$Install.old"
-# Tells Vestige's setup that .old is Vestige's while it is only partly moved back.
+# Proves that .old is Vestige's while it is only partly moved back: without it no
+# clean-up and no setup touches the folder (update_folders.h).
 $note = Join-Path $old 'vestige-folder.txt'
 # Not Split-Path: Windows PowerShell refuses -LiteralPath together with -Leaf.
 $leaf = [IO.Path]::GetFileName($Install)
@@ -479,13 +481,23 @@ function Move-Contents([string]$from, [string]$to) {
     try { [IO.Directory]::Delete($from) } catch { }  # refuses a folder that still holds something
 }
 
+# Deletes the new version that failed. A folder of that name without a vestige.exe is
+# not one. What cannot be deleted gets the note, so that a later start may.
+function Drop-Aside([string]$aside) {
+    if (-not (Test-Path -LiteralPath (Join-Path $aside 'vestige.exe') -PathType Leaf)) { return }
+    Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $aside) {
+        try { [IO.File]::WriteAllText((Join-Path $aside 'vestige-folder.txt'), "Vestige's update made this folder and may delete it.") } catch { }
+    }
+}
+
 # Puts the old version back and returns the folder to start it from.
 function Restore-Old {
     $aside = "$Install.update-failed"  # a start more than a day later removes a leftover .update-* folder
-    Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
+    Drop-Aside $aside
     $clear = -not (Test-Path -LiteralPath $Install) -or (Rename-Patiently $Install "$leaf.update-failed")
     if ($clear -and (Rename-Patiently $old $leaf)) {
-        Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
+        Drop-Aside $aside
         return $Install
     }
     # A file is still held open: go back file by file. Nothing moves until the
@@ -503,7 +515,7 @@ function Restore-Old {
     if (-not (Get-ChildItem -LiteralPath $old -Force | Where-Object { $_.FullName -ne $note })) {
         try { [IO.File]::Delete($note); [IO.Directory]::Delete($old) } catch { }
     }
-    Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
+    Drop-Aside $aside
     return $Install
 }
 
@@ -599,11 +611,17 @@ public:
             return "the install folder is unknown";
         }
         m_stagingRoot = install.parent_path() / (install.filename().string() + ".update-" + version);
-        std::error_code ec;
-        fs::remove_all(m_stagingRoot, ec);
-        fs::create_directories(m_stagingRoot, ec);
-        if (ec)
+        if (isTaken(m_stagingRoot) && !isVestigeFolder(m_stagingRoot))
         {
+            return "something else has the name of the folder the update needs: "
+                   + nameForLog(m_stagingRoot);
+        }
+        std::error_code ec;
+        deleteTree(m_stagingRoot, StopSignal());
+        fs::create_directories(m_stagingRoot, ec);
+        if (ec || !noteAsVestiges(m_stagingRoot))
+        {
+            fs::remove(m_stagingRoot, ec);
             return "the folder holding Vestige is not writable, so it cannot update in place";
         }
         std::string error = extractZip(verified, m_stagingRoot);
@@ -840,10 +858,9 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
     {
         for (const fs::path& folder : updaterFolders(installDir))
         {
-            if (isLeftover(folder))
+            if (isLeftover(folder) && isVestigeFolder(folder))
             {
-                std::error_code ec;
-                fs::remove_all(folder, ec);
+                deleteTree(folder, StopSignal());
             }
         }
     }

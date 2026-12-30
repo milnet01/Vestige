@@ -250,7 +250,7 @@ TEST_F(UpdateInstallerTest, WindowsZipOnAFullDiskIsRejectedAndCleanedUp_1550)
     const auto zip = makeZip({{"vestige-0.1.76/vestige.exe", std::string(100, 'x')}});
     std::string error;
     {
-        const ::Vestige::Testing::ScopedFileSizeLimit fullDisk(16);
+        const ::Vestige::Testing::ScopedFileSizeLimit fullDisk(64);  // the note fits
         error = installer->apply(zip, "0.1.76");
     }
     EXPECT_NE(error, "");
@@ -306,6 +306,8 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     fs::create_directories(m_root / "vestige.update-notes");
     fs::create_directories(m_root / "vestige.update-failed");
     fs::create_directories(m_root / "vestige.update-carry-12");
+    fs::create_directories(m_root / "vestige.update-0.1.69");
+    write(m_root / "vestige.update-0.1.69/photo.jpg", "the user's own folder");
     for (const auto& entry : fs::directory_iterator(m_root))
     {
         setAge(entry.path(), std::chrono::hours(48));
@@ -331,6 +333,20 @@ TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
     EXPECT_FALSE(fs::exists(m_root / "vestige.update-failed"));
     EXPECT_FALSE(fs::exists(m_root / "vestige.update-carry-12"));
     EXPECT_TRUE(fs::exists(m_root / "vestige.update-notes")) << "no name the updater gives";
+    EXPECT_TRUE(fs::exists(m_root / "vestige.update-0.1.69/photo.jpg"));
+}
+
+TEST_F(UpdateInstallerTest, AnUpdateDoesNotDeleteAFolderThatIsNotVestiges)
+{
+    const fs::path install = m_root / "vestige";
+    fs::create_directories(install);
+    fs::create_directories(m_root / "vestige.update-0.1.76");
+    write(m_root / "vestige.update-0.1.76/photo.jpg", "the user's own folder");
+    InstallContext ctx;
+    ctx.installDir = install;
+    EXPECT_NE(installerFor(InstallKind::WindowsZip, ctx)
+                  ->apply(makeZip({{"vestige-0.1.76/vestige.exe", "new"}}), "0.1.76"), "");
+    EXPECT_EQ(read(m_root / "vestige.update-0.1.76/photo.jpg"), "the user's own folder");
 }
 
 // 3D_E-1552: opening a second Vestige while the first updates deleted the

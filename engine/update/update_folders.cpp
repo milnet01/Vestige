@@ -5,15 +5,18 @@
 /// @brief Naming, finding and deleting the folders beside a Windows install.
 #include "update/update_folders.h"
 
+#include "core/logger.h"
 #include "update/stop_signal.h"
 #include "update/update_carry.h"
 #include "update/update_version.h"
 #include "utils/atomic_write.h"
 
 #include <algorithm>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <sstream>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -38,6 +41,11 @@ namespace
 constexpr const char* PROGRAM_NAME = "vestige.exe";
 constexpr const char* FIRST_INSTALL_LINE = "earlier version: none";
 constexpr const char* EARLIER_VERSION_LINE = "earlier version: app.old";
+
+constexpr const char* INSTALLER_LINE_START = "installer: ";
+/// What a note says. The update helper's script writes the second one.
+constexpr const char* NOTE_TEXTS[] = {"Vestige's setup made this folder and may delete it.",
+                                      "Vestige's update made this folder and may delete it."};
 
 std::string readFile(const fs::path& path)
 {
@@ -139,59 +147,121 @@ bool isPlainFile(const fs::path& path)
     return fs::symlink_status(path, ec).type() == fs::file_type::regular;
 }
 
+std::string nameForLog(const fs::path& path)
+{
+    try
+    {
+        return path.generic_u8string();
+    }
+    catch (const std::exception&)
+    {
+        return "(a name that cannot be shown)";  // not valid Unicode, which Windows allows
+    }
+}
+
 // ------------------------------------------------------------ whose, how whole
+
+std::optional<ReleaseManifest> readManifest(const fs::path& folder)
+{
+    const fs::path file = folder / RELEASE_MANIFEST_NAME;
+    if (!isPlainFile(file))
+    {
+        return std::nullopt;
+    }
+    ReleaseManifest manifest = parseReleaseManifest(readFile(file));
+    return manifest.empty() ? std::nullopt : std::make_optional(std::move(manifest));
+}
+
+bool isVestigesNote(const fs::path& file)
+{
+    if (file.filename() != VESTIGE_FOLDER_NOTE_NAME || !isPlainFile(file))
+    {
+        return false;
+    }
+    const std::string text = readFile(file);
+    const std::string line = text.substr(0, text.find_last_not_of("\r\n") + 1);
+    return std::find(std::begin(NOTE_TEXTS), std::end(NOTE_TEXTS), line) != std::end(NOTE_TEXTS);
+}
 
 bool isVersionFolder(const fs::path& folder)
 {
-    return isRealFolder(folder)
-           && (isPlainFile(folder / RELEASE_MANIFEST_NAME) || isPlainFile(folder / PROGRAM_NAME));
+    if (!isRealFolder(folder))
+    {
+        return false;
+    }
+    const std::optional<ReleaseManifest> manifest = readManifest(folder);
+    return isPlainFile(folder / PROGRAM_NAME) || (manifest && manifest->count(PROGRAM_NAME) > 0);
 }
 
-bool isVestigeFolder(const fs::path& folder)
+bool isFreeFolder(const fs::path& folder)
 {
-    return isVersionFolder(folder)
-           || (isRealFolder(folder) && isPlainFile(folder / VESTIGE_FOLDER_NOTE_NAME));
-}
-
-bool isForeign(const fs::path& path)
-{
-    if (!isTaken(path) || isVestigeFolder(path))
+    if (!isRealFolder(folder))
     {
         return false;
     }
     std::error_code ec;
-    fs::directory_iterator it(path, ec);
+    fs::directory_iterator it(folder, ec);
     for (; !ec && it != fs::directory_iterator(); it.increment(ec))
     {
-        const fs::path::string_type extension = it->path().extension().native();
-        if (extension.size() == 4 && startsWithName(extension, fs::path(".exe").native()))
+        if (!isVestigesNote(it->path()))
         {
-            return true;
+            return false;
         }
     }
-    return ec || !isRealFolder(path);  // a folder that cannot be read may be anyone's
+    return !ec;
+}
+
+bool isVestigeFolder(const fs::path& folder)
+{
+    return isVersionFolder(folder) || isFreeFolder(folder)
+           || (isRealFolder(folder) && isVestigesNote(folder / VESTIGE_FOLDER_NOTE_NAME));
+}
+
+std::vector<fs::path> unprovenFolders(const fs::path& installDir)
+{
+    std::vector<fs::path> named = numberedFolders(withSuffix(installDir, ".old-kept-"));
+    const fs::path latest = withSuffix(installDir, ".old");
+    if (isTaken(latest))
+    {
+        named.insert(named.begin(), latest);
+    }
+    named.erase(std::remove_if(named.begin(), named.end(), isVestigeFolder), named.end());
+    return named;
 }
 
 bool noteAsVestiges(const fs::path& folder)
 {
     const fs::path note = folder / VESTIGE_FOLDER_NOTE_NAME;
-    if (!isTaken(note))
+    if (isTaken(note))
     {
-        std::ofstream(note) << "Vestige's setup made this folder and may delete it.\n";
+        return isVestigesNote(note);
     }
-    return isPlainFile(note);  // on a full disk the name alone is enough
+    std::ofstream(note) << NOTE_TEXTS[0] << '\n';
+    if (isVestigesNote(note))
+    {
+        return true;
+    }
+    std::error_code ec;
+    fs::remove(note, ec);  // a full disk
+    return false;
+}
+
+void removeNote(const fs::path& folder)
+{
+    const fs::path note = folder / VESTIGE_FOLDER_NOTE_NAME;
+    if (isVestigesNote(note))
+    {
+        std::error_code ec;
+        fs::remove(note, ec);
+    }
 }
 
 bool isCompleteInstall(const fs::path& folder)
 {
-    if (!isPlainFile(folder / RELEASE_MANIFEST_NAME))
-    {
-        return false;
-    }
-    const ReleaseManifest manifest = parseReleaseManifest(readFile(folder / RELEASE_MANIFEST_NAME));
+    const std::optional<ReleaseManifest> manifest = readManifest(folder);
     // A manifest that was itself cut off lists too few files.
-    return manifest.count(PROGRAM_NAME) > 0
-           && std::all_of(manifest.begin(), manifest.end(), [&folder](const auto& entry)
+    return manifest && manifest->count(PROGRAM_NAME) > 0
+           && std::all_of(manifest->begin(), manifest->end(), [&folder](const auto& entry)
                           { return isPlainFile(folder / fs::u8path(entry.first)); });
 }
 
@@ -220,7 +290,26 @@ SetAsideMark readSetAsideMark(const fs::path& outer, std::chrono::milliseconds p
     return mark;
 }
 
-bool writeSetAsideMark(const fs::path& outer, SetAsideMark mark)
+std::string readInstallerInMark(const fs::path& outer)
+{
+    const SetAsideMark mark = readSetAsideMark(outer);
+    if (mark != SetAsideMark::FirstInstall && mark != SetAsideMark::EarlierVersion)
+    {
+        return {};
+    }
+    std::istringstream lines(readFile(outer / SET_ASIDE_MARKER_NAME));
+    const std::string_view start = INSTALLER_LINE_START;
+    for (std::string line; std::getline(lines, line);)
+    {
+        if (line.compare(0, start.size(), start) == 0)
+        {
+            return line.substr(start.size());
+        }
+    }
+    return {};
+}
+
+bool writeSetAsideMark(const fs::path& outer, SetAsideMark mark, const std::string& installer)
 {
     const SetAsideMark present = readSetAsideMark(outer);
     if (present == SetAsideMark::Foreign || present == SetAsideMark::Unknown)
@@ -231,7 +320,8 @@ bool writeSetAsideMark(const fs::path& outer, SetAsideMark mark)
         mark == SetAsideMark::EarlierVersion ? EARLIER_VERSION_LINE : FIRST_INSTALL_LINE;
     return AtomicWrite::wasWritten(AtomicWrite::writeFile(
         outer / SET_ASIDE_MARKER_NAME,
-        line + "\nVestige's setup is at work, or was cut off. Run it again to finish.\n"));
+        line + "\nVestige's setup is at work, or was cut off. Run it again to finish.\n"
+            + INSTALLER_LINE_START + installer + "\n"));
 }
 
 bool clearSetAsideMark(const fs::path& outer, std::chrono::milliseconds patience)
@@ -312,6 +402,8 @@ std::vector<fs::path> previousInstalls(const fs::path& installDir)
     {
         folders.insert(folders.begin(), latest);
     }
+    const auto isUnproven = [](const fs::path& folder) { return !isVestigeFolder(folder); };
+    folders.erase(std::remove_if(folders.begin(), folders.end(), isUnproven), folders.end());
     return folders;
 }
 
@@ -342,13 +434,16 @@ std::vector<fs::path> updaterFolders(const fs::path& installDir)
     return found;
 }
 
-void deleteTree(const fs::path& path, const StopSignal& stop)
+void deleteTree(const fs::path& path, const StopSignal& stop, Links links)
 {
     std::error_code ec;
     const fs::file_type type = fs::symlink_status(path, ec).type();
     if (type == fs::file_type::directory)
     {
         fs::permissions(path, fs::perms::owner_all, fs::perm_options::add, ec);
+        // Last, and only when all else is gone: by these it is known whose folder
+        // it is, and whose the files in it are.
+        const fs::path proofs[] = {path / RELEASE_MANIFEST_NAME, path / VESTIGE_FOLDER_NOTE_NAME};
         std::vector<fs::path> entries;
         fs::directory_iterator it(path, ec);
         for (; !ec && it != fs::directory_iterator(); it.increment(ec))
@@ -356,25 +451,28 @@ void deleteTree(const fs::path& path, const StopSignal& stop)
             entries.push_back(it->path());
         }
         bool isEmpty = true;
-        const fs::path note = path / VESTIGE_FOLDER_NOTE_NAME;
         for (const fs::path& entry : entries)
         {
-            if (entry != note)
+            if (entry != proofs[0] && entry != proofs[1])
             {
-                deleteTree(entry, stop);
+                deleteTree(entry, stop, links);
                 isEmpty = isEmpty && !isTaken(entry);
             }
         }
         if (!isEmpty)
         {
-            return;  // the note goes on saying whose folder it is
+            return;
         }
-        if (isTaken(note))
+        for (const fs::path& proof : proofs)
         {
-            deleteTree(note, stop);
+            if (isTaken(proof))
+            {
+                deleteTree(proof, stop, links);
+            }
         }
     }
-    if (stop.requested())
+    const bool isLink = type != fs::file_type::directory && type != fs::file_type::regular;
+    if (stop.requested() || (isLink && links == Links::Keep))
     {
         return;
     }
@@ -387,12 +485,26 @@ void deleteTree(const fs::path& path, const StopSignal& stop)
     }
 }
 
-void deleteDoneFolders(const fs::path& installDir, const StopSignal& stop)
+bool deleteDoneFolders(const fs::path& installDir, const StopSignal& stop,
+                       const std::function<void()>& beforeChange)
 {
+    bool isGone = true;
     for (const fs::path& folder : numberedFolders(withSuffix(installDir, ".old-done-")))
     {
+        if (!isVestigeFolder(folder))
+        {
+            continue;
+        }
+        beforeChange();
         deleteTree(folder, stop);
+        if (isTaken(folder) && !stop.requested())
+        {
+            isGone = false;
+            Logger::warning("Update: could not delete " + nameForLog(folder.filename())
+                            + " beside Vestige; another program may have a file in it open");
+        }
     }
+    return isGone;
 }
 
 bool renameToDone(const fs::path& folder, const fs::path& installDir,

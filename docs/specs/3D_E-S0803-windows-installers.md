@@ -84,13 +84,14 @@ the installers run it from a temporary folder.
 
 | Verb | What it does |
 |---|---|
-| `set-aside` | Refuses with exit 3 when a folder is not Vestige's, then with exit 2 while Vestige runs or updates (both below). Else, with a whole `app`: moves an existing `app.old` to `app.old-kept-<n>`, writes the mark, and renames `app` to `app.old`. With a half-made `app`: moves that to `app.old-kept-<n>` and keeps `app.old`, the version to go back to. With no `app`: writes the mark, making the outer folder if needed. If it refuses or fails, `app` is where it was and the mark is deleted; with no `app`, a mark already there stays. |
-| `go-back` | Only if the mark matches the disk: moves the new `app` away, renames `app.old`, if there was an earlier version, back to `app`, deletes the mark, and the outer folder if empty. An `app` in which `planCarry` finds a file of the user's, or a link, becomes `app.old-kept-<n>`; any other is deleted. If the mark names an earlier version and there is no `app.old`, it only deletes the mark. Exit 2, changing nothing, while Vestige runs, also when it was started during the rename. Exit 1 when that cannot be told, or when the new copy could not be deleted: the earlier version is back then, and the log names the folder. |
-| `carry` | Copies the user's files, and moves the links, from `app.old` and every `app.old-kept-<n>` into `app`, then deletes the mark, even if something could not be copied; that is exit 1. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. |
-| `remove` | After `set-aside`: carries the user's files into an empty `app`, moves their links there, and deletes each old folder whose files and links all arrived. Exit 0: nothing of Vestige is left. Exit 10: user files remain in `app`. Exit 11: something could not be copied, so an old folder stays, whatever is in `app`. In both, the newest `release-manifest.txt` is kept in `app`; with no manifest anywhere, `vestige-folder.txt` is put there. If that fails, exit 11 too, nothing is deleted and the mark stays, so uninstalling again finishes. Exit 1: all was copied, but an old folder could not be deleted. Deletes the updater's folders (3D_E-0729 §4.6), Vestige's `app.old-done-*` and the mark, then `app` and the outer folder if empty. Without the mark: exit 1, nothing changed. |
+| `set-aside` | Refuses with exit 3 when a folder is not Vestige's, then with exit 2 while Vestige runs or updates (both below). Else, with a whole `app`: moves an existing `app.old` to `app.old-kept-<n>`, writes the mark, and renames `app` to `app.old`. With a half-made `app`: moves that to `app.old-kept-<n>` and keeps `app.old`, the version to go back to. With no `app`: writes the mark, making the outer folder if needed. Then it makes an `app` that holds only `vestige-folder.txt`, for the installer to fill. If it refuses or fails, `app` is where it was and the mark is deleted; with no `app` of Vestige's, a mark already there stays. If the renames cannot be undone it is exit 1, never 2. |
+| `go-back` | Only if the mark matches the disk: moves the new `app` away, renames `app.old`, if there was an earlier version, back to `app`, deletes the mark, and the outer folder if empty. An `app` in which `planCarry` finds a file of the user's, or a link, becomes `app.old-kept-<n>`; any other is deleted. If the mark names an earlier version and there is no `app.old`, it only deletes the mark. Exit 2, changing nothing, while Vestige runs, also when it was started during the rename. Exit 3 when `app` is not Vestige's. Exit 12 when the new copy could not be deleted: the earlier version is back then, and the message and the log name the folder. |
+| `carry` | Copies the user's files, and moves the links, from `app.old` and every `app.old-kept-<n>` into `app`, then deletes the mark, even if something could not be copied; that is exit 11. The old folders stay: Vestige's own `UpdateCleanup` checks and deletes them after its next start. Exit 1 when `app` is not whole. |
+| `remove` | After `set-aside`: carries the user's files into the new `app`, moves their links there, and deletes each old folder whose files and links all arrived. Exit 0: nothing of Vestige is left. Exit 10: user files remain in `app`. Exit 11: something could not be copied, so an old folder stays, whatever is in `app`. In both, the newest `release-manifest.txt` is kept in `app`; with no manifest anywhere, `vestige-folder.txt` stays there. Exit 12: all was copied, but something of Vestige's could not be deleted. Exit 1: not finished; every file of the user's is still in `app` or an old folder, and uninstalling again finishes it. So it is when the manifest could not be kept, before anything is deleted, and without the mark. Deletes the updater's folders (3D_E-0729 §4.6), the `app.old-done-*` and the mark, then `app` and the outer folder if empty. |
 
 Any other failure is exit 1. Without `--quiet`, every exit but 0 shows a message
-box; the one for an old folder that could not be deleted names it. A quotation
+box (`engine/update/setup_messages.cpp`). It says only what holds for every way to
+that exit, and names the folder or file that is in the way. A quotation
 mark in the folder argument is exit 1 without a box: the caller's quoting went
 wrong and may have swallowed `--quiet`.
 
@@ -105,19 +106,23 @@ wrong and may have swallowed `--quiet`.
 - **Whole or half-made.** `app` is whole when it holds every file its manifest
   lists, and is then the newest version whatever the mark says, because the user
   may have started it. Otherwise it is half-made when the mark says an install
-  was at work, or when it holds `vestige-folder.txt`. A refusal deletes the mark,
-  so it first puts that file in a half-made `app`.
-- **Whose folder.** An `app` is Vestige's when it is a real folder that holds
-  `release-manifest.txt`, `vestige.exe` or `vestige-folder.txt`, or is empty or
-  half-made. An `app.old` or `app.old-kept-<n>` is Vestige's by its name, as for the
-  updater, whose way back can leave one user file as all it holds. The exception is
-  one that is no real folder, or that has an `.exe` at its top and none of those
-  three files: that is another program's. `set-aside` gives exit 3 for a folder that
-  is not Vestige's, and no verb copies from, renames or deletes one. An
-  `app.old-done-<n>` without any of the three files is left where it is; a delete
-  that is cut short leaves `vestige-folder.txt` for that reason. An
-  `app.old` without a manifest and without `vestige.exe` is carried from, but is no
-  version to go back to.
+  was at work, or when it holds `vestige-folder.txt`. `set-aside` puts that file in
+  the new `app` before the installer copies anything; it goes once `app` is whole.
+- **Whose folder, whose file: one rule**, for the helper and for Vestige's own
+  clean-up (`engine/update/update_folders.h`). In doubt the file stays.
+  - A folder is Vestige's when it is a real folder that is empty, or that holds
+    `vestige.exe`, a `release-manifest.txt` that lists `vestige.exe`, or
+    `vestige-folder.txt` with the text Vestige writes in it. Its name proves nothing,
+    nor does the mark. Any other folder is not copied from, renamed or deleted;
+    `set-aside` gives exit 3 for one named `app`, `app.old` or `app.old-kept-<n>`, and
+    the message names it. A delete takes the manifest and the note last, so that one
+    that is cut short leaves the proof.
+  - A file in such a folder is the user's, unless the folder's release manifest
+    lists it with this content. For a folder without a manifest the new version's
+    is asked, or in `remove` the newest old folder's. So what an older version
+    shipped can end up in `your-files-from-<n>`: clutter, not a loss.
+  - An `app.old` that holds neither `vestige.exe` nor a manifest that lists it is
+    carried from, but is no version to go back to.
 - **The running check looks at processes.** A rename does not fail while the
   program runs: measured on the `wintest` box (Windows 10, 2026-12-29), a folder
   holding a running `.exe` was renamed without error. It looks for programs in
@@ -129,13 +134,18 @@ wrong and may have swallowed `--quiet`.
   keeps its folder `app.update-<version>` until it is done, so such a folder
   changed in the last 5 minutes is exit 2 too. A script that takes longer than
   that is not noticed.
+- **Two installers at once.** The mark also names the program that ran
+  `set-aside`, by process number and file name. While that program runs, `set-aside`
+  from another is exit 2 and changes nothing, and Vestige's clean-up waits for a
+  later start. The verbs themselves run one at a time (a named mutex).
+- **Vestige started from another Windows account is not noticed**: Windows does
+  not say where it was started. No file is lost by that; the folders are only
+  renamed under it.
 - **The manifest is kept with left-over files**, so that a later install still
   knows a changed shipped file is the user's (`planCarry`'s first rule).
-- **`remove` compares a folder that has no manifest** with the newest set-aside
-  folder that has one, not with the empty `app`: `planCarry` would take every
-  shipped asset in it for the user's. A half-made `app` can lack one. After a
-  first install that was cut off without one there is nothing to compare with, so
-  `go-back` and `remove` keep what was copied rather than guess.
+- **Without any manifest nothing tells what was shipped**, as after a first install
+  that was cut off before it was copied: `go-back` and `remove` then keep what was
+  copied rather than guess.
 - **Links are moved** (`moveLinks`), not made again: a normal account may not
   make a symbolic link. A link that could not be moved counts as not copied.
 - **Vestige itself leaves everything alone while `app` is not whole**, with or
@@ -155,8 +165,11 @@ Uninstall is: `set-aside`, then `remove`.
 
 What the installers' scripts must keep to:
 
-- **`carry`'s exit 1 is not a failed install.** Vestige is installed, and each of
-  its starts tries again. The script must not run `go-back` on it.
+- **`carry`'s exit 11 is not a failed install.** Vestige is installed, and each of
+  its starts tries again. The script must not run `go-back` after `carry`, whatever
+  its exit.
+- **`remove`'s exit 1 is not an uninstall.** The setup `.exe`'s script stops there, so
+  that Vestige stays in Windows' list of apps and can be uninstalled again.
 - **A folder that ends in a backslash is passed with a dot after it**, as
   `"[INSTALLFOLDER]."`: a backslash before the closing quote would swallow the
   quote and `--quiet`.
@@ -209,7 +222,7 @@ Behaviour:
   installed, not the one an update swapped in.
 - `CurUninstallStepChanged(usUninstall)`, before the uninstaller removes
   anything itself, runs `set-aside`, calls `Abort` on any exit but 0, and then runs
-  `remove`. On exit 10 or 11 the script shows where the user's files are, in `app`
+  `remove`, with `Abort` on exit 1. On exit 10 or 11 the script shows where the user's files are, in `app`
   or also in the `app.old` folders beside it, and that settings stay in
   `%LOCALAPPDATA%\Vestige`. The uninstaller then removes its own files, and the
   outer folder if it is empty; that needs a `[Dirs]` entry for `{app}` with
@@ -287,7 +300,20 @@ commit action, and whether the "Vestige is running" message shows in an upgrade,
 where the old package's `set-aside` is the one that refuses. Not known either: whether
 Windows Installer runs `go-back` after a power cut, once the computer is on
 again; and whether both packages' `go-back` run in a failed upgrade, and in which
-order. `go-back` is safe to run twice. Probe all of these first, and repeat the measured ones: they were made with
+order. `go-back` is safe to run twice. Three more, for the helper's rules:
+
+- Which program starts the helper: the mark names it, so in an upgrade the
+  `set-aside` of the old and of the new package must see the same one, or the second
+  is refused as another installer's. And whether that program is gone, once setup
+  was cut off, by the time the user runs it again.
+- Whether `release-manifest.txt` can be made the first file copied. A copy that
+  fails without it is kept as `app.old-kept-<n>`, and Vestige then copies what the
+  earlier version did not ship into `your-files-from-<n>`.
+- Vestige started while the `.msi` still works, all files copied and nothing
+  committed: the clean-up must leave `app.old` and the mark, and a rollback after it
+  must bring the earlier version back.
+
+Probe all of these first, and repeat the measured ones: they were made with
 WiX 5.0.2, not with the 7.0.1 build that is used.
 
 ### 4.5 Updates
@@ -454,8 +480,9 @@ installers unless one is named.
 - **INV-14** — `set-aside` leaves an `app`, `app.old` or `app.old-kept-<n>` that
   holds another program as it was, and no other verb touches one.
   *Test:* `tests/test_setup_folders.cpp`: each with some other program's files
-  gives exit 3 and is unchanged.
-  *Breaks when:* any folder with such a name is taken for an earlier install.
+  gives exit 3 and is unchanged, also with a left-over mark;
+  `tests/test_update_carry.cpp` does the same for Vestige's clean-up.
+  *Breaks when:* a folder is taken for Vestige's by its name or by the mark.
 - **INV-15** — A power cut before any change to the disk, in any verb or while the
   files are copied, loses no file of the user's, whichever verb runs next; and
   the next install works.
@@ -478,9 +505,11 @@ accepts only an absolute path, touches only `app`, `app.*` and `vestige-setup.tx
 | Vestige is running or updating | The installer says to close it and try again; nothing changed. |
 | Disk full while copying | The install fails, `go-back` restores the old version. |
 | Power cut in the middle | `app.old` holds the old version and the user's files. Running the installer again carries from it and from the half-made `app`; if that run fails too, the old version comes back. Starting Vestige instead finishes the install if everything was copied (§4.2). |
-| `carry` cannot copy a file or move a link | `app.old` stays; each start tries again (3D_E-0729 §4.6). |
+| `carry` cannot copy a file or move a link | Exit 11. `app.old` stays, and each start tries again. When only a link is left, a start deletes the files in `app.old` and keeps the link there (3D_E-0729 §4.6). |
 | `remove` cannot copy a file | The old folder stays, and a message says so (exit 11). |
-| `remove` cannot delete an old folder, because a file in it is open | It stays, and a message names it (exit 1). |
+| `remove` cannot delete an old folder, because a file in it is open | It stays, and a message names it (exit 12). |
+| `remove` is cut short or cannot keep the manifest | Exit 1: the message says Vestige was not removed completely, and to uninstall again. |
+| Two installers run at once | The second one's `set-aside` is refused (exit 2); the first is not disturbed. |
 | The user deletes the outer folder by hand | The setup `.exe`'s entry stays in the list of apps and cannot run; installing again repairs it. The `.msi` uninstalls normally. |
 | Something else already opens `.scene` | The user's own choice in Windows wins. |
 | A path grows past 260 characters, as `app.old` is longer than `app` | The file stays in the old folder, as one that cannot be copied. |
@@ -489,7 +518,7 @@ accepts only an absolute path, touches only `app`, `app.*` and `vestige-setup.tx
 ## 7. Tests
 
 Unit tests, on Linux and Windows: `tests/test_setup_folders.cpp` (INV-5, INV-6,
-INV-14, INV-15), `tests/test_update_installer.cpp` (INV-8, INV-9),
+INV-14, INV-15), `tests/test_update_carry.cpp` (INV-14), `tests/test_update_installer.cpp` (INV-8, INV-9),
 `tests/test_update_service.cpp` (INV-9), `tests/test_update_core.cpp` (INV-10).
 `tests/test_msi_files.py` checks
 that the written list names each staged file once and gives the same GUIDs twice.
@@ -560,7 +589,7 @@ Each test is seen to fail first.
 | INV-2, INV-3, INV-4, INV-7, INV-11 | Scenario script in `ci.yml` |
 | INV-4, once the real editor has run | `scripts/wintest_installers.sh` |
 | INV-5 | `tests/test_setup_folders.cpp`, scenario script |
-| INV-6, INV-14, INV-15 | `tests/test_setup_folders.cpp` |
+| INV-6, INV-14, INV-15 | `tests/test_setup_folders.cpp`; INV-14 also `tests/test_update_carry.cpp` |
 | INV-8 | `tests/test_update_installer.cpp`, on Windows |
 | INV-9 | `tests/test_update_installer.cpp`, `tests/test_update_service.cpp` |
 | INV-10 | `tests/test_update_core.cpp` |

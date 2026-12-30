@@ -265,10 +265,10 @@ seconds after the first frame:
 1. The zip's top folder holds `release-manifest.txt`, one
    `<sha256>  <path>` line per shipped file. If the old folder has one, a user
    file is one it does not list, or whose content differs from its hash.
-2. If it has none (0.1.76 and earlier), a user file is one the new folder does
-   not have, except an `.exe` or `.dll` at the top; and, under
-   `assets/prefabs`, `assets/materials` and `assets/scenes`, one whose content
-   differs from the new folder's.
+2. If it has none, every file is the user's, unless the new version's manifest
+   lists it with this content. In doubt a file is copied, never dropped. No released
+   version makes such a folder by itself: 0.1.76, the last without the list, cannot
+   swap (3D_E-1755).
 3. Each is copied to the same path, through a temporary folder
    `<install>.update-carry-<random>`, written through to the disk and read back,
    since the original is deleted later. A path taken by other content is
@@ -278,15 +278,19 @@ seconds after the first frame:
    further 40 s, a folder whose user files are all in the new one is renamed to
    `<install>.old-done-<n>` and deleted; a second start is a new process, which
    counts from its own beginning. The folder's links are moved first, by the same
-   rule as files. A link that cannot be moved is logged with its target and goes
-   with the folder, which would otherwise bring back, at every start, files the user
-   has since deleted. If a file could not be copied, the folder stays and the next
+   rule as files. A link that cannot be moved is logged with its target and
+   stays in the folder, and each start tries again. The files there are deleted all
+   the same, as they would otherwise bring back, at every start, what the user has
+   since deleted. If a file could not be copied, the folder stays and the next
    start tries again.
-5. A folder named exactly so is carried whatever it holds: one file that was held
-   open may be all of it.
+5. A name proves nothing. Only a folder that is empty, or holds `vestige.exe`, a
+   manifest that lists it, or `vestige-folder.txt` with Vestige's text, is carried
+   from or deleted, `.old-done-<n>` included. Any other is left alone, and the log
+   names it (3D_E-S0803 §4.2).
 6. In an install folder named `app`, which the Windows installers fill file by
    file, all this waits until every file its manifest lists is there: setup may
-   still need `app.old`. Then `vestige-setup.txt` is deleted too, if setup wrote it
+   still need `app.old`. It also waits while the installer that made
+   `vestige-setup.txt` runs. Then that file is deleted too, if setup wrote it
    (3D_E-S0803 §4.2).
 
 Closing the editor stops this work at once; the next start finishes it.
@@ -294,7 +298,9 @@ Closing the editor stops this work at once; the next start finishes it.
 **Leftovers.** `UpdateCleanup` first deletes what a failed or interrupted
 update left: `.vestige-update-*.part` beside the AppImage, and beside a
 Windows install the folders named as the updater names them:
-`<install>.update-<version>`, `.update-carry-<number>` and `.update-failed`. Only what last changed over a day ago goes, because
+`<install>.update-<version>`, `.update-carry-<number>` and `.update-failed`, if they
+are Vestige's by the rule in point 5; the updater puts `vestige-folder.txt` in each it
+makes. An update stops when something else has its folder's name. Only what last changed over a day ago goes, because
 another running copy may be updating with a newer one.
 
 **Tarball and None.** No install. The dialog shows the notes and an *Open

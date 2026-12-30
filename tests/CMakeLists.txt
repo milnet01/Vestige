@@ -662,6 +662,7 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_cleanup.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_session.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_installer.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_version.cpp

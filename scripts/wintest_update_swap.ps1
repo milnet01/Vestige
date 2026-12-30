@@ -75,7 +75,10 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
     Put "$install\assets\textures\mine.png" 'my texture'
     Put "$install\assets\models\$hebrew" 'my model'
     (Get-Item -LiteralPath "$install\assets\prefabs\mine.json").IsReadOnly = $true
-    if ($leftover) { Put "$install.old\assets\prefabs\earlier.json" 'my earlier prefab' }
+    if ($leftover) {
+        Put "$install.old\assets\prefabs\earlier.json" 'my earlier prefab'
+        Put "$install.old\vestige-folder.txt" "Vestige's update made this folder and may delete it."
+    }
     if ($holdSeconds -gt 0) {
         Put "$staged\assets\only-in-new.txt" 'new'
         $holder = Start-Job -ScriptBlock $holdOpen -ArgumentList $install, "$install\$holdFile", $holdSeconds, "$base\let-go"

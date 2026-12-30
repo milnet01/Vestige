@@ -29,6 +29,8 @@ if(WIN32)
         setup_helper.cpp
         ${CMAKE_SOURCE_DIR}/engine/core/logger.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/setup_folders.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_messages.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_session.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
         ${CMAKE_SOURCE_DIR}/engine/update/update_folders.cpp

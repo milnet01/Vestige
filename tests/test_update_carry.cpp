@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "core/logger.h"
+#include "update/setup_session.h"
 #include "update/stop_signal.h"
 #include "update/update_carry.h"
 #include "update/update_cleanup.h"
@@ -140,8 +141,66 @@ TEST_F(UpdateCarryTest, AddedFilesAreCarriedFromAVersionWithoutAManifest)
     EXPECT_EQ(read(m_install / HEBREW_NAME), "my model");
     EXPECT_EQ(read(m_install / "vestige.exe"), "new program");
     EXPECT_EQ(read(m_install / "assets/shaders/scene.vert"), "new shader");
-    EXPECT_FALSE(fs::exists(m_install / "dropped.dll"));
-    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1"));
+    // Nothing says that the user did not add or change these.
+    EXPECT_EQ(read(m_install / "dropped.dll"), "a library the new version does not use");
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/shaders/scene.vert"), "old shader");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+// The new version's manifest tells what an old folder without one holds of it.
+TEST_F(UpdateCarryTest, WithoutAManifestOnlyWhatTheNewVersionShipsIsNotCarried)
+{
+    const std::string shader = "new shader";
+    write(m_install / RELEASE_MANIFEST_NAME, sha256Hex(shader.data(), shader.size())
+                                                 + "  assets/shaders/scene.vert\n");
+    write(m_old / "assets/shaders/scene.vert", shader);
+    fs::remove(m_install / "assets/shaders/scene.vert");
+    finishUpdate();
+    EXPECT_FALSE(fs::exists(m_install / "assets/shaders/scene.vert"));
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+// Going back file by file leaves a held file in the old folder and the manifest in
+// the other one, so the next version ships a file of that name.
+TEST_F(UpdateCarryTest, AChangedShippedFileLeftAloneInAnOldFolderIsKept)
+{
+    fs::remove_all(m_old);
+    write(m_root / "vestige.old-kept-1/assets/shaders/scene.vert", "my shader");
+    write(m_root / "vestige.old-kept-1/my tool.exe", "my own program");
+    ASSERT_TRUE(noteAsVestiges(m_root / "vestige.old-kept-1"));
+    finishUpdate();
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/shaders/scene.vert"), "my shader");
+    EXPECT_EQ(read(m_install / "my tool.exe"), "my own program");
+    EXPECT_FALSE(fs::exists(m_root / "vestige.old-kept-1"));
+}
+
+TEST_F(UpdateCarryTest, FoldersNotProvenToBeVestigesAreLeftAlone)
+{
+    fs::remove_all(m_old);
+    write(m_old / "tool.exe", "another program");
+    write(m_old / "settings.txt", "its settings");
+    write(m_root / "vestige.old-kept-1/letters.txt", "the user's");
+    write(m_root / "vestige.old-kept-1" / RELEASE_MANIFEST_NAME, "another program's list");
+    write(m_root / "vestige.old-done-1/photo.jpg", "the user's");
+    write(m_root / "vestige.old-done-1" / VESTIGE_FOLDER_NOTE_NAME, "my notes on Vestige");
+    const auto before = contentsOf(m_root);
+    Logger::clearEntries();
+    finishUpdate();
+    EXPECT_EQ(contentsOf(m_root), before);
+    int named = 0;
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        named += entry.message.find("vestige.old") != std::string::npos ? 1 : 0;
+    }
+    EXPECT_EQ(named, 2) << "the user is told of the two that could hold files of theirs";
+}
+
+TEST_F(UpdateCarryTest, AFileOfTheUsersWithTheNotesNameIsCarried)
+{
+    writeManifest();
+    write(m_old / VESTIGE_FOLDER_NOTE_NAME, "my notes on Vestige");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / VESTIGE_FOLDER_NOTE_NAME), "my notes on Vestige");
     EXPECT_FALSE(fs::exists(m_old));
 }
 
@@ -331,6 +390,7 @@ TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
     write(m_root / "vestige.old-kept-1/assets/prefabs/lamp.json", "my lamp");
     fs::last_write_time(m_root / "vestige.old-kept-1/assets/prefabs/chair.json",
                         fs::file_time_type::clock::now() - 1h);
+    ASSERT_TRUE(noteAsVestiges(m_root / "vestige.old-kept-1"));
     write(m_root / "vestige.old-photos/me.jpg", "not Vestige's");
 
     finishUpdate();
@@ -347,6 +407,7 @@ TEST_F(UpdateCarryTest, TheFileChangedLastTakesThePath)
 {
     write(m_old / "assets/prefabs/chair.json", "older chair");
     write(m_root / "vestige.old-kept-1/assets/prefabs/chair.json", "newer chair");
+    ASSERT_TRUE(noteAsVestiges(m_root / "vestige.old-kept-1"));
     fs::last_write_time(m_old / "assets/prefabs/chair.json",
                         fs::file_time_type::clock::now() - 1h);
     finishUpdate();
@@ -386,6 +447,7 @@ TEST_F(UpdateCarryTest, AFileThatIsAllAnOldFolderHoldsIsCarried)
 {
     fs::remove_all(m_old);
     write(m_old / "assets/prefabs/chair.json", "my chair");
+    ASSERT_TRUE(noteAsVestiges(m_old));
     finishUpdate();
     EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
     EXPECT_FALSE(fs::exists(m_old));
@@ -394,6 +456,7 @@ TEST_F(UpdateCarryTest, AFileThatIsAllAnOldFolderHoldsIsCarried)
 // Its original is deleted next, and a power cut could still empty the copy.
 TEST_F(UpdateCarryTest, ACopyThatIsNotOnTheDiskDoesNotCount)
 {
+    writeManifest();
     write(m_old / "assets/prefabs/chair.json", "my chair");
     AtomicWrite::TestHooks::forceNextFlushFailure();
     finishUpdate();
@@ -406,6 +469,7 @@ TEST_F(UpdateCarryTest, ADeleteCutShortIsFinishedNotCarried)
 {
     fs::remove_all(m_old);
     write(m_root / "vestige.old-done-1/assets/shaders/dropped.vert", "shipped once");
+    ASSERT_TRUE(noteAsVestiges(m_root / "vestige.old-done-1"));
     finishUpdate();
     EXPECT_FALSE(fs::exists(m_root / "vestige.old-done-1"));
     EXPECT_FALSE(fs::exists(m_install / "assets/shaders/dropped.vert"));
@@ -465,21 +529,22 @@ TEST_F(UpdateCarryTest, ALinkWhosePlaceIsTakenIsKeptBeside)
     EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
 }
 
-// Kept for the link, the old folder would bring deleted files back at each start.
-TEST_F(UpdateCarryTest, ALinkThatCannotBeMovedIsLoggedAndTheOldFolderGoes)
+// The files go all the same: they would bring back what the user has since deleted.
+TEST_F(UpdateCarryTest, ALinkThatCannotBeMovedStaysAloneUntilItCan)
 {
     write(m_root / "library/big.glb", "the user's own library");
+    writeManifest();
     std::error_code ec;
-    fs::create_directory_symlink(m_root / "library", m_old / "linked", ec);
-    fs::permissions(m_install, fs::perms::owner_read | fs::perms::owner_exec);
-    if (ec || std::ofstream(m_install / "probe").is_open())
+    fs::create_directory_symlink(m_root / "library", m_old / "assets/linked", ec);
+    fs::permissions(m_install / "assets", fs::perms::owner_read | fs::perms::owner_exec);
+    if (ec || std::ofstream(m_install / "assets/probe").is_open())
     {
         GTEST_SKIP() << "this system or user can write to a read-only folder, or make no link";
     }
     Logger::clearEntries();
     finishUpdate();
-    EXPECT_FALSE(fs::exists(m_old));
-    EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
+    EXPECT_TRUE(fs::is_symlink(m_old / "assets/linked"));
+    EXPECT_FALSE(fs::exists(m_old / "vestige.exe"));
     bool isTargetLogged = false;
     for (const LogEntry& entry : Logger::getEntries())
     {
@@ -487,6 +552,12 @@ TEST_F(UpdateCarryTest, ALinkThatCannotBeMovedIsLoggedAndTheOldFolderGoes)
                          || entry.message.find((m_root / "library").string()) != std::string::npos;
     }
     EXPECT_TRUE(isTargetLogged);
+
+    fs::permissions(m_install / "assets", fs::perms::owner_all);
+    finishUpdate();
+    EXPECT_TRUE(fs::is_symlink(m_install / "assets/linked"));
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
 }
 
 // The Windows installers' mark is beside `app` until they are finished.
@@ -544,6 +615,31 @@ TEST_F(CleanupBesideAMarkTest, TheFoldersNameMayBeInCapitals)
 }
 #endif
 
+// The files are all there, but the installer may still fail and go back.
+TEST_F(CleanupBesideAMarkTest, NothingIsTouchedWhileTheInstallerStillRuns)
+{
+    write(m_app / "assets/last.png", "the last file");
+    ASSERT_TRUE(isStillRunning(callingProgram()));
+    ASSERT_TRUE(writeSetAsideMark(m_root, SetAsideMark::EarlierVersion, callingProgram()));
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_EQ(readSetAsideMark(m_root), SetAsideMark::EarlierVersion);
+    EXPECT_TRUE(fs::exists(m_root / "app.old/vestige.exe"));
+
+    // One that is gone, whose number another program has now.
+    ASSERT_TRUE(writeSetAsideMark(m_root, SetAsideMark::EarlierVersion,
+                                  callingProgram() + ".tmp"));
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_FALSE(fs::exists(m_root / "app.old"));
+}
+
+TEST_F(CleanupBesideAMarkTest, AWholeInstallLosesItsNote)
+{
+    write(m_app / "assets/last.png", "the last file");
+    ASSERT_TRUE(noteAsVestiges(m_app));
+    cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
+    EXPECT_FALSE(fs::exists(m_app / VESTIGE_FOLDER_NOTE_NAME));
+}
+
 TEST_F(CleanupBesideAMarkTest, AWholeInstallIsFinished)
 {
     write(m_app / "assets/last.png", "the last file");
@@ -586,6 +682,25 @@ TEST(UpdateSwapScript, NeverDeletesAPreviousVersion)
     source << in.rdbuf();
     ASSERT_NE(source.str().find("Rename-Item -LiteralPath $old"), std::string::npos);
     EXPECT_EQ(source.str().find("Remove-Item -LiteralPath $old"), std::string::npos);
+}
+
+// Only this text proves the folder is Vestige's.
+TEST_F(UpdateCarryTest, TheNoteTheSwapScriptWritesIsKnown)
+{
+    std::ifstream in(fs::path(VESTIGE_SOURCE_ROOT) / "engine/update/update_installer.cpp");
+    std::stringstream source;
+    source << in.rdbuf();
+    const std::string text = source.str();
+    int count = 0;
+    for (std::size_t at = text.find("WriteAllText("); at != std::string::npos;
+         at = text.find("WriteAllText(", at + 1))
+    {
+        const std::size_t start = text.find(", \"", at) + 3;
+        const fs::path note = m_root / std::to_string(count++) / VESTIGE_FOLDER_NOTE_NAME;
+        write(note, text.substr(start, text.find('"', start) - start));
+        EXPECT_TRUE(isVestigesNote(note)) << read(note);
+    }
+    EXPECT_EQ(count, 2);
 }
 
 // Vestige's setup refuses while it is there, and a new version is still on trial.

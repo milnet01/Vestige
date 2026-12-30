@@ -19,10 +19,13 @@
 /// of the functions may run next.
 #pragma once
 
+#include "update/setup_session.h"
+
 #include <chrono>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace Vestige::Update
@@ -33,11 +36,14 @@ namespace Vestige::Update
 enum class SetupExit
 {
     Done = 0,
-    Failed = 1,          ///< Also when what runs cannot be told, or a version could not be deleted.
-    Running = 2,         ///< Vestige runs or is updating, or a file in `app` is held open.
-    NotVestige = 3,      ///< `app`, or a folder named like an old one, is not Vestige's.
-    FilesLeft = 10,      ///< removeInstall(): the user's files are in `app`.
-    FilesNotCopied = 11  ///< removeInstall(): some are still in an old folder.
+    Failed = 1,           ///< It was not finished, or what runs cannot be told.
+    Running = 2,          ///< Vestige runs or is updating, another installer is at work, or
+                          ///< a file in `app` is held open. setAside() then changed nothing.
+    NotVestige = 3,       ///< whatIsNotVestiges() names something. It was not touched.
+    FilesLeft = 10,       ///< removeInstall(): the user's files are in `app`.
+    FilesNotCopied = 11,  ///< removeInstall(), carryBack(): some are still in an old folder.
+    FolderLeft = 12       ///< removeInstall(), goBack(): all is done, but something of
+                          ///< Vestige's could not be deleted.
 };
 
 /// @brief Whether any process was started from a program inside @a folder, which
@@ -56,9 +62,20 @@ struct SetupHost
     /// Called before each change to the disk. A test throws here, as if the
     /// power went.
     std::function<void()> beforeChange = [] {};
+    /// The installer that runs this verb, as the mark names it.
+    std::function<std::string()> installer = callingProgram;
+    /// Whether an installer the mark names still runs.
+    std::function<bool(const std::string&)> isRunning = isStillRunning;
 };
 
-/// @brief Moves `app` out of the way, to `app.old`, and writes the mark.
+/// @brief What in @a outer has a name setup needs and is not proven to be Vestige's
+///        (update_folders.h): `vestige-setup.txt`, `app` or a folder named like an old
+///        one. Empty when there is nothing of the kind.
+std::optional<std::filesystem::path> whatIsNotVestiges(const std::filesystem::path& outer);
+
+/// @brief Moves `app` out of the way, to `app.old`, writes the mark, and makes a new
+///        `app` that holds only the note, so that whatever an installer copies into it is
+///        known as Vestige's from the first file on.
 ///
 /// A half-made `app`, left by an install that was cut off, goes to
 /// `app.old-kept-<n>` instead, and `app.old` stays the version to go back to.
@@ -68,17 +85,19 @@ SetupExit setAside(const std::filesystem::path& outer, const SetupHost& host = {
 
 /// @brief Undoes setAside() and what was copied since. An `app` that holds a
 ///        file of the user's is kept as `app.old-kept-<n>`, never deleted. Does
-///        nothing without the mark, or when the disk does not match it.
+///        nothing without the mark, or when the disk does not match it. FolderLeft when
+///        the new copy could not be deleted.
 SetupExit goBack(const std::filesystem::path& outer, const SetupHost& host = {});
 
 /// @brief Copies the user's files into the new `app` and deletes the mark. The
 ///        old folders stay for UpdateCleanup, which also tries again what could
-///        not be copied (Failed).
+///        not be copied (FilesNotCopied). Failed when `app` is not whole.
 SetupExit carryBack(const std::filesystem::path& outer, const SetupHost& host = {});
 
 /// @brief After setAside(): leaves only the user's files and, with them, the
 ///        release manifest, by which a later install knows a changed shipped
-///        file is the user's.
+///        file is the user's. On Failed the mark stays, and an uninstall that starts
+///        again with setAside() finishes the work.
 SetupExit removeInstall(const std::filesystem::path& outer, const SetupHost& host = {});
 
 /// @brief Runs `set-aside`, `go-back`, `carry` or `remove`. Failed, with nothing
