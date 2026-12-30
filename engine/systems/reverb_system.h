@@ -106,6 +106,10 @@ public:
     /// @brief The engine reverb slot that room plays from; -1 before the first.
     int currentSlot() const { return m_currentSlot; }
 
+    /// @brief The loaded bake's probe at @a position, or null when the bake has
+    ///        none there. By place, as an entity's id is new on each scene load.
+    const LoadedAcousticProbe* bakedProbeAt(const glm::vec3& position) const;
+
     /// @brief Forces a baked-probe reload on the next `update`. Called after a
     ///        re-bake so the runtime picks up fresh IRs without a scene reload
     ///        (AX3 B5 editor "Bake Acoustics" button).

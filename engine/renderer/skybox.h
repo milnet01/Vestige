@@ -65,6 +65,10 @@ public:
 private:
     void createCubeVAO();
 
+    /// @brief loadCubemap() and loadEquirectangular(), but they may throw.
+    bool readCubemap(const std::vector<std::string>& faces);
+    bool readEquirectangular(const std::string& path, const EquirectToCubemap* converter);
+
     GLuint m_vao = 0;
     GLuint m_vbo = 0;
     GLuint m_cubemapTexture = 0;

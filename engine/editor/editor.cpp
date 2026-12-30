@@ -817,15 +817,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                     bool colorGrading = renderer->isColorGradingEnabled();
                     if (ImGui::MenuItem("Color Grading", "F8", colorGrading))
                     {
-                        if (colorGrading)
-                        {
-                            renderer->setColorGradingEnabled(false);
-                        }
-                        else
-                        {
-                            renderer->setColorGradingEnabled(true);
-                            renderer->nextColorGradingPreset();
-                        }
+                        const ColorLookSceneSettings before = captureColorLook(*renderer);
+                        renderer->setColorGradingEnabled(!colorGrading);
+                        m_fileMenu.markIfColorLookChanged(before);
                     }
                     if (ImGui::BeginMenu("Load Color Grade"))
                     {
@@ -835,9 +829,15 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                         {
                             const std::string path(m_colorGradePath);
                             const std::string name = std::filesystem::path(path).stem().string();
-                            m_colorGradeMessage = colorGradeLoadMessage(
-                                renderer->loadColorGradingLut(path, name, CubeFileSource::USER_CHOICE),
-                                name);
+                            const ColorGradeLoad loaded = renderer->loadColorGradingLut(
+                                path, name, CubeFileSource::USER_CHOICE);
+                            m_colorGradeMessage = colorGradeLoadMessage(loaded, name);
+                            if (loaded != ColorGradeLoad::FAILED)
+                            {
+                                m_fileMenu.markDirty();  // the scene saves the look
+                                const std::string note = colorLookOutsideAssetsNote(path);
+                                m_colorGradeMessage += (note.empty() ? "" : "\n") + note;
+                            }
                         }
                         ImGui::EndDisabled();
                         if (!m_colorGradeMessage.empty())

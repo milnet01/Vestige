@@ -68,6 +68,9 @@ public:
     GLuint materialArray() const { return m_materialArray; }
 
 private:
+    /// @brief load(), but it may throw.
+    bool readLayers(const std::array<TerrainLayerDesc, 4>& layers);
+
     void release();
 
     GLuint m_albedoArray = 0;

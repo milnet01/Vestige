@@ -92,10 +92,10 @@ public:
                                       std::vector<SpriteDrawEntry>& out);
 
     /// @brief Orders entries in-place using the Unity 2D sort: stable
-    /// sort by (sortingLayer asc, orderInLayer asc, -yForSort when
-    /// component->sortByY is set, entityId asc). Where layer and order are
-    /// equal, tilemaps come before (behind) sprites and keep the order
-    /// collectVisible() gave them.
+    /// sort by (sortingLayer asc, orderInLayer asc, entityId asc). Where layer
+    /// and order are equal, tilemaps come first (behind) and keep the order
+    /// collectVisible() gave them, then the sprites without
+    /// component->sortByY, then those with it, by yForSort descending.
     static void sortDrawList(std::vector<SpriteDrawEntry>& entries);
 
     /// @brief Packs a sorted list of entries into SpriteInstance records,

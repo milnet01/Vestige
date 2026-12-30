@@ -684,6 +684,15 @@ bool ReverbSystem::startBakeAcoustics(Scene& scene)
                            outputDir, BakeParams{}, false);
 }
 
+const LoadedAcousticProbe* ReverbSystem::bakedProbeAt(const glm::vec3& position) const
+{
+    constexpr float SAME_PLACE = 0.001f;  // metres
+    const auto found = std::find_if(m_bakedProbes.begin(), m_bakedProbes.end(),
+                                    [&position](const LoadedAcousticProbe& probe)
+                                    { return glm::distance(probe.position, position) < SAME_PLACE; });
+    return found != m_bakedProbes.end() ? &*found : nullptr;
+}
+
 void ReverbSystem::pollAcousticsJobs()
 {
     if (std::shared_ptr<const AcousticBakeResult> result = m_bakeJob.takeResult())

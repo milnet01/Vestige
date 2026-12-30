@@ -8,10 +8,16 @@
 #include "core/logger.h"
 
 #include <exception>
+#include <functional>
 #include <string>
 
 namespace Vestige
 {
+
+/// @brief For tests: called with the file's path at the start of every guarded
+///        load, so a test can throw there and see that the loader is guarded.
+///        Empty in the engine. Set it only while no load runs.
+inline std::function<void(const std::string&)> g_guardedLoadProbe;
 
 /// @brief Runs @a load, which reads the file @a path. When it throws, the file
 ///        is refused: an error in the log, and an empty result (false or null).
@@ -25,6 +31,10 @@ auto loadOrRefuse(const char* what, const std::string& path, Load load) -> declt
 {
     try
     {
+        if (g_guardedLoadProbe)
+        {
+            g_guardedLoadProbe(path);
+        }
         return load();
     }
     catch (const std::exception& error)

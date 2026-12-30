@@ -19,6 +19,8 @@ constexpr float LIGHT_RANGE_QUADRATIC = 75.0f;
 /// A light's range is the distance at which its brightness is divided by this,
 /// which leaves a little over 1%.
 constexpr float LIGHT_RANGE_DIVISOR = 1.0f + LIGHT_RANGE_LINEAR + LIGHT_RANGE_QUADRATIC;
+/// The shortest range that setAttenuationFromRange() gives a light, in metres.
+constexpr float LIGHT_RANGE_MIN = 0.1f;
 
 /// @brief Calculates the light range (LIGHT_RANGE_DIVISOR) from attenuation
 ///        coefficients. Undoes setAttenuationFromRange().
@@ -54,7 +56,7 @@ inline void setAttenuationFromRange(float range,
                                     float& outLinear,
                                     float& outQuadratic)
 {
-    range = std::max(range, 0.1f);
+    range = std::max(range, LIGHT_RANGE_MIN);
     outConstant  = 1.0f;
     outLinear    = LIGHT_RANGE_LINEAR / range;
     outQuadratic = LIGHT_RANGE_QUADRATIC / (range * range);

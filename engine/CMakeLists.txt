@@ -185,6 +185,7 @@ set(ENGINE_SOURCES
     editor/command_history.cpp
     editor/file_menu.cpp
     editor/recent_files.cpp
+    editor/scene_color_look.cpp
     editor/scene_fog_settings.cpp
     editor/older_2d_scene.cpp
     editor/scene_serializer.cpp

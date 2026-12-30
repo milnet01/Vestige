@@ -8,6 +8,7 @@
 #include "core/logger.h"
 #include "core/system_events.h"
 #include "physics/physics_world.h"
+#include "renderer/renderer.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 
@@ -77,6 +78,10 @@ void PlaySession::captureIfPlaying()
         if (m_snapshot.capture(*scene, m_resources))
         {
             Logger::info("Play: copied the scene in " + msSince(start));
+            if (m_renderer != nullptr && m_renderer->getColorGradingLut() != nullptr)
+            {
+                m_lookBeforePlay = m_renderer->getColorGradingLut()->getState();
+            }
         }
     }
 }
@@ -101,6 +106,10 @@ void PlaySession::onPlaybackChanged(bool playing)
     {
         Logger::info("Play: restored the scene in " + msSince(start)
                      + (skipped > 0 ? ", " + std::to_string(skipped) + " entities skipped" : ""));
+        if (m_renderer != nullptr && m_renderer->getColorGradingLut() != nullptr)
+        {
+            m_renderer->getColorGradingLut()->restoreState(m_lookBeforePlay);
+        }
         if (m_onRestored)
         {
             m_onRestored();

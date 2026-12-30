@@ -21,6 +21,7 @@
 #include "navigation/nav_agent_component.h"
 #include "physics/joint_component.h"
 #include "physics/rigid_body.h"
+#include "renderer/light_utils.h"
 #include "renderer/material.h"
 #include "resource/resource_manager.h"
 #include "scene/camera_component.h"
@@ -116,7 +117,40 @@ TEST_F(InspectorTypedLimits, LightRange_1773)
     const PointLight& light = m_entity->addComponent<PointLightComponent>()->light;
     m_driver.frames(2);
     type(item("Range"), "5000");
-    EXPECT_FLOAT_EQ(light.range, 200.0f);
+    EXPECT_FLOAT_EQ(light.range, 5000.0f);
+    EXPECT_FLOAT_EQ(calculateLightRange(light.constant, light.linear, light.quadratic), 5000.0f);
+    type(item("Range"), "-5");
+    EXPECT_FLOAT_EQ(light.range, LIGHT_RANGE_MIN);
+}
+
+TEST_F(InspectorTypedLimits, LightFalloffReachesThatOfTheShortestRange_1835)
+{
+    const PointLight& light = m_entity->addComponent<PointLightComponent>()->light;
+    m_driver.frames(2);
+    ASSERT_TRUE(m_driver.click(item("Advanced Attenuation")));
+    const ImGuiID advanced = item("Advanced Attenuation");
+    type(ImHashStr("Linear", 0, advanced), "4.5");
+    type(ImHashStr("Quadratic", 0, advanced), "75");
+    EXPECT_FLOAT_EQ(light.linear, 4.5f);
+    EXPECT_FLOAT_EQ(light.quadratic, 75.0f);
+    EXPECT_NEAR(light.range, 1.0f, 1.0e-3f);
+    // A light always has a range.
+    for (const char* label : {"Constant", "Linear", "Quadratic"})
+    {
+        type(ImHashStr(label, 0, advanced), "1e30");
+        EXPECT_GT(light.range, 0.0f) << label;
+    }
+}
+
+TEST_F(InspectorTypedLimits, TheSpatialBoxAndGroupAreTwoControls_1835)
+{
+    const auto* sound = m_entity->addComponent<AudioSourceComponent>();
+    m_driver.frames(2);
+    ASSERT_TRUE(sound->spatial);
+    ASSERT_TRUE(m_driver.click(item("Spatial##settings"))) << "the group has no id of its own";
+    EXPECT_TRUE(sound->spatial);
+    ASSERT_TRUE(m_driver.click(item("Spatial")));
+    EXPECT_FALSE(sound->spatial);
 }
 
 TEST_F(InspectorTypedLimits, UvScaleReachesTheMaterialsLimit_1773)
@@ -135,7 +169,7 @@ TEST_F(InspectorTypedLimits, ALongHearingDistanceIsNotCut_1773)
 {
     const auto* sound = m_entity->addComponent<AudioSourceComponent>();
     m_driver.frames(2);
-    type(ImHashStr("Max Distance", 0, item("Spatial")), "8000");
+    type(ImHashStr("Max Distance", 0, item("Spatial##settings")), "8000");
     EXPECT_FLOAT_EQ(sound->maxDistance, 8000.0f);
 }
 

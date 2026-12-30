@@ -626,6 +626,32 @@ void FileMenu::applyLoadedFog(const FogSceneSettings& fog)
     }
 }
 
+const ColorLookSceneSettings* FileMenu::currentLookPtr(ColorLookSceneSettings& storage) const
+{
+    if (!m_renderer)
+    {
+        return nullptr;
+    }
+    storage = captureColorLook(*m_renderer);
+    return &storage;
+}
+
+void FileMenu::markIfColorLookChanged(const ColorLookSceneSettings& before)
+{
+    if (m_renderer && captureColorLook(*m_renderer) != before)
+    {
+        markDirty();
+    }
+}
+
+void FileMenu::applyLoadedLook(const ColorLookSceneSettings& look)
+{
+    if (m_renderer)
+    {
+        addLoadProblem(applyColorLook(look, *m_renderer));
+    }
+}
+
 void FileMenu::clearSceneIdentity()
 {
     m_currentScenePath.clear();
@@ -642,6 +668,7 @@ void FileMenu::clearSceneIdentity()
     }
     m_sceneMusic = MusicSceneSettings{};
     applyLoadedFog(FogSceneSettings{});  // a new scene starts without fog (3D_E-1063)
+    applyLoadedLook(ColorLookSceneSettings{});  // and without a loaded colour look
     if (m_musicPlayer)
     {
         applyMusicSceneSettings(*m_musicPlayer, m_sceneMusic);  // stops all layers
@@ -698,9 +725,10 @@ void FileMenu::saveScene(Scene* scene)
     }
 
     FogSceneSettings fogStorage;
+    ColorLookSceneSettings lookStorage;
     SceneSerializerResult result = SceneSerializer::saveScene(
         *scene, m_currentScenePath, *m_resources, m_foliageManager, m_terrain,
-        &m_sceneMusic, currentFogPtr(fogStorage));
+        &m_sceneMusic, currentFogPtr(fogStorage), currentLookPtr(lookStorage));
 
     if (result.success)
     {
@@ -752,8 +780,9 @@ bool FileMenu::loadSceneFile(Scene& scene, Selection& selection, const fs::path&
 {
     MusicSceneSettings music;
     FogSceneSettings fog;
+    ColorLookSceneSettings look;
     SceneSerializerResult result = SceneSerializer::loadScene(
-        scene, path, *m_resources, m_foliageManager, m_terrain, &music, &fog);
+        scene, path, *m_resources, m_foliageManager, m_terrain, &music, &fog, &look);
     reportLoad(path, result);
 
     if (!result.success)
@@ -763,6 +792,7 @@ bool FileMenu::loadSceneFile(Scene& scene, Selection& selection, const fs::path&
     }
 
     applyLoadedFog(fog);
+    applyLoadedLook(look);
     if (m_musicPlayer)
     {
         applyMusicSceneSettings(*m_musicPlayer, music);
@@ -880,9 +910,10 @@ void FileMenu::saveSceneTo(Scene* scene, Selection& selection, fs::path selected
     scene->setName(selectedPath.stem().u8string());
 
     FogSceneSettings fogStorage;
+    ColorLookSceneSettings lookStorage;
     SceneSerializerResult result = SceneSerializer::saveScene(
         *scene, m_currentScenePath, *m_resources, m_foliageManager, m_terrain,
-        &m_sceneMusic, currentFogPtr(fogStorage));
+        &m_sceneMusic, currentFogPtr(fogStorage), currentLookPtr(lookStorage));
 
     if (result.success)
     {
@@ -1000,10 +1031,11 @@ SceneSerializerResult FileMenu::writeAutoSave(
     const FoliageManager* foliage,
     const Terrain* terrain,
     const MusicSceneSettings* music,
-    const FogSceneSettings* fog)
+    const FogSceneSettings* fog,
+    const ColorLookSceneSettings* look)
 {
     const auto snapshot =
-        SceneSerializer::takeSnapshot(scene, resources, foliage, terrain, music, fog);
+        SceneSerializer::takeSnapshot(scene, resources, foliage, terrain, music, fog, look);
     return writeAutoSaveSnapshot(*snapshot, autoSavePath);
 }
 
@@ -1104,8 +1136,10 @@ std::shared_ptr<SceneSerializer::Snapshot> FileMenu::takeSnapshot(const Scene& s
         return nullptr;
     }
     FogSceneSettings fogStorage;
+    ColorLookSceneSettings lookStorage;
     return SceneSerializer::takeSnapshot(scene, *m_resources, m_foliageManager, m_terrain,
-                                         &m_sceneMusic, currentFogPtr(fogStorage));
+                                         &m_sceneMusic, currentFogPtr(fogStorage),
+                                         currentLookPtr(lookStorage));
 }
 
 void FileMenu::performAutoSave(const Scene& scene)
@@ -1429,8 +1463,9 @@ bool FileMenu::loadDiscardedCopy(Scene& scene, Selection& selection, const Disca
 {
     MusicSceneSettings music;
     FogSceneSettings fog;
+    ColorLookSceneSettings look;
     const SceneSerializerResult result = SceneSerializer::loadScene(
-        scene, copy.path, *m_resources, m_foliageManager, m_terrain, &music, &fog);
+        scene, copy.path, *m_resources, m_foliageManager, m_terrain, &music, &fog, &look);
 
     // A later save or Don't Save removes the file, so one that was not read in
     // full is set aside first.
@@ -1457,6 +1492,7 @@ bool FileMenu::loadDiscardedCopy(Scene& scene, Selection& selection, const Disca
 
     m_sceneMusic = music;
     applyLoadedFog(fog);
+    applyLoadedLook(look);
     if (m_musicPlayer)
     {
         applyMusicSceneSettings(*m_musicPlayer, music);
@@ -1696,6 +1732,15 @@ void FileMenu::reportLoad(const fs::path& path, const SceneSerializerResult& res
     m_showLoadProblem = !m_loadProblem.empty();
 }
 
+void FileMenu::addLoadProblem(const std::string& problem)
+{
+    if (!problem.empty())
+    {
+        m_loadProblem += (m_loadProblem.empty() ? "" : "\n\n") + problem;
+        m_showLoadProblem = true;
+    }
+}
+
 void FileMenu::drawLoadProblemModal()
 {
     openRootPopupWhenFree("Scene Problem", m_showLoadProblem);
@@ -1878,9 +1923,10 @@ void FileMenu::recoverAutoSave(Scene* scene, Selection& selection)
 
     MusicSceneSettings music;
     FogSceneSettings fog;
+    ColorLookSceneSettings look;
     SceneSerializerResult result = SceneSerializer::loadScene(
         *scene, autoSavePath, *m_resources, m_foliageManager,
-        m_terrain, &music, &fog);
+        m_terrain, &music, &fog, &look);
 
     // The file holds what could not be read, so a copy is set aside before
     // anything may replace it.
@@ -1905,6 +1951,7 @@ void FileMenu::recoverAutoSave(Scene* scene, Selection& selection)
 
     m_sceneMusic = music;
     applyLoadedFog(fog);
+    applyLoadedLook(look);
     if (m_musicPlayer)
     {
         applyMusicSceneSettings(*m_musicPlayer, music);

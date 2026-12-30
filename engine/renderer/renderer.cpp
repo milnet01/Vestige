@@ -1786,6 +1786,38 @@ void Renderer::bindShadowFluxAlbedo(Shader& shader, const Material* material)
     shader.setInt("u_diffuseTexture", 0);
 }
 
+/// Gives @p shader the blend shapes of @p mesh in use now or last frame.
+/// @return How many there are, for u_morphActiveCount; with none, nothing is sent.
+static int uploadActiveMorphs(Shader& shader, const Mesh& mesh, const float* weights,
+                              const float* prevWeights, int weightCount)
+{
+    if (weights == nullptr || weightCount <= 0 || mesh.getMorphSSBO() == 0)
+    {
+        return 0;
+    }
+    const int targetCount = std::min({weightCount, mesh.getMorphTargetCount(),
+                                      Mesh::MAX_MORPH_TARGETS});
+    std::array<glm::vec4, Mesh::MAX_MORPH_TARGETS> activeMorphs;
+    int activeCount = 0;
+    for (int i = 0; i < targetCount; ++i)
+    {
+        if (weights[i] != 0.0f || prevWeights[i] != 0.0f)
+        {
+            activeMorphs[static_cast<size_t>(activeCount)] =
+                glm::vec4(static_cast<float>(i), weights[i], prevWeights[i], 0.0f);
+            ++activeCount;
+        }
+    }
+    if (activeCount > 0)
+    {
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, mesh.getMorphSSBO());
+        shader.setInt("u_morphVertexCount", mesh.getMorphVertexCount());
+        shader.setInt("u_morphTargetCount", mesh.getMorphTargetCount());
+        shader.setVec4Array("u_activeMorphs", activeMorphs.data(), activeCount);
+    }
+    return activeCount;
+}
+
 void Renderer::drawShadowBatch(Shader& shader, const InstanceBatch& batch,
                                GLintptr instanceOffset)
 {
@@ -1828,11 +1860,27 @@ void Renderer::drawShadowBatch(Shader& shader, const InstanceBatch& batch,
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, m_boneMatrixSSBO);
             }
 
+            // Blend shapes. The count stays 0 for every other draw, instanced
+            // ones included, so a mesh without shapes costs no call.
+            const std::vector<float>* weights =
+                (mi < batch.morphWeightPtrs.size()) ? batch.morphWeightPtrs[mi] : nullptr;
+            const int activeMorphs = (weights == nullptr) ? 0
+                : uploadActiveMorphs(shader, *batch.mesh, weights->data(), weights->data(),
+                                     static_cast<int>(weights->size()));
+            if (activeMorphs > 0)
+            {
+                shader.setInt("u_morphActiveCount", activeMorphs);
+            }
+
             shader.setMat4("u_model", batch.modelMatrices[mi]);
             glDrawElements(GL_TRIANGLES,
                 static_cast<GLsizei>(batch.mesh->getIndexCount()),
                 GL_UNSIGNED_INT, nullptr);
             m_cullingStats.drawCalls++;
+            if (activeMorphs > 0)
+            {
+                shader.setInt("u_morphActiveCount", 0);
+            }
         }
     }
     Mesh::unbind();
@@ -2036,31 +2084,9 @@ void Renderer::drawMesh(const Mesh& mesh, const glm::mat4& modelMatrix,
     }
 
     // Morph target deformation: bind SSBO and set weights
-    int activeMorphCount = 0;
-    if (morphWeights && morphWeightCount > 0 && mesh.getMorphSSBO() != 0)
-    {
-        // Only the targets in use now or last frame reach the shader.
-        const int targetCount = std::min({morphWeightCount, mesh.getMorphTargetCount(),
-                                          Mesh::MAX_MORPH_TARGETS});
-        std::array<glm::vec4, Mesh::MAX_MORPH_TARGETS> activeMorphs;
-        for (int i = 0; i < targetCount; ++i)
-        {
-            if (morphWeights[i] != 0.0f || prevMorphWeights[i] != 0.0f)
-            {
-                activeMorphs[static_cast<size_t>(activeMorphCount)] =
-                    glm::vec4(static_cast<float>(i), morphWeights[i], prevMorphWeights[i], 0.0f);
-                ++activeMorphCount;
-            }
-        }
-        if (activeMorphCount > 0)
-        {
-            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, mesh.getMorphSSBO());
-            m_sceneShader.setInt("u_morphVertexCount", mesh.getMorphVertexCount());
-            m_sceneShader.setInt("u_morphTargetCount", mesh.getMorphTargetCount());
-            m_sceneShader.setVec4Array("u_activeMorphs", activeMorphs.data(), activeMorphCount);
-        }
-    }
-    m_sceneShader.setInt("u_morphActiveCount", activeMorphCount);
+    m_sceneShader.setInt("u_morphActiveCount",
+                         uploadActiveMorphs(m_sceneShader, mesh, morphWeights, prevMorphWeights,
+                                            morphWeightCount));
 
     uploadMaterialUniforms(material);
 
@@ -4147,6 +4173,8 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
     }
 
     m_shadowDepthShader.use();
+    // Mesa needs a buffer behind every declared SSBO, used or not.
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_dummyMorphSSBO);
     // Phase 13 G1: directional radiance + travel direction for the RSM flux term
     // (constant across the whole pass; albedo is bound per batch below).
     m_shadowDepthShader.setVec3("u_lightRadiance", m_directionalLight.diffuse);
@@ -4393,6 +4421,13 @@ uint64_t Renderer::pointShadowBatchSignature(const InstanceBatch& batch)
         }
         hash.addBytes(bones->data(), bones->size() * sizeof(glm::mat4));
     }
+    // So does one whose blend shapes move. Such an item is always alone in its
+    // batch (groupIntoBatches).
+    if (!batch.morphWeightPtrs.empty() && batch.morphWeightPtrs.front() != nullptr)
+    {
+        const std::vector<float>& weights = *batch.morphWeightPtrs.front();
+        hash.addBytes(weights.data(), weights.size() * sizeof(float));
+    }
     return hash.value();
 }
 
@@ -4485,6 +4520,7 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
     // Point shadow maps use forward-Z with [-1,1] NDC depth range
     ScopedForwardZ forwardZ;  // reverse-Z is restored on function exit
     m_pointShadowDepthShader.use();
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_dummyMorphSSBO);  // as in the sun's pass
 
     // Each instanced batch a redrawn face needs goes up once, and every face
     // draws from that range (3D_E-1211). The reserve keeps every range valid

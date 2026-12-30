@@ -625,9 +625,10 @@ bool Engine::initialize(const EngineConfig& config)
         {
             MusicSceneSettings music;
             FogSceneSettings fog;
+            ColorLookSceneSettings look;
             auto result = SceneSerializer::loadScene(
                 *activeScene, resolved, *m_resourceManager,
-                m_foliageManager, m_terrain, &music, &fog);
+                m_foliageManager, m_terrain, &music, &fog, &look);
             if (m_editor)
             {
                 m_editor->getFileMenu().reportLoad(resolved, result);
@@ -636,6 +637,11 @@ bool Engine::initialize(const EngineConfig& config)
             if (result.success)
             {
                 applyFogSettings(fog, *m_renderer);  // the scene's own fog (3D_E-1063)
+                const std::string lookProblem = applyColorLook(look, *m_renderer);
+                if (m_editor)
+                {
+                    m_editor->getFileMenu().addLoadProblem(lookProblem);
+                }
                 if (m_musicPlayer)
                 {
                     applyMusicSceneSettings(*m_musicPlayer, music);
@@ -1278,26 +1284,13 @@ bool Engine::initialize(const EngineConfig& config)
 
             case GLFW_KEY_F8:
             {
-                if (!m_renderer->isColorGradingEnabled())
+                const ColorLookSceneSettings before = captureColorLook(*m_renderer);
+                m_renderer->nextColorGradingPreset();
+                Logger::info("Color grading: " + (m_renderer->isColorGradingEnabled()
+                    ? m_renderer->getColorGradingPresetName() : std::string("OFF")));
+                if (isEditorEditing())
                 {
-                    m_renderer->setColorGradingEnabled(true);
-                    // Skip neutral (index 0) — start at first visual preset
-                    m_renderer->nextColorGradingPreset();
-                    Logger::info("Color grading: " + m_renderer->getColorGradingPresetName());
-                }
-                else
-                {
-                    m_renderer->nextColorGradingPreset();
-                    // If we cycled back to Neutral (index 0), turn off
-                    if (m_renderer->getColorGradingPresetName() == "Neutral")
-                    {
-                        m_renderer->setColorGradingEnabled(false);
-                        Logger::info("Color grading: OFF");
-                    }
-                    else
-                    {
-                        Logger::info("Color grading: " + m_renderer->getColorGradingPresetName());
-                    }
+                    m_editor->getFileMenu().markIfColorLookChanged(before);
                 }
                 break;
             }
@@ -1513,6 +1506,7 @@ bool Engine::initialize(const EngineConfig& config)
         // it is finished.
         m_playSession = std::make_unique<PlaySession>(
             *m_sceneManager, *m_resourceManager, m_physicsWorld);
+        m_playSession->setRenderer(m_renderer.get());
         m_playSession->setOnRestored([this]()
         {
             if (Scene* scene = m_sceneManager->getActiveScene())

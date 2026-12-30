@@ -6,6 +6,8 @@
 #include "environment/terrain_material_set.h"
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
+#include "utils/load_guard.h"
+#include "utils/stb_pixels.h"
 
 #include <stb_image.h>
 
@@ -40,14 +42,16 @@ struct DecodedImage
 
 /// @brief Decodes an image forcing `desiredChannels` (deterministic upload layout).
 /// Returns `ok == false` on a missing/corrupt file or out-of-range dimensions.
-DecodedImage decodeForced(const std::string& path, int desiredChannels)
+/// May throw.
+DecodedImage readForced(const std::string& path, int desiredChannels)
 {
     DecodedImage img;
     int w = 0;
     int h = 0;
     int channels = 0;
     noteRunInput(path);
-    unsigned char* data = stbi_load(path.c_str(), &w, &h, &channels, desiredChannels);
+    const StbPixels<unsigned char> data(
+        stbi_load(path.c_str(), &w, &h, &channels, desiredChannels));
     if (!data)
     {
         Logger::error("TerrainMaterialSet: failed to decode " + path + " — "
@@ -57,17 +61,21 @@ DecodedImage decodeForced(const std::string& path, int desiredChannels)
     if (w <= 0 || h <= 0 || w > 16384 || h > 16384)
     {
         Logger::error("TerrainMaterialSet: dimensions invalid or too large: " + path);
-        stbi_image_free(data);
         return img;
     }
     img.width = w;
     img.height = h;
-    img.pixels.assign(data,
-                      data + static_cast<size_t>(w) * static_cast<size_t>(h)
+    img.pixels.assign(data.get(),
+                      data.get() + static_cast<size_t>(w) * static_cast<size_t>(h)
                           * static_cast<size_t>(desiredChannels));
-    stbi_image_free(data);
     img.ok = true;
     return img;
+}
+
+/// @brief readForced(), but a file whose reading throws is refused.
+DecodedImage decodeForced(const std::string& path, int desiredChannels)
+{
+    return loadOrRefuse("Texture", path, [&] { return readForced(path, desiredChannels); });
 }
 
 /// @brief Builds one `GL_TEXTURE_2D_ARRAY` (4 layers) with trilinear + anisotropic
@@ -163,7 +171,13 @@ void TerrainMaterialSet::release()
 bool TerrainMaterialSet::load(const std::array<TerrainLayerDesc, 4>& layers)
 {
     release();
+    // Each map is guarded on its own too; this also catches a decoding thread
+    // that cannot be started.
+    return loadOrRefuse("Ground texture", "a set of ground pictures", [&] { return readLayers(layers); });
+}
 
+bool TerrainMaterialSet::readLayers(const std::array<TerrainLayerDesc, 4>& layers)
+{
     // The glTF image reader does not set stb's flip flag, so it uses whatever this
     // thread set last. The decoding threads below set their own.
     stbi_set_flip_vertically_on_load_thread(true);

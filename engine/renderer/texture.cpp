@@ -7,6 +7,7 @@
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
 #include "utils/load_guard.h"
+#include "utils/stb_pixels.h"
 
 #include <stb_image.h>
 #include <tinyexr.h>
@@ -747,8 +748,9 @@ bool Texture::isLoaded() const
     return m_textureId != 0;
 }
 
-std::shared_ptr<Texture> Texture::generateNormalFromHeight(
-    const std::string& heightMapPath, float strength)
+/// Texture::generateNormalFromHeight(), but it may throw.
+static std::shared_ptr<Texture> readNormalFromHeight(const std::string& heightMapPath,
+                                                     float strength)
 {
     // Read the height map top row first, as stored: loadFromMemory below flips
     // the generated rows into OpenGL's bottom-up order, the same single flip
@@ -759,7 +761,8 @@ std::shared_ptr<Texture> Texture::generateNormalFromHeight(
     int h = 0;
     int channels = 0;
     noteRunInput(heightMapPath);
-    unsigned char* heightData = stbi_load(heightMapPath.c_str(), &w, &h, &channels, 1);
+    StbPixels<unsigned char> heightData(
+        stbi_load(heightMapPath.c_str(), &w, &h, &channels, 1));
     if (!heightData)
     {
         Logger::error("Failed to load height map for normal generation: " + heightMapPath);
@@ -770,11 +773,11 @@ std::shared_ptr<Texture> Texture::generateNormalFromHeight(
     if (!validTextureSize(w, h))
     {
         Logger::error("Height map dimensions invalid or too large: " + heightMapPath);
-        stbi_image_free(heightData);
         return nullptr;
     }
 
     // Generate normal map using Sobel filter on height gradients
+    const unsigned char* heights = heightData.get();
     std::vector<unsigned char> normalData(static_cast<size_t>(w) * static_cast<size_t>(h) * 3);
 
     for (int y = 0; y < h; y++)
@@ -786,7 +789,7 @@ std::shared_ptr<Texture> Texture::generateNormalFromHeight(
             {
                 sx = ((sx % w) + w) % w;
                 sy = ((sy % h) + h) % h;
-                return static_cast<float>(heightData[sy * w + sx]) / 255.0f;
+                return static_cast<float>(heights[sy * w + sx]) / 255.0f;
             };
 
             // Sobel filter for X and Y gradients
@@ -821,7 +824,7 @@ std::shared_ptr<Texture> Texture::generateNormalFromHeight(
         }
     }
 
-    stbi_image_free(heightData);
+    heightData.reset();
 
     // Create the texture from the generated normal data
     auto normalTex = std::make_shared<Texture>();
@@ -834,6 +837,13 @@ std::shared_ptr<Texture> Texture::generateNormalFromHeight(
     Logger::info("Generated normal map from height: " + heightMapPath
         + " (" + std::to_string(w) + "x" + std::to_string(h) + ", strength=" + std::to_string(strength) + ")");
     return normalTex;
+}
+
+std::shared_ptr<Texture> Texture::generateNormalFromHeight(
+    const std::string& heightMapPath, float strength)
+{
+    return loadOrRefuse("Texture", heightMapPath,
+                        [&] { return readNormalFromHeight(heightMapPath, strength); });
 }
 
 void Texture::setFilterMode(TextureFilterMode mode)

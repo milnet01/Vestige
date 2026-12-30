@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "audio/audio_music.h"  // MusicLayer (by value in MusicLayerEntry)
+#include "editor/scene_color_look.h"    // ColorLookSceneSettings
 #include "editor/scene_fog_settings.h"  // FogSceneSettings
 
 namespace Vestige
@@ -80,7 +81,8 @@ public:
     /// walls empty and deleting their recipes on its next save.
     /// v4 (3D_E-1063) adds the optional `fog` block, for the same reason: an
     /// older engine would drop the fog on its next save.
-    static constexpr int CURRENT_FORMAT_VERSION = 4;
+    /// v5 (3D_E-1838) adds the optional `color_look` block, for the same reason.
+    static constexpr int CURRENT_FORMAT_VERSION = 5;
 
     /// @brief Engine version string embedded in saved scenes: the project
     ///        version of the build that saved the file (set by CMake).
@@ -154,8 +156,9 @@ public:
         Terrain* terrain,
         MusicSceneSettings* music);
 
-    /// @brief Saves scene with environment, terrain, music and fog (3D_E-1063).
-    /// `fog` is nullable — pass nullptr to omit the `fog` block.
+    /// @brief Saves scene with environment, terrain, music, fog (3D_E-1063) and
+    ///        colour look (3D_E-1838). `fog` and `look` are nullable: nullptr
+    ///        omits their block, and so does a look with no file.
     static SceneSerializerResult saveScene(
         const Scene& scene,
         const std::filesystem::path& path,
@@ -163,7 +166,8 @@ public:
         const FoliageManager* environment,
         const Terrain* terrain,
         const MusicSceneSettings* music,
-        const FogSceneSettings* fog);
+        const FogSceneSettings* fog,
+        const ColorLookSceneSettings* look = nullptr);
 
     /// @brief A copy of a scene's saved state, apart from the scene itself.
     struct Snapshot;
@@ -177,7 +181,8 @@ public:
         const FoliageManager* environment,
         const Terrain* terrain,
         const MusicSceneSettings* music,
-        const FogSceneSettings* fog);
+        const FogSceneSettings* fog,
+        const ColorLookSceneSettings* look = nullptr);
 
     /// @brief Whether a snapshot holds terrain, so writing it makes side files.
     static bool hasTerrain(const Snapshot& snapshot);
@@ -189,7 +194,8 @@ public:
 
     /// @brief Loads scene with environment, terrain, music and fog. When `fog`
     ///        is non-null it is set from the scene's `fog` block, and to the
-    ///        defaults (no fog) when the block is absent.
+    ///        defaults (no fog) when the block is absent; `look` likewise, from
+    ///        the `color_look` block.
     static SceneSerializerResult loadScene(
         Scene& scene,
         const std::filesystem::path& path,
@@ -197,7 +203,8 @@ public:
         FoliageManager* environment,
         Terrain* terrain,
         MusicSceneSettings* music,
-        FogSceneSettings* fog);
+        FogSceneSettings* fog,
+        ColorLookSceneSettings* look = nullptr);
 
     /// @brief Reads scene metadata from a file without loading entities.
     /// @param path Input file path.

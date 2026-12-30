@@ -14,6 +14,8 @@
 #include "core/engine.h"
 #include "core/job_system.h"
 #include "core/system_registry.h"
+#include "editor/panels/audio_panel.h"
+#include "imgui_panel_helpers.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
@@ -22,6 +24,8 @@
 #include "test_helpers.h"
 
 #include <gtest/gtest.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -29,6 +33,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -379,6 +384,60 @@ TEST(ReverbSystemProbes, AZonePlaysWhereNoProbeReachesTheListener)
 // --- What the slot plays in each kind of zone (3D_E-1464) --------------------
 
 using SlotEffect = AudioEngine::ReverbSlotEffect;
+
+TEST(ReverbSystemProbes, TheAudioPanelNamesTheBakeOfAProbe_1832)
+{
+    AudioRig rig;
+    const Testing::ScopedTempDir dir("reverb_panel");
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    AudioPanel panel;
+    panel.wireReverbSystem(&reverb);
+    panel.setOpen(true);
+    Entity* probe = panel.createAcousticProbe(*rig.scene);
+    ASSERT_NE(probe, nullptr);
+    const glm::vec3 camera = rig.engine.getCamera().getPosition();
+    probe->transform.position = camera + glm::vec3(3.0f, 0.0f, 0.0f);
+    probe->update(0.0f);
+
+    bool isLogged = false;
+    Vestige::Test::PanelDriver driver([&]
+    {
+        if (isLogged) ImGui::LogToClipboard();
+        panel.draw(nullptr, rig.scene);
+        if (isLogged) ImGui::LogFinish();
+    });
+    static std::string s_copied;
+    ImGui::GetPlatformIO().Platform_SetClipboardTextFn =
+        [](ImGuiContext*, const char* text) { s_copied = text; };
+    driver.frames(2);
+    ImGuiTabBar* bar =
+        GImGui->TabBars.GetByKey(ImGui::FindWindowByName("Audio")->GetID("AudioTabs"));
+    ASSERT_NE(bar, nullptr);
+    for (ImGuiTabItem& tab : bar->Tabs)
+    {
+        if (std::strcmp(ImGui::TabBarGetTabName(bar, &tab), "Zones") == 0) bar->NextSelectedTabId = tab.ID;
+    }
+    driver.frames(3);
+    isLogged = true;
+
+    frame(rig, reverb);
+    driver.frames(1);
+    EXPECT_NE(s_copied.find("(not baked)"), std::string::npos) << s_copied;
+
+    addBake(rig, dir.path(), 3.0f, true);
+    reverb.invalidateBakedProbes();  // as the end of a bake does
+    frame(rig, reverb);
+    driver.frames(1);
+    EXPECT_NE(s_copied.find("Baked IR: probe.wav"), std::string::npos) << s_copied;
+
+    // The bake was made at another place than this.
+    probe->transform.position = camera;
+    probe->update(0.0f);
+    driver.frames(1);
+    EXPECT_NE(s_copied.find("(not baked)"), std::string::npos) << s_copied;
+    reverb.shutdown();
+}
 
 TEST(ReverbSystemZones, AZoneWithoutAnIrPlaysItsPreset)
 {

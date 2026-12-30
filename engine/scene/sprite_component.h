@@ -73,7 +73,8 @@ public:
 
     /// @brief When true, SpriteSystem breaks ties within a layer using
     /// the entity's world-space `y` (larger y = further back, draws
-    /// first). Standard top-down / isometric behaviour.
+    /// first). Standard top-down / isometric behaviour. Sprites that do
+    /// not opt in lie behind those that do.
     bool sortByY = false;
 
     /// @brief When true, the sprite is drawn in the transparent pass

@@ -89,7 +89,7 @@ Key abstractions:
 | `RadiosityBaker` | class | Iterative multi-bounce gathering — re-captures the SH grid with the previous bounce visible until energy delta < threshold. `engine/renderer/radiosity_baker.h:34` |
 | `Taa` | class | Halton-sequence sub-pixel jitter, history FBO, neighborhood AABB clamp, per-object motion vectors. `engine/renderer/taa.h:28` |
 | `Smaa` | class | SMAA 1× HIGH: luma edge detect → blend-weight (area + search LUT) → neighborhood blend. `engine/renderer/smaa.h:25` |
-| `ColorGradingLut` | class | 3D LUT preset registry; loads `.cube` files, blends to neutral by intensity. `engine/renderer/color_grading_lut.h:27` |
+| `ColorGradingLut` | class | 3D LUT preset registry; loads `.cube` files, blends to neutral by intensity. `getSceneLookFile()` names the loaded one that belongs to the scene, in use or not; a scene saves it (`engine/editor/scene_color_look.h`). `engine/renderer/color_grading_lut.h:27` |
 | `colorVisionMatrix` | free function | Returns the 3×3 RGB simulation matrix for protanopia / deuteranopia / tritanopia (Machado 2009). `engine/renderer/color_vision_filter.h:43` |
 | `Fog` types | structs + free functions | `FogMode` (Linear / Exp / Exp²), `FogParams`, `HeightFogParams`, `SunInscatterParams`, `applyFogAccessibilitySettings()`. `engine/renderer/fog.h` |
 | `MeshPool` / `IndirectBuffer` / `InstanceBuffer` | classes | Mega-VBO/IBO + `glMultiDrawElementsIndirect` command buffer + per-instance mat4 VBO. `engine/renderer/mesh_pool.h:31`, `engine/renderer/indirect_buffer.h:33`, `engine/renderer/instance_buffer.h:17` |
@@ -435,6 +435,7 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
 - Shader load failure → `Logger::error` + propagate `false` to `Engine::initialize` → engine aborts (renderer cannot run without shaders).
 - FBO incomplete after a resize → `Logger::error("Framebuffer incomplete, status = 0x...")` + the next `beginFrame` rebinds the default framebuffer (degraded but live).
 - HDRI load failure → `Logger::warning` + procedural-gradient fallback skybox; IBL cubemaps regenerate from the gradient.
+- A picture whose reading throws (a damaged file, no memory left) → refused by `loadOrRefuse` (`engine/utils/load_guard.h`): one `Logger::error` naming the file, then as for any failed load. This covers `Texture`, `Skybox`, `FoliageRenderer::setTypeTexture` and, in `engine/environment`, `TerrainMaterialSet`.
 
 ## 6. CPU / GPU placement
 
@@ -449,7 +450,7 @@ This is a GPU-active subsystem (SPEC_TEMPLATE.md §6 pattern C). Multiple worklo
 | Per-instance frustum cull on the GPU | Future GPU (compute) | Designed for `assets/shaders/frustum_cull.comp.glsl` (already used by foliage) — see `engine/renderer/renderer.h:692` ROADMAP-E3 reference. |
 | Instance-batching (`buildInstanceBatches`) | CPU (main thread) | Hash-table grouping by `(Mesh*, Material*)`; pure CPU bookkeeping; `m_batchIndexMap` capacity preserved across frames. |
 | Skinning (bone matrices) | GPU (vertex shader) | Per-vertex × 4 bone weights; SSBO upload per draw. CPU writes the SSBO on the main thread; GPU consumes. |
-| Morph-target blending | GPU (vertex shader, SSBO of deltas) | Per-vertex × N targets; `m_dummyMorphSSBO` is the Mesa fallback when no morphs. |
+| Morph-target blending | GPU (vertex shader, SSBO of deltas) | Per-vertex × N targets; `m_dummyMorphSSBO` is the Mesa fallback when no morphs. The scene pass and both shadow passes blend the same shapes (`uploadActiveMorphs`); a mesh without shapes sends nothing for them. |
 | TAA history blend + neighborhood clamp | GPU (fragment shader) | Per-pixel; full-screen pass. |
 | TAA reprojection (motion vector pass) | GPU (scene-pass MRT + full-screen combine) | Per-pixel; `updatePrevWorldCache` is the only CPU-side adjacent state, and it just walks the render-item list. |
 | SMAA (edge → blend-weight → neighborhood) | GPU (3 full-screen fragment passes) | Per-pixel. |

@@ -349,13 +349,13 @@ public:
     /// @brief Gets the current anti-aliasing mode.
     AntiAliasMode getAntiAliasMode() const;
 
-    /// @brief Enables or disables color grading.
+    /// @brief Enables or disables color grading (ColorGradingLut::setEnabled()).
     void setColorGradingEnabled(bool enabled);
 
     /// @brief Checks if color grading is enabled.
     bool isColorGradingEnabled() const;
 
-    /// @brief Cycles to the next color grading LUT preset.
+    /// @brief The next step of F8's round (ColorGradingLut::nextPreset()).
     void nextColorGradingPreset();
 
     /// @brief Gets the name of the current color grading preset.
@@ -374,6 +374,13 @@ public:
     ///        outside the asset folders.
     ColorGradeLoad loadColorGradingLut(const std::string& filePath, const std::string& name,
                                        CubeFileSource source);
+
+    /// @brief The color grading looks, or null before loadShaders().
+    ColorGradingLut* getColorGradingLut() { return m_colorGradingLut.get(); }
+    const ColorGradingLut* getColorGradingLut() const { return m_colorGradingLut.get(); }
+
+    /// @brief The folder loadShaders() was given.
+    const std::string& getAssetPath() const { return m_assetPath; }
 
     /// @brief Enables or disables the directional light.
     void setDirectionalLightEnabled(bool isEnabled);
@@ -769,7 +776,7 @@ private:
     void drawShadowBatch(Shader& shader, const InstanceBatch& batch, GLintptr instanceOffset);
     /// Hash of everything a point-shadow draw of @p batch reads: geometry,
     /// the material values bindShadowFluxAlbedo binds, whether it is
-    /// two-sided, matrices and bone poses (3D_E-1209). Keep it in step with what that draw reads.
+    /// two-sided, matrices, bone poses and blend shape weights (3D_E-1209). Keep it in step with what that draw reads.
     static uint64_t pointShadowBatchSignature(const InstanceBatch& batch);
     /// @brief Copies the scene's lights into the renderer and picks the
     ///        shadow-casting point lights, those nearest m_shadowCasterEye.

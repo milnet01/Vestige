@@ -116,7 +116,7 @@ Key abstractions (small per-class surface; one-line each):
 | `AudioOcclusionSystem` | `ISystem` impl | Measures with rays how much of each playing sound the scene blocks. `engine/systems/audio_occlusion_system.h` |
 | `ImpactAudioSystem` | `ISystem` impl | Synthesises the loudest few impacts of a frame, by surface material. `engine/systems/impact_audio_system.h` |
 | `MusicSystem` | `ISystem` impl | Updates the music player each frame. `engine/systems/music_system.h` |
-| `ReverbSystem` | `ISystem` impl | Drives the reverb slots from the baked probe the listener is in reach of, or else the authored zones, and prepares their impulse responses ahead. `engine/systems/reverb_system.h` |
+| `ReverbSystem` | `ISystem` impl | Drives the reverb slots from the baked probe the listener is in reach of, or else the authored zones, and prepares their impulse responses ahead. `bakedProbeAt` says whether the loaded bake has a probe at a place; the Audio panel shows it. `engine/systems/reverb_system.h` |
 | `AtmosphereSystem` | `ISystem` impl | Wraps `EnvironmentForces` for global wind / weather. `engine/systems/atmosphere_system.h:21` |
 | `AudioSystem` | `ISystem` impl | Wraps `AudioEngine`; per-frame listener sync + ducking + per-source state push. `engine/systems/audio_system.h:23` |
 | `CharacterSystem` | `ISystem` impl | Wraps `PhysicsCharacterController`; lifecycle only — controller is stepped from `Engine::run`. `engine/systems/character_system.h:22` |
@@ -300,6 +300,8 @@ class SpriteSystem : public ISystem {
                                        std::vector<Batch>& outBatches);
     SpriteRenderer& getRenderer();
 };
+// Draw order within one layer and order: tilemaps, then the sprites without
+// sortByY by id, then those with it by height, highest first. One strict order.
 ```
 
 ```cpp

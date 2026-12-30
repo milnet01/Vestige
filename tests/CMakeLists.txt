@@ -135,6 +135,9 @@ add_executable(vestige_tests
     test_run_inputs.cpp
     test_obj_loader.cpp
     test_load_guard.cpp
+    test_picture_load_guard.cpp
+    test_shadow_morph.cpp
+    test_scene_color_look.cpp
     test_weld.cpp
     test_skeleton.cpp
     test_animation_sampler.cpp
@@ -205,6 +208,7 @@ add_executable(vestige_tests
     test_material_json.cpp
     test_inspector_transform_undo.cpp
     test_inspector_typed_limits.cpp
+    test_inspector_cloth_limits.cpp
     test_load_notice.cpp
     test_hierarchy_delete_key.cpp
     test_terrain_panel_tabs.cpp
