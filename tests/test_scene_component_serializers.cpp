@@ -126,6 +126,7 @@ Entity* fill(Scene& scene, const std::string& atlasPath)
     follow->maxSpeed = 12.0f;
     follow->clampToBounds = true;
     follow->worldBounds = glm::vec4(-1.0f, -2.0f, 3.0f, 4.0f);
+    follow->keepViewInBoundsX = true;
 
     auto* controller = e->addComponent<CharacterController2DComponent>();
     controller->maxSpeed = 1.0f;
@@ -261,6 +262,7 @@ void expectPlayer2D(const Entity& e)
     EXPECT_FLOAT_EQ(follow->maxSpeed, 12.0f);
     EXPECT_TRUE(follow->clampToBounds);
     EXPECT_EQ(follow->worldBounds, glm::vec4(-1.0f, -2.0f, 3.0f, 4.0f));
+    EXPECT_TRUE(follow->keepViewInBoundsX);
 
     const auto* controller = e.getComponent<CharacterController2DComponent>();
     ASSERT_NE(controller, nullptr);
@@ -328,6 +330,21 @@ TEST(SceneComponentSerializers, PlayThenStopKeepsEveryField)
     const Entity* restored = scene.findEntityById(id);
     ASSERT_NE(restored, nullptr);
     expectFilled(*restored, atlas);
+}
+
+// 3D_E-1852: a side-scroller saved before the camera could stop at the level's ends.
+TEST(SceneComponentSerializers, AnOlder2DSceneKeepsItsCamera)
+{
+    ResourceManager resources;
+    Scene scene("Older");
+    const auto json = nlohmann::json::parse(
+        R"({"name":"C","components":{"Camera2D":{"clampToBounds":true,
+            "worldBounds":[-20,-2,20,15]}}})");
+    const Entity* loaded = EntitySerializer::deserializeEntity(json, scene, resources);
+    ASSERT_NE(loaded, nullptr);
+    const auto* camera = loaded->getComponent<Camera2DComponent>();
+    ASSERT_NE(camera, nullptr);
+    EXPECT_FALSE(camera->keepViewInBoundsX);
 }
 
 TEST(SceneComponentSerializers, AMissingAtlasKeepsItsPath)

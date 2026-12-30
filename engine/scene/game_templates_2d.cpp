@@ -172,6 +172,7 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
         c2d->smoothTimeSec = 0.2f;
         c2d->clampToBounds = true;
         c2d->worldBounds = glm::vec4(-GROUND_HALF_WIDTH, -2.0f, GROUND_HALF_WIDTH, 15.0f);
+        c2d->keepViewInBoundsX = true;  // or the emptiness past the end walls shows
         root->addChild(std::move(cam));
     }
 

@@ -78,13 +78,15 @@ std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRat
     const float halfH = camera->orthoHalfHeight;
     const float halfW = halfH * aspectRatio;
     const glm::mat4 proj = glm::ortho(-halfW, halfW, -halfH, halfH, -1.0f, 1.0f);
-    const glm::mat4 view =
-        glm::translate(glm::mat4(1.0f), glm::vec3(-camera2DCentre(*camera), 0.0f));
+    // Again after the step: in Edit mode there was none, and a resize may have come since.
+    const glm::vec2 centre = keepViewInBounds(*camera, camera2DCentre(*camera), aspectRatio);
+    const glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(-centre, 0.0f));
     return Camera2DView{view, proj};
 }
 
 void stepScene2D(Scene& scene, Physics2DSystem* physics,
-                 const CharacterControl2DInput& input, float deltaTime)
+                 const CharacterControl2DInput& input, float deltaTime,
+                 float aspectRatio)
 {
     bool hasTarget = false;
     glm::vec2 target(0.0f);
@@ -139,6 +141,7 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
             ? target
             : glm::vec2(e.getWorldPosition()) - cam->followOffset;
         updateCamera2DFollow(*cam, goal, deltaTime);
+        cam->position = keepViewInBounds(*cam, cam->position, aspectRatio);
     });
 }
 

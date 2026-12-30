@@ -2330,7 +2330,10 @@ bool Engine::run()
                 in2D.jumpHeld = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Up);
                 in2D.wantsJump = in2D.jumpHeld && !m_wasJump2DHeld;
                 m_wasJump2DHeld = in2D.jumpHeld;
-                stepScene2D(*scene2D, m_physics2DSystem, in2D, deltaTime);
+                const int pictureHeight = std::max(m_renderer->getRenderHeight(), 1);
+                stepScene2D(*scene2D, m_physics2DSystem, in2D, deltaTime,
+                            static_cast<float>(m_renderer->getRenderWidth())
+                                / static_cast<float>(pictureHeight));
             }
         }
 

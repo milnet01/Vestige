@@ -216,6 +216,7 @@ protected:
     Scene scene{"s"};
     Entity* player = nullptr;
     static constexpr float DT = 1.0f / 60.0f;
+    float aspectRatio = 0.0f;  ///< Of the picture; 0 for none.
 
     void SetUp() override
     {
@@ -223,6 +224,7 @@ protected:
         system.setPhysicsWorldForTesting(&world);
         createSideScrollerTemplate(scene);
         system.onSceneLoad(scene);
+        scene.update(0.0f);
         player = find("Player");
         ASSERT_NE(player, nullptr);
     }
@@ -244,7 +246,18 @@ protected:
     {
         world.update(DT);
         system.syncTransforms(scene);
-        stepScene2D(scene, &system, in, DT);
+        scene.update(DT);  // the camera follows the place in the world, which this works out
+        stepScene2D(scene, &system, in, DT, aspectRatio);
+    }
+
+    /// The world x at the left and right sides of a picture of this shape.
+    glm::vec2 visibleX(float ofAspectRatio)
+    {
+        glm::mat4 viewProj(1.0f);
+        EXPECT_TRUE(computeCamera2DViewProj(scene, ofAspectRatio, viewProj));
+        const glm::mat4 toWorld = glm::inverse(viewProj);
+        return {(toWorld * glm::vec4(-1.0f, 0.0f, 0.0f, 1.0f)).x,
+                (toWorld * glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)).x};
     }
 
     bool isOnGround()
@@ -293,6 +306,55 @@ TEST_F(SideScrollerPlay, AFullJumpIsInTheAirForAboutOnePointSevenSeconds)
     RecordProperty("height", std::to_string(height));
     EXPECT_NEAR(airTime, 1.7f, 0.1f) << "height " << height;
     EXPECT_NEAR(height, 7.3f, 0.15f) << "air time " << airTime;
+}
+
+// 3D_E-1852: near an end wall, a third of the picture was the emptiness past it.
+TEST_F(SideScrollerPlay, ThePictureStopsAtTheEndsOfTheLevel)
+{
+    const float levelEnd = find("Ground")->getComponent<Collider2DComponent>()->halfExtents.x;
+    const auto* camera = find("Camera")->getComponent<Camera2DComponent>();
+    for (const float shape : {4.0f / 3.0f, 16.0f / 10.0f, 16.0f / 9.0f, 21.0f / 9.0f, 32.0f / 9.0f})
+    {
+        SCOPED_TRACE(shape);
+        aspectRatio = shape;
+        standAt(-19.0f);
+        EXPECT_NEAR(visibleX(shape).x, -levelEnd, 1e-3f);
+        standAt(19.0f);
+        EXPECT_NEAR(visibleX(shape).y, levelEnd, 1e-3f);
+        EXPECT_NEAR(camera->position.x, levelEnd - camera->orthoHalfHeight * shape, 1e-3f)
+            << "only the drawing stopped, not the camera";
+        // The window grows wider between the step and the drawing.
+        EXPECT_LE(visibleX(shape + 0.4f).y, levelEnd + 1e-3f);
+    }
+}
+
+TEST_F(SideScrollerPlay, ALevelNarrowerThanThePictureIsInItsMiddle)
+{
+    aspectRatio = 5.0f;
+    standAt(19.0f);
+    const glm::vec2 sides = visibleX(aspectRatio);
+    EXPECT_NEAR(sides.x, -25.0f, 1e-3f);
+    EXPECT_NEAR(sides.y, 25.0f, 1e-3f);
+}
+
+TEST_F(SideScrollerPlay, EditModeShowsThePictureThatPlayStartsWith)
+{
+    Entity* camera = find("Camera");
+    camera->transform.position.x = 19.0f;
+    scene.update(0.0f);
+    ASSERT_FALSE(camera->getComponent<Camera2DComponent>()->hasInitialized);
+    EXPECT_NEAR(visibleX(16.0f / 9.0f).y, 20.0f, 1e-3f);
+}
+
+TEST_F(SideScrollerPlay, ACameraFromAnOlderSceneStillCentresOnThePlayer)
+{
+    find("Camera")->getComponent<Camera2DComponent>()->keepViewInBoundsX = false;
+    aspectRatio = 16.0f / 9.0f;
+    standAt(0.0f);
+    standAt(19.0f);
+    const glm::vec2 sides = visibleX(aspectRatio);
+    // 1.5 behind the player, as far as the deadzone lets it be.
+    EXPECT_NEAR(0.5f * (sides.x + sides.y), 17.5f, 0.1f);
 }
 
 TEST_F(SideScrollerPlay, EveryPlatformCanStillBeJumpedOnto)

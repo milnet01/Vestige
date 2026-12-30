@@ -30,6 +30,7 @@ std::unique_ptr<Component> Camera2DComponent::clone() const
     c->maxSpeed          = maxSpeed;
     c->clampToBounds     = clampToBounds;
     c->worldBounds       = worldBounds;
+    c->keepViewInBoundsX = keepViewInBoundsX;
     c->position          = position;
     // Fresh clones reset transient state so a cloned camera doesn't
     // inherit a mid-sweep velocity or stale init flag.
@@ -47,6 +48,23 @@ glm::vec2 clampToWorldBounds(const Camera2DComponent& camera, const glm::vec2& p
     }
     return {std::clamp(position.x, camera.worldBounds.x, camera.worldBounds.z),
             std::clamp(position.y, camera.worldBounds.y, camera.worldBounds.w)};
+}
+
+glm::vec2 keepViewInBounds(const Camera2DComponent& camera, const glm::vec2& centre,
+                           float aspectRatio)
+{
+    if (!camera.keepViewInBoundsX || !camera.clampToBounds || aspectRatio <= 0.0f)
+    {
+        return centre;
+    }
+    const float halfWidth = camera.orthoHalfHeight * aspectRatio;
+    const float lowest = camera.worldBounds.x + halfWidth;
+    const float highest = camera.worldBounds.z - halfWidth;
+    if (lowest > highest)
+    {
+        return {0.5f * (camera.worldBounds.x + camera.worldBounds.z), centre.y};
+    }
+    return {std::clamp(centre.x, lowest, highest), centre.y};
 }
 
 void updateCamera2DFollow(Camera2DComponent& camera,

@@ -43,6 +43,8 @@ struct Camera2DView
 /// has moved it.
 glm::vec2 camera2DCentre(const Camera2DComponent& camera);
 
+/// @brief The view of the scene's first enabled Camera2DComponent, with
+/// keepViewInBounds() applied for @p aspectRatio; nothing without a camera.
 std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRatio);
 
 /// @brief True for an entity that belongs to the 2D part of a scene: it or one
@@ -61,7 +63,10 @@ bool isIn2DPart(const Entity& entity);
 ///
 /// @param physics The 2D physics system; null skips the controller steps
 ///                (the camera still follows).
+/// @param aspectRatio Width over height of the picture, which
+///                keepViewInBounds() needs; 0 when there is none.
 void stepScene2D(Scene& scene, Physics2DSystem* physics,
-                 const CharacterControl2DInput& input, float deltaTime);
+                 const CharacterControl2DInput& input, float deltaTime,
+                 float aspectRatio = 0.0f);
 
 } // namespace Vestige

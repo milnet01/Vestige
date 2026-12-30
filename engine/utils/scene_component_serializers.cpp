@@ -558,7 +558,8 @@ json writeCamera2D(const Camera2DComponent& c)
         {"smoothTime", c.smoothTimeSec},
         {"maxSpeed", c.maxSpeed},
         {"clampToBounds", c.clampToBounds},
-        {"worldBounds", vecJson(c.worldBounds)}
+        {"worldBounds", vecJson(c.worldBounds)},
+        {"keepViewInBoundsX", c.keepViewInBoundsX}
     };
 }
 
@@ -574,6 +575,7 @@ void readCamera2D(const json& j, Entity& e)
     c->smoothTimeSec = JsonField::readInRange(j, "smoothTime", c->smoothTimeSec, 0.0f, kMaxSeconds);
     c->maxSpeed = JsonField::readInRange(j, "maxSpeed", c->maxSpeed, 0.0f, kMaxExtent);
     c->clampToBounds = JsonField::readOr(j, "clampToBounds", c->clampToBounds);
+    c->keepViewInBoundsX = JsonField::readOr(j, "keepViewInBoundsX", c->keepViewInBoundsX);
     const glm::vec4 bounds = readVec(j, "worldBounds", c->worldBounds);
     // Clamping to a box whose minimum is over its maximum is undefined.
     if (bounds.x <= bounds.z && bounds.y <= bounds.w)
