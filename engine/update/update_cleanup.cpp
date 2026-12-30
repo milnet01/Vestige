@@ -40,18 +40,30 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     // The Windows installers copy into `app` file by file, so it can be half-made.
     // Setup then needs the previous version to go back to.
     const bool isFromSetup = isInstallersFolder(installDir);
-    if (isFromSetup && !isCompleteInstall(installDir))
+    // The installer may still fail, and then needs app.old and its mark.
+    if (isFromSetup && isAnotherSetupAtWork(installDir.parent_path(), {}))
     {
-        Logger::warning("Some of Vestige's own files are missing; run its setup again");
+        Logger::info("Vestige's setup is still at work; what it leaves is tidied at the next"
+                     " start");
         return;
     }
+    // Before the look at the manifest, which may be one of these files.
+    const fs::path tempDir = unfinishedCopiesDir(installDir);
+    std::vector<fs::path> notPutBack;
+    for (const fs::path& folder : previousInstalls(installDir))
+    {
+        if (!putBackShippedFiles(folder, installDir, tempDir, stop))
+        {
+            notPutBack.push_back(folder);
+        }
+    }
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
     if (isFromSetup)
     {
-        // The installer may still fail, and then needs app.old and its mark.
-        if (isAnotherSetupAtWork(installDir.parent_path(), {}))
+        if (!isCompleteInstall(installDir))
         {
-            Logger::info("Vestige's setup is still at work; what it leaves is tidied at the next"
-                         " start");
+            Logger::warning("Some of Vestige's own files are missing; run its setup again");
             return;
         }
         // The copy is whole. With the note, a file missing later would make it look cut off.
@@ -69,10 +81,14 @@ void cleanupAfterUpdate(InstallKind kind, const fs::path& installDir, StopSignal
     {
         sources.push_back({folder, planCarry(folder, installDir, stop)});
     }
-    const fs::path tempDir = unfinishedCopiesDir(installDir);
     const CarryResult result = carryUserFiles(sources, installDir, tempDir, stop);
-    std::error_code ec;
     fs::remove_all(tempDir, ec);
+    for (CarrySource& source : sources)
+    {
+        const bool isPutBack = std::find(notPutBack.begin(), notPutBack.end(), source.folder)
+                               == notPutBack.end();
+        source.hasArrived = source.hasArrived && isPutBack;
+    }
     if (result.copied > 0)
     {
         Logger::info("Update: copied " + std::to_string(result.copied)

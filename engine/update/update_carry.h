@@ -79,6 +79,16 @@ bool copyFile(const std::filesystem::path& source, const std::filesystem::path& 
 CarryResult carryUserFiles(std::vector<CarrySource>& sources, const std::filesystem::path& newDir,
                            const std::filesystem::path& tempDir, const StopSignal& stop);
 
+/// @brief Puts the version's own files that the update helper could not put back, because
+///        their places were held open, in those places. What stands there is moved to
+///        `your-files-from-<n>/`, for it may be the user's by now.
+///
+/// Does nothing unless isLeftByGoingBack(@a oldDir) and @a installDir holds the program
+/// that version shipped. False when one is still to be put back: @a oldDir must then stay.
+bool putBackShippedFiles(const std::filesystem::path& oldDir,
+                         const std::filesystem::path& installDir,
+                         const std::filesystem::path& tempDir, const StopSignal& stop);
+
 /// @brief Moves the planned links to @a newDir; one whose place is taken goes to
 ///        `your-files-from-<n>/`, as a file does. A move, because Windows does not
 ///        let every account make a link. Returns false, and logs where the link

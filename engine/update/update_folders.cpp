@@ -53,6 +53,13 @@ std::string readFile(const fs::path& path)
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
+/// The note without its line end; empty where the file is not a plain one.
+std::string readNote(const fs::path& file)
+{
+    const std::string text = isPlainFile(file) ? readFile(file) : std::string();
+    return text.substr(0, text.find_last_not_of("\r\n") + 1);
+}
+
 SetAsideMark markFromText(const std::string& text)
 {
     const std::string_view firstLine = std::string_view(text).substr(0, text.find_first_of("\r\n"));
@@ -174,13 +181,15 @@ std::optional<ReleaseManifest> readManifest(const fs::path& folder)
 
 bool isVestigesNote(const fs::path& file)
 {
-    if (file.filename() != VESTIGE_FOLDER_NOTE_NAME || !isPlainFile(file))
-    {
-        return false;
-    }
-    const std::string text = readFile(file);
-    const std::string line = text.substr(0, text.find_last_not_of("\r\n") + 1);
-    return std::find(std::begin(NOTE_TEXTS), std::end(NOTE_TEXTS), line) != std::end(NOTE_TEXTS);
+    return file.filename() == VESTIGE_FOLDER_NOTE_NAME
+           && std::find(std::begin(NOTE_TEXTS), std::end(NOTE_TEXTS), readNote(file))
+                  != std::end(NOTE_TEXTS);
+}
+
+bool isLeftByGoingBack(const fs::path& folder)
+{
+    return isRealFolder(folder) && !isTaken(folder / PROGRAM_NAME)
+           && readNote(folder / VESTIGE_FOLDER_NOTE_NAME) == NOTE_TEXTS[1];
 }
 
 bool isVersionFolder(const fs::path& folder)

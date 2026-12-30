@@ -6,8 +6,9 @@
 /// 
 /// Reads `stand-in.txt` beside itself, "<role> <milliseconds> <exit code>
 /// [<an option it does not know>]", and adds its role to `started.txt` in the folder above, and to `arguments.txt`
-/// there "<role>|<working folder>|<each argument>...". The role "new" runs the
-/// clean-up a new version runs, from three seconds in, as the engine does. Given
+/// there "<role>|<working folder>|<each argument>...". One that is
+/// told to run for ten seconds or more runs the clean-up, from three seconds in, as
+/// the engine does. Given
 /// the option it does not know, it exits with 2 at once, as the engine does.
 /// 
 /// Two arguments, for the installers' tests, write nothing: `--help` exits 0 at
@@ -62,7 +63,7 @@ int main(int argc, char** argv)
 
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     std::unique_ptr<Vestige::Update::UpdateCleanup> cleanup;
-    if (role == "new")
+    if (milliseconds >= 10'000)
     {
         std::this_thread::sleep_for(std::chrono::seconds(3));
         cleanup = std::make_unique<Vestige::Update::UpdateCleanup>(

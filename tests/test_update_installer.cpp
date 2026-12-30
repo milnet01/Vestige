@@ -349,6 +349,33 @@ TEST_F(UpdateInstallerTest, AnUpdateDoesNotDeleteAFolderThatIsNotVestiges)
     EXPECT_EQ(read(m_root / "vestige.update-0.1.76/photo.jpg"), "the user's own folder");
 }
 
+// The helper would move it aside, as it does with a version left there.
+TEST_F(UpdateInstallerTest, AnUpdateStopsAtAnOldFolderThatIsNotVestiges)
+{
+    const fs::path install = m_root / "vestige";
+    fs::create_directories(install);
+    write(install / "vestige.exe", "old");
+    fs::create_directories(m_root / "vestige.old");
+    write(m_root / "vestige.old/photo.jpg", "the user's own folder");
+    InstallContext ctx;
+    ctx.installDir = install;
+    const auto installer = installerFor(InstallKind::WindowsZip, ctx);
+    const auto zip = makeZip({{"vestige-0.1.76/vestige.exe", "new"}});
+    const std::string error = installer->apply(zip, "0.1.76");
+    EXPECT_NE(error.find("vestige.old"), std::string::npos) << error;
+    EXPECT_FALSE(fs::exists(m_root / "vestige.update-0.1.76"));
+
+    // One made between the two steps.
+    fs::rename(m_root / "vestige.old", m_root / "photos");
+    ASSERT_EQ(installer->apply(zip, "0.1.76"), "");
+    fs::rename(m_root / "photos", m_root / "vestige.old");
+    const std::string later = installer->relaunch();
+    EXPECT_NE(later.find("vestige.old"), std::string::npos) << later;
+    EXPECT_FALSE(fs::exists(m_root / "vestige.update-0.1.76"));
+    EXPECT_EQ(read(m_root / "vestige.old/photo.jpg"), "the user's own folder");
+    EXPECT_EQ(read(install / "vestige.exe"), "old");
+}
+
 // 3D_E-1552: opening a second Vestige while the first updates deleted the
 // folder, or part of it, just before it was swapped in.
 TEST_F(UpdateInstallerTest, SweepLeavesAnUpdateInProgressAlone_1552)

@@ -19,6 +19,10 @@ function Put([string]$path, [string]$text) {
 function Get-Text([string]$path) {
     if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path) } else { '' }
 }
+# Every file in a folder with its content's hash, in one text.
+function Get-Listing([string]$folder) {
+    (Get-ChildItem -LiteralPath $folder -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($folder.Length) + ' ' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash } | Sort-Object) -join "`n"
+}
 # A fake install: the stand-in as vestige.exe, told how to behave.
 function New-FakeInstall([string]$folder, [string]$behaviour) {
     Put (Join-Path $folder 'stand-in.txt') $behaviour
@@ -62,8 +66,9 @@ $watchFolder = {
 # does not know, and exits with 2 when given.
 # $holdSeconds: how long another program holds a file of the new version open.
 # $folder: the install folder's name. $startIn: the user's folder beside it.
+# $usersNote: a file of the user's with the name of Vestige's note.
 # $startedByShortName: the old version is still running, started by its 8.3 path.
-function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]$leftover, [int]$holdSeconds = 0, [string]$holdFile = 'assets\only-in-new.txt', [string]$folder = 'vestige 1', [string]$startIn = '', [switch]$startedByShortName) {
+function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]$leftover, [int]$holdSeconds = 0, [string]$holdFile = 'assets\only-in-new.txt', [string]$folder = 'vestige 1', [string]$startIn = '', [switch]$startedByShortName, [string]$usersNote = '') {
     Write-Output "$name"
     $base = Join-Path $root "runs\$name"
     $install = "$base\$folder"
@@ -79,6 +84,13 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         Put "$install.old\assets\prefabs\earlier.json" 'my earlier prefab'
         Put "$install.old\vestige-folder.txt" "Vestige's update made this folder and may delete it."
     }
+    if ($usersNote) { Put "$install\vestige-folder.txt" $usersNote }
+    if ($holdFile -eq 'assets\shaders\scene.vert') {
+        # Without a list every file counts as the user's.
+        $lines = 'vestige.exe', 'assets/shaders/scene.vert' | ForEach-Object { (Get-FileHash -LiteralPath "$install\$_" -Algorithm SHA256).Hash.ToLower() + "  $_`n" }
+        Put "$install\release-manifest.txt" ($lines -join '')
+    }
+    $before = Get-Listing $install
     if ($holdSeconds -gt 0) {
         Put "$staged\assets\only-in-new.txt" 'new'
         $holder = Start-Job -ScriptBlock $holdOpen -ArgumentList $install, "$install\$holdFile", $holdSeconds, "$base\let-go"
@@ -104,7 +116,9 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
     }
     $watcher = $null
     if ($swap -eq 'swap-new.ps1') { $watcher = Start-Job -ScriptBlock $watchFolder -ArgumentList "$base\started.txt", $stagingRoot }
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root $swap) -Install $install -Staged $staged -StagingRoot $stagingRoot @more
+    if ($swap -eq 'swap-new.ps1') { $more += '-MessageSeconds', '2' }
+    $said = (& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root $swap) -Install $install -Staged $staged -StagingRoot $stagingRoot @more) -join "`n"
+    if ($said) { Write-Output $said }
     Remove-Item Env:VESTIGE_RELAUNCH_ARGUMENTS
     if ($watcher) { Check 'the update''s folder stays during the watch' ((Receive-Job $watcher -Wait -AutoRemoveJob) -eq $true) }
     $words = $newBehaviour.Split(' ')
@@ -124,7 +138,9 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         Put "$base\let-go" ''
         Check 'the file was held open' ((Receive-Job $holder -Wait -AutoRemoveJob) -eq 'held')
         Check 'the old version was started again' ((Get-Text "$base\started.txt").Trim() -match "new\s+old$")
-        Check 'the old version is whole in .old' ((Get-Text "$install.old\assets\shaders\scene.vert") -eq 'old shader')
+        Check 'the old version is whole in .old, and nothing else is there' ((Get-Listing "$install.old") -eq $before)
+        Check 'the user is told where it is' ($said.Contains("`n$install.old`n"))
+        Check 'setup will know the remains of the new version' ((Get-Text "$install\vestige-folder.txt").StartsWith("Vestige's update made"))
         $install = "$install.old"  # the user's files are checked there
     } elseif ($fails) {
         Start-Sleep -Seconds 3
@@ -138,7 +154,16 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
             Check 'the one file that could not go back is kept in .old' ((Get-Text "$install.old\$holdFile") -eq 'old shader')
             Check 'the note that says whose folder it is' (Test-Path -LiteralPath "$install.old\vestige-folder.txt")
             Check 'nothing else is' (@(Get-ChildItem -LiteralPath "$install.old" -Recurse -File).Count -eq 2)
-            Check 'the note did not move with the files' (-not (Test-Path -LiteralPath "$install\vestige-folder.txt"))
+            Check 'it is Vestige''s note' ((Get-Text "$install.old\vestige-folder.txt").StartsWith("Vestige's update made"))
+            Check 'the note did not move with the files' ((Get-Text "$install\vestige-folder.txt") -eq $usersNote)
+            # The file is free now. The next start puts it back, then deletes .old.
+            Put "$install\stand-in.txt" 'old 55000 0'
+            $null = [Diagnostics.Process]::Start("$install\vestige.exe")
+            Start-Sleep -Seconds 50
+            Check 'the next start put the shader back' ((Get-Text "$install\$holdFile") -eq 'old shader')
+            Check 'what stood there is kept' ((Get-Text "$install\your-files-from-1\$holdFile") -eq 'new shader')
+            Check '.old is gone' (-not (Test-Path -LiteralPath "$install.old"))
+            if ($usersNote) { Check 'the user''s file with the note''s name' ((Get-Text "$install\vestige-folder.txt") -eq $usersNote) }
         } else {
             Check 'nothing is left as .old' (-not (Test-Path -LiteralPath "$install.old"))
             Check 'the shader is the old one' ((Get-Text "$install\assets\shaders\scene.vert") -eq 'old shader')
@@ -158,6 +183,7 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
         $expected = 'new --assets|C:\my maps\|--play'
         if ($fails -or $refusesAnOption) { $expected += ', new' }
         if ($fails) { $expected += ', old --assets|C:\my maps\|--play' }
+        if ($holdFile -eq 'assets\shaders\scene.vert') { $expected += ', old' }  # the next start
         if ($startedByShortName) { $expected = "old, $expected" }
         Check 'the starts, each with the arguments it should have' ($seen -eq $expected)
         if ($seen -ne $expected) { Write-Output "        started:  $seen"; Write-Output "        expected: $expected" }
@@ -184,6 +210,7 @@ Invoke-Case 'swap-new, started by its short name' 'swap-new.ps1' 'new 55000 0' $
 Invoke-Case 'swap-new, a file held for a while' 'swap-new.ps1' 'new 10000 3' $false 26
 Invoke-Case 'swap-new, a file held throughout' 'swap-new.ps1' 'new 10000 3' $false 300
 Invoke-Case 'swap-new, a file both versions have is held' 'swap-new.ps1' 'new 10000 3' $false 300 'assets\shaders\scene.vert'
+Invoke-Case 'swap-new, the same, and a file of the user''s has the note''s name' 'swap-new.ps1' 'new 10000 3' $false 300 'assets\shaders\scene.vert' -usersNote 'my note'
 Invoke-Case 'swap-new, the new program is held' 'swap-new.ps1' 'new 10000 3' $false 300 'vestige.exe'
 
 if ($script:failed -gt 0) { Write-Output "FAILED: $($script:failed)"; exit 1 }

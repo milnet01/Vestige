@@ -934,14 +934,28 @@ TEST_F(SetupFoldersTest, ASecondSetupChangesNothingWhileTheFirstIsAtWork)
     addUserFiles(m_app);
     const auto before = contentsOf(m_outer);
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    copyVersion(m_app, "2");
-    const auto during = contentsOf(m_outer);
 
     SetupHost second = m_host;
     second.installer = [] { return std::string("2 setup"); };
     second.isRunning = [](const std::string& program) { return program == "1 setup"; };
-    EXPECT_EQ(setAside(m_outer, second), SetupExit::Running);
-    EXPECT_EQ(contentsOf(m_outer), during);
+    // Before the first one copies anything, and after.
+    for (const bool isCopied : {false, true})
+    {
+        if (isCopied)
+        {
+            copyVersion(m_app, "2");
+        }
+        const auto during = contentsOf(m_outer);
+        EXPECT_EQ(setAside(m_outer, second), SetupExit::Running);
+        EXPECT_EQ(contentsOf(m_outer), during);
+        // An installer may roll back when set-aside has failed.
+        EXPECT_EQ(goBack(m_outer, second), SetupExit::Running);
+        EXPECT_EQ(contentsOf(m_outer), during);
+        EXPECT_EQ(carryBack(m_outer, second), SetupExit::Failed);
+        EXPECT_EQ(contentsOf(m_outer), during);
+        EXPECT_EQ(removeInstall(m_outer, second), SetupExit::Failed);
+        EXPECT_EQ(contentsOf(m_outer), during);
+    }
 
     ASSERT_EQ(goBack(m_outer, m_host), SetupExit::Done);
     EXPECT_EQ(contentsOf(m_outer), before) << "the first one can still go back";
@@ -949,6 +963,16 @@ TEST_F(SetupFoldersTest, ASecondSetupChangesNothingWhileTheFirstIsAtWork)
     ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
     second.isRunning = [](const std::string&) { return false; };
     EXPECT_EQ(setAside(m_outer, second), SetupExit::Done);
+}
+
+// The uninstaller's script stops at exit 1 alone: with another it would take Vestige off
+// Windows' list of apps.
+TEST_F(SetupFoldersTest, AnUninstallThatGetsNoTurnIsNotFinished)
+{
+    EXPECT_EQ(exitForNoTurn("remove"), SetupExit::Failed);
+    EXPECT_EQ(exitForNoTurn("carry"), SetupExit::Failed);
+    EXPECT_EQ(exitForNoTurn("set-aside"), SetupExit::Running);
+    EXPECT_EQ(exitForNoTurn("go-back"), SetupExit::Running);
 }
 
 // ------------------------------------------------------------ messages
@@ -1005,19 +1029,40 @@ TEST_F(SetupMessageTest, AnUninstallThatDidNothingDoesNotSayItDid)
     expectUserFiles(m_old);
 }
 
+TEST_F(SetupMessageTest, AnUninstallThatCouldNotCopyEverythingSaysWhereItIs)
+{
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    // Without its content the program may be one the user changed.
+    const UnreadableFile open(m_old / "vestige.exe");
+    if (!open.works())
+    {
+        GTEST_SKIP() << "this account reads every file";
+    }
+    const std::string text = messageOf("remove", SetupExit::FilesNotCopied);
+    EXPECT_TRUE(has(text, "not removed completely")) << text;
+    EXPECT_TRUE(has(text + '\n', "names begin with app, in:\n\n")) << text;
+    EXPECT_TRUE(has(text + '\n', "/Vestige\n")) << text;
+}
+
 TEST_F(SetupMessageTest, AnUninstallThatLeavesAFolderNamesIt)
 {
+    copyVersion(m_app, "1");
+    addUserFiles(m_app);
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
 #ifdef _WIN32
-    copyVersion(m_app, "1");
-    addUserFiles(m_app);
-    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
-    const UnreadableFile open(m_old / "vestige.exe");
-    // Without its content the program may be one the user changed.
-    EXPECT_TRUE(has(messageOf("remove", SetupExit::FilesNotCopied), "not removed completely"));
+    // Others may read the file, but its folder cannot be renamed.
+    const HANDLE open = ::CreateFileW((m_old / "vestige.exe").c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(open, INVALID_HANDLE_VALUE);
+    const std::string left = "/app.old\n";
+    const SetupExit result = removeInstall(m_outer, m_host);
+    std::string text = setupMessage(result, "remove", m_outer);
+    ::CloseHandle(open);
+    std::replace(text.begin(), text.end(), '\\', '/');
 #else
-    copyVersion(m_app, "1");
-    addUserFiles(m_app);
-    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    const std::string left = "/app.old-done-1\n";
     m_host.beforeChange = [this]
     {
         if (exists(m_outer / "app.old-done-1"))
@@ -1032,12 +1077,21 @@ TEST_F(SetupMessageTest, AnUninstallThatLeavesAFolderNamesIt)
     {
         GTEST_SKIP() << "this account deletes everything";
     }
+#endif
     EXPECT_EQ(result, SetupExit::FolderLeft);
     EXPECT_TRUE(has(text, "Vestige was removed, but this could not be deleted")) << text;
-    EXPECT_TRUE(has(text, "/app.old-done-1\n")) << text;
+    EXPECT_TRUE(has(text, left)) << text;
     EXPECT_TRUE(has(text, "Your own files are in:")) << text;
     expectUserFiles(m_app);
-#endif
+}
+
+TEST_F(SetupMessageTest, GoingBackThatWasRefusedSaysWhy)
+{
+    copyVersion(m_app, "1");
+    ASSERT_EQ(setAside(m_outer, m_host), SetupExit::Done);
+    m_host.installer = [] { return std::string("2 setup"); };
+    m_host.isRunning = [](const std::string&) { return true; };
+    EXPECT_TRUE(has(messageOf("go-back", SetupExit::Running), "another setup of it is at work"));
 }
 
 TEST_F(SetupMessageTest, AnInstallThatIsNotWholeIsNotCalledInstalled)

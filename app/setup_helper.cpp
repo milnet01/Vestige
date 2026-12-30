@@ -58,7 +58,7 @@ SetupExit runAlone(const std::string& verb, const std::filesystem::path& outer)
     const HANDLE turn = ::CreateMutexW(nullptr, FALSE, L"Local\\VestigeSetupHelper");
     const bool isOurs = !turn || ::WaitForSingleObject(turn, FIVE_MINUTES) != WAIT_TIMEOUT;
     const SetupExit result =
-        isOurs ? Vestige::Update::runSetupVerb(verb, outer) : SetupExit::Running;
+        isOurs ? Vestige::Update::runSetupVerb(verb, outer) : Vestige::Update::exitForNoTurn(verb);
     if (turn && isOurs)
     {
         ::ReleaseMutex(turn);

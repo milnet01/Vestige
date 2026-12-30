@@ -83,6 +83,13 @@ std::string goBackMessage(SetupExit result, const fs::path& outer)
                " new version could not be deleted. Another program may have it open:\n\n"
                + shown(leftover(outer));
     }
+    if (result == SetupExit::Running)
+    {
+        return "Vestige was not installed. This setup put nothing back, because Vestige is running,"
+               " another setup of it is at work, or another program has one of its files open. All"
+               " your files are in the folders whose names begin with app, in:\n\n"
+               + shown(outer) + "\n\nClose it, and run the setup again.";
+    }
     return "Vestige was not installed, and its setup could not put everything back as it was. All"
            " your files are in the folders whose names begin with app, in:\n\n"
            + shown(outer) + "\n\nClose Vestige if it is running, and run its setup again.";

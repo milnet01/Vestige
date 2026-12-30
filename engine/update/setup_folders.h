@@ -14,6 +14,9 @@
 /// link or junction in it is followed, and a folder that is not Vestige's
 /// (update_folders.h) is left alone whatever its name.
 ///
+/// While another installer the mark names still runs, each function changes nothing:
+/// setAside() and goBack() are Running then, the other two Failed.
+///
 /// The power can go at any moment. Each function changes the disk in steps after
 /// any of which every file of the user is still in one of those folders, and any
 /// of the functions may run next.
@@ -79,8 +82,8 @@ std::optional<std::filesystem::path> whatIsNotVestiges(const std::filesystem::pa
 ///
 /// A half-made `app`, left by an install that was cut off, goes to
 /// `app.old-kept-<n>` instead, and `app.old` stays the version to go back to.
-/// On any exit but Done, `app` is where it was and there is no mark, so goBack()
-/// then changes nothing.
+/// On any exit but Done, `app` is where it was and there is no mark, or it is the mark
+/// of another installer at work, so goBack() then changes nothing.
 SetupExit setAside(const std::filesystem::path& outer, const SetupHost& host = {});
 
 /// @brief Undoes setAside() and what was copied since. An `app` that holds a
@@ -99,6 +102,11 @@ SetupExit carryBack(const std::filesystem::path& outer, const SetupHost& host = 
 ///        file is the user's. On Failed the mark stays, and an uninstall that starts
 ///        again with setAside() finishes the work.
 SetupExit removeInstall(const std::filesystem::path& outer, const SetupHost& host = {});
+
+/// @brief The exit of a verb that did nothing because another helper kept working:
+///        Failed for `remove` and `carry`, whose callers take only that for "not
+///        finished", else Running.
+SetupExit exitForNoTurn(std::string_view verb);
 
 /// @brief Runs `set-aside`, `go-back`, `carry` or `remove`. Failed, with nothing
 ///        touched, for another verb, and for an @a outer that is not absolute or holds a

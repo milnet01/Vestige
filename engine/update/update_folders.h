@@ -73,6 +73,11 @@ inline constexpr const char* VESTIGE_FOLDER_NOTE_NAME = "vestige-folder.txt";
 ///        name, or a note the user wrote in, is not.
 bool isVestigesNote(const std::filesystem::path& file);
 
+/// @brief Whether @a folder is what the update helper left of `<install>.old` when it put
+///        the old version back file by file: its note, no program, and the files whose
+///        places in the install folder were held open.
+bool isLeftByGoingBack(const std::filesystem::path& folder);
+
 /// @brief The release manifest in @a folder; empty when there is none, or a file of that
 ///        name that lists nothing.
 std::optional<ReleaseManifest> readManifest(const std::filesystem::path& folder);

@@ -306,6 +306,72 @@ bool moveLink(const fs::path& relative, const fs::path& oldDir, const fs::path& 
     return false;
 }
 
+/// Moves a file of @a dir to the first of its places in `your-files-from-<n>` that is
+/// free, and returns that place; empty when it could not be moved.
+fs::path moveBeside(const fs::path& relative, const fs::path& dir)
+{
+    for (int n = 1; n < MAX_BESIDE_FOLDERS; ++n)
+    {
+        const fs::path place = placeFor(relative, n);
+        if (spotAt(dir, place) == Spot::Free)
+        {
+            std::error_code ec;
+            fs::create_directories((dir / place).parent_path(), ec);
+            fs::rename(dir / relative, dir / place, ec);
+            return ec ? fs::path() : place;
+        }
+    }
+    return {};
+}
+
+/// One file of putBackShippedFiles(). True once its place holds it.
+bool putBackFile(const fs::path& relative, const fs::path& oldDir, const fs::path& installDir,
+                 const fs::path& tempDir, const StopSignal& stop)
+{
+    const fs::path target = installDir / relative;
+    const Spot spot = spotAt(installDir, relative);
+    if (spot == Spot::Blocked)
+    {
+        return false;
+    }
+    if (spot == Spot::File)
+    {
+        const auto same = sameContent(oldDir / relative, target, stop);
+        if (!same || *same)
+        {
+            return same.has_value();
+        }
+    }
+    // Copied first, so that the place is empty for no longer than two renames take.
+    const fs::path ready = tempDir / "ready";
+    if (!copyFile(oldDir / relative, tempDir / "unfinished", ready, stop))
+    {
+        return false;
+    }
+    std::error_code ec;
+    const fs::path beside = spot == Spot::File ? moveBeside(relative, installDir) : fs::path();
+    if (spot == Spot::File && beside.empty())
+    {
+        fs::remove(ready, ec);
+        return false;
+    }
+    fs::create_directories(target.parent_path(), ec);
+    if (!moveWithoutReplacing(ready, target))
+    {
+        if (!beside.empty())
+        {
+            fs::rename(installDir / beside, target, ec);
+        }
+        fs::remove(ready, ec);
+        return false;
+    }
+    Logger::info("Update: " + nameForLog(relative) + " is the installed version's again"
+                 + (beside.empty() ? std::string()
+                                   : "; what was there is " + nameForLog(beside)
+                                         + " in the Vestige folder"));
+    return true;
+}
+
 }  // namespace
 
 ReleaseManifest parseReleaseManifest(std::string_view text)
@@ -460,6 +526,52 @@ CarryResult carryUserFiles(std::vector<CarrySource>& sources, const fs::path& ne
         }
     }
     return result;
+}
+
+bool putBackShippedFiles(const fs::path& oldDir, const fs::path& installDir,
+                         const fs::path& tempDir, const StopSignal& stop)
+{
+    if (!isLeftByGoingBack(oldDir))
+    {
+        return true;
+    }
+    // The manifest may itself be one of the files that could not go back.
+    const std::optional<ReleaseManifest> own = readManifest(oldDir);
+    const ReleaseManifest shipped =
+        own ? *own : readManifest(installDir).value_or(ReleaseManifest());
+    const auto program = shipped.find("vestige.exe");
+    if (program == shipped.end())
+    {
+        return true;
+    }
+    const auto installed = hashFile(installDir / "vestige.exe", stop);
+    if (!installed || *installed != program->second)
+    {
+        return installed.has_value();  // another version is installed since
+    }
+
+    std::vector<fs::path> files;
+    std::vector<fs::path> links;
+    bool isDone = listFiles(oldDir, stop, files, links);
+    for (const fs::path& relative : files)
+    {
+        const bool isManifest = own && relative == RELEASE_MANIFEST_NAME;
+        const auto listed = shipped.find(manifestKey(relative));
+        if (!isManifest && listed == shipped.end())
+        {
+            continue;
+        }
+        const auto hash = hashFile(oldDir / relative, stop);
+        if (hash && !isManifest && *hash != listed->second)
+        {
+            continue;  // the user changed it: carryUserFiles() copies it
+        }
+        if (!hash || !putBackFile(relative, oldDir, installDir, tempDir, stop))
+        {
+            isDone = false;
+        }
+    }
+    return isDone;
 }
 
 bool moveLinks(const CarrySource& source, const fs::path& newDir)

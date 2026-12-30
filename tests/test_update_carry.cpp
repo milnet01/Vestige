@@ -562,6 +562,76 @@ TEST_F(UpdateCarryTest, ALinkThatCannotBeMovedStaysAloneUntilItCan)
     EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
 }
 
+/// The update helper went back to the old version file by file, because another program
+/// held a file open. What could not go back is in the old folder, with the helper's note.
+class CleanupAfterGoingBackTest : public UpdateCarryTest
+{
+protected:
+    const fs::path m_shader = "assets/shaders/scene.vert";
+
+    void SetUp() override
+    {
+        UpdateCarryTest::SetUp();
+        writeManifest();
+        fs::remove_all(m_install);
+        fs::rename(m_old, m_install);
+        write(m_old / VESTIGE_FOLDER_NOTE_NAME,
+              "Vestige's update made this folder and may delete it.");
+    }
+    void leaveInOld(const fs::path& relative, const std::string& newVersions)
+    {
+        fs::create_directories((m_old / relative).parent_path());
+        fs::rename(m_install / relative, m_old / relative);
+        write(m_install / relative, newVersions);
+    }
+};
+
+TEST_F(CleanupAfterGoingBackTest, WhatCouldNotGoBackIsPutBack)
+{
+    leaveInOld(m_shader, "new shader");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / m_shader), "old shader");
+    EXPECT_EQ(read(m_install / "your-files-from-1" / m_shader), "new shader");
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_EQ(entriesIn(m_root), 1);
+}
+
+TEST_F(CleanupAfterGoingBackTest, TheManifestIsPutBackToo)
+{
+    const std::string manifest = read(m_install / RELEASE_MANIFEST_NAME);
+    leaveInOld(RELEASE_MANIFEST_NAME, std::string(64, 'a') + "  vestige.exe\n");
+    leaveInOld(m_shader, "new shader");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / RELEASE_MANIFEST_NAME), manifest);
+    EXPECT_EQ(read(m_install / m_shader), "old shader");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+TEST_F(CleanupAfterGoingBackTest, WhatCannotBePutBackYetIsKept)
+{
+    leaveInOld(m_shader, "new shader");
+    fs::remove(m_install / m_shader);
+    write(m_install / m_shader / "in the way.txt", "a folder has the name");
+    finishUpdate();
+    EXPECT_EQ(read(m_old / m_shader), "old shader");
+    EXPECT_TRUE(isVestigeFolder(m_old));
+
+    fs::remove_all(m_install / m_shader);
+    finishUpdate();  // the next start
+    EXPECT_EQ(read(m_install / m_shader), "old shader");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+TEST_F(CleanupAfterGoingBackTest, NothingIsPutIntoAnotherVersion)
+{
+    leaveInOld(RELEASE_MANIFEST_NAME, std::string(64, 'a') + "  vestige.exe\n");
+    leaveInOld(m_shader, "newer shader");
+    write(m_install / "vestige.exe", "newer program");
+    finishUpdate();
+    EXPECT_EQ(read(m_install / m_shader), "newer shader");
+    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1"));
+}
+
 // The Windows installers' mark is beside `app` until they are finished.
 class CleanupBesideAMarkTest : public UpdateCarryTest
 {
@@ -693,16 +763,17 @@ TEST_F(UpdateCarryTest, TheNoteTheSwapScriptWritesIsKnown)
     std::stringstream source;
     source << in.rdbuf();
     const std::string text = source.str();
-    int count = 0;
-    for (std::size_t at = text.find("WriteAllText("); at != std::string::npos;
-         at = text.find("WriteAllText(", at + 1))
+    // The one it writes, and the other one it takes for Vestige's.
+    for (const std::string before : {"$noteText = \"", "@($noteText, \""})
     {
-        const std::size_t start = text.find(", \"", at) + 3;
-        const fs::path note = m_root / std::to_string(count++) / VESTIGE_FOLDER_NOTE_NAME;
+        const std::size_t at = text.find(before);
+        ASSERT_NE(at, std::string::npos) << before;
+        const std::size_t start = at + before.size();
+        const fs::path note = m_root / "noted" / VESTIGE_FOLDER_NOTE_NAME;
         write(note, text.substr(start, text.find('"', start) - start));
         EXPECT_TRUE(isVestigesNote(note)) << read(note);
+        EXPECT_EQ(isLeftByGoingBack(note.parent_path()), before[0] == '$') << read(note);
     }
-    EXPECT_EQ(count, 2);
 }
 
 // Vestige's setup refuses while it is there, and a new version is still on trial.

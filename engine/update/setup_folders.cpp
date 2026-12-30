@@ -206,6 +206,7 @@ private:
     }
     fs::path nextKept() const { return nextNumberedPath(withSuffix(m_app, ".old-kept-")); }
 
+    bool isAnothersWork() const;
     SetupExit whyRunning() const;
     std::vector<CarrySource> planOldFolders(const fs::path& compareWith) const;
     bool isHalfMade() const;
@@ -222,6 +223,17 @@ private:
     SetAsideMark m_mark;
     StopSignal m_neverStopped;
 };
+
+/// Whether the mark, and so the folders, are those of another installer that still runs.
+bool SetupRun::isAnothersWork() const
+{
+    const bool isAnothers = isAnotherSetupAtWork(m_outer, m_host.installer(), m_host.isRunning);
+    if (isAnothers)
+    {
+        Logger::warning("Setup: another setup of Vestige is at work in this folder");
+    }
+    return isAnothers;
+}
 
 /// Done when nothing runs from `app` or `app.old`.
 SetupExit SetupRun::whyRunning() const
@@ -359,9 +371,8 @@ SetupExit SetupRun::setAside()
     {
         return SetupExit::Failed;
     }
-    if (isAnotherSetupAtWork(m_outer, m_host.installer(), m_host.isRunning))
+    if (isAnothersWork())
     {
-        Logger::warning("Setup: another setup of Vestige is at work in this folder");
         return SetupExit::Running;  // its mark and its folders stay as they are
     }
     if (const std::optional<fs::path> other = whatIsNotVestiges(m_outer))
@@ -452,6 +463,10 @@ SetupExit SetupRun::goBack()
     {
         return SetupExit::Failed;
     }
+    if (isAnothersWork())
+    {
+        return SetupExit::Running;
+    }
     const bool hasOld = isVersionFolder(m_old);
     if (m_mark == SetAsideMark::EarlierVersion && isTaken(m_old) && !hasOld)
     {
@@ -496,7 +511,7 @@ SetupExit SetupRun::goBack()
 
 SetupExit SetupRun::carryBack()
 {
-    if (!isVestigeFolder(m_app))
+    if (isAnothersWork() || !isVestigeFolder(m_app))
     {
         return SetupExit::Failed;
     }
@@ -547,7 +562,7 @@ SetupExit SetupRun::removeInstall()
     // After setAside() `app` holds the note and, where an earlier call was cut off,
     // files of the user's. With a program in it, it is a version, or half of one.
     if ((m_mark != SetAsideMark::FirstInstall && m_mark != SetAsideMark::EarlierVersion)
-        || (isTaken(m_app) && !isVestigeFolder(m_app)) || isTaken(m_app / "vestige.exe")
+        || isAnothersWork() || (isTaken(m_app) && !isVestigeFolder(m_app)) || isTaken(m_app / "vestige.exe")
         || !prepareApp())
     {
         return SetupExit::Failed;
@@ -686,6 +701,11 @@ SetupExit carryBack(const fs::path& outer, const SetupHost& host)
 SetupExit removeInstall(const fs::path& outer, const SetupHost& host)
 {
     return SetupRun(outer, host).removeInstall();
+}
+
+SetupExit exitForNoTurn(std::string_view verb)
+{
+    return verb == "remove" || verb == "carry" ? SetupExit::Failed : SetupExit::Running;
 }
 
 SetupExit runSetupVerb(std::string_view verb, const fs::path& outer, const SetupHost& host)
