@@ -262,10 +262,10 @@ seconds after the first frame:
 1. The zip's top folder holds `release-manifest.txt`, one
    `<sha256>  <path>` line per shipped file. If the old folder has one, a user
    file is one it does not list, or whose content differs from its hash.
-2. If it has none (0.1.76 and earlier), a user file is one the new folder does
-   not have, except an `.exe` or `.dll` at the top; and, under
-   `assets/prefabs`, `assets/materials` and `assets/scenes`, one whose content
-   differs from the new folder's.
+2. If it has none (0.1.76 and earlier), every file is the user's that the new
+   folder does not hold with the same content. A folder without `vestige.exe` and
+   without a manifest that lists it is not known to be Vestige's: it is neither
+   carried from nor deleted, whatever its name.
 3. Each is copied to the same path, through a temporary folder
    `<install>.update-carry-<random>` and read back. A path taken by other content is
    never overwritten: the file goes to `your-files-from-<n>/<path>` in the

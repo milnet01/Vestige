@@ -43,9 +43,8 @@ struct CarryPlan
 /// @brief Finds the user's files in @a oldDir.
 ///
 /// With a manifest in @a oldDir: a file it does not list, or whose content
-/// differs from its hash. Without one: a file @a newDir does not have, other
-/// than an .exe or .dll beside the program, and a file in a folder the editor
-/// saves into whose content differs from the new one's.
+/// differs from its hash. Without one: every file @a newDir does not hold with
+/// the same content.
 CarryPlan planCarry(const std::filesystem::path& oldDir, const std::filesystem::path& newDir,
                     const StopSignal& stop);
 

@@ -75,6 +75,9 @@ version that has one.
   (3D_E-1551).
 - **Fixed**: opening a second Vestige no longer deletes an update the first one
   is installing (3D_E-1552).
+- **Fixed**: after an update on Windows, Vestige keeps every file it cannot tell
+  apart from yours, and leaves a folder beside it alone unless that folder holds
+  Vestige itself (3D_E-1854).
 
 ### 2026-12-29 Fixed — figures and faces
 
