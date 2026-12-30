@@ -326,7 +326,9 @@ TEST_F(UpdateCarryTest, StoppedHalfWayTheNextStartFinishesTheJob)
 
     {
         UpdateCleanup cleanup(InstallKind::WindowsZip, m_install, {}, 1ms);
-        for (int i = 0; i < 1000 && entriesIn(m_root) > 1; ++i)
+        // The old folder first: a listing made while it is being renamed can
+        // miss both of its names.
+        for (int i = 0; i < 1000 && (fs::exists(m_old) || entriesIn(m_root) != 1); ++i)
         {
             std::this_thread::sleep_for(10ms);
         }
