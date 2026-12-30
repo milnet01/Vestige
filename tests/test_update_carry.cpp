@@ -26,6 +26,7 @@
 #include <iterator>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -647,6 +648,14 @@ TEST_F(CleanupAfterGoingBackTest, AStartPutsAMissingFileBack)
     fs::remove(m_install / m_shader);
     putBackAtStart(InstallKind::WindowsZip, m_install);
     EXPECT_EQ(read(m_install / m_shader), "old shader");
+}
+
+TEST_F(CleanupAfterGoingBackTest, AnErrorInItDoesNotStopTheStart)
+{
+    leaveInOld(m_shader, "new shader");
+    EXPECT_NO_THROW(putBackAtStart(InstallKind::WindowsZip, m_install,
+                                   [] { throw std::runtime_error("no log"); }));
+    EXPECT_EQ(read(m_old / m_shader), "old shader");
 }
 
 TEST_F(CleanupAfterGoingBackTest, AStartWaitsForASetupAtWork)

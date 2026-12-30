@@ -143,12 +143,20 @@ void putBackAtStart(InstallKind kind, const fs::path& installDir,
     {
         return;
     }
-    openLog();
-    if (!putBackFiles(old, installDir, StopSignal()))
+    // Nothing here may keep Vestige from starting: without this it may still work.
+    try
     {
-        Logger::warning("Update: some of Vestige's own files are still in "
-                        + nameForLog(old.filename())
-                        + ", because another program has a file open; the next start tries again");
+        openLog();
+        if (!putBackFiles(old, installDir, StopSignal()))
+        {
+            Logger::warning("Update: some of Vestige's own files are still in "
+                            + nameForLog(old.filename())
+                            + ", because another program has a file open; the next start tries again");
+        }
+    }
+    catch (const std::exception& e)
+    {
+        Logger::warning(std::string("Update: putting files back stopped early: ") + e.what());
     }
 }
 
