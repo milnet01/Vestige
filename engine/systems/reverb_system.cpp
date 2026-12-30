@@ -686,7 +686,7 @@ bool ReverbSystem::startBakeAcoustics(Scene& scene)
 
 const LoadedAcousticProbe* ReverbSystem::bakedProbeAt(const glm::vec3& position) const
 {
-    constexpr float SAME_PLACE = 0.001f;  // metres
+    static constexpr float SAME_PLACE = 0.001f;  // metres
     const auto found = std::find_if(m_bakedProbes.begin(), m_bakedProbes.end(),
                                     [&position](const LoadedAcousticProbe& probe)
                                     { return glm::distance(probe.position, position) < SAME_PLACE; });
