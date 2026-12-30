@@ -108,6 +108,16 @@ caller changes once the project moves to C++23. Pinned to the latest release
 
 ---
 
+## In the Windows downloads
+
+| What | Where | License | Source |
+|------|-------|---------|--------|
+| Microsoft Visual C++ runtime (the `Microsoft.VC143.CRT` DLLs) | beside `vestige.exe`, copied from the build computer's Visual Studio 2022 by `release.yml` | Microsoft's Visual Studio 2022 licence terms; its list of files that may be shipped names this folder | <https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution> |
+| Inno Setup 7.1.1 | the setup and uninstall program in the setup `.exe`; pinned in `scripts/get_inno_setup.sh` | Inno Setup License (free, also for commercial use); © 1997-2026 Jordan Russell, portions © 2000-2026 Martijn Laan | <https://jrsoftware.org/isinfo.php> |
+| Greek texts for Inno Setup | `packaging/windows/Greek.isl`, unchanged from Inno Setup's `is-7_1_1` tag | as Inno Setup; its translators are named in the file | <https://github.com/jrsoftware/issrc/tree/is-7_1_1/Files/Languages/Unofficial> |
+
+---
+
 ## Asset attributions
 
 Per-asset licenses, sources, and attributions live in
