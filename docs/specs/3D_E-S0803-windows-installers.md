@@ -264,20 +264,29 @@ Behaviour:
 ### 4.4 The .msi
 
 WiX Toolset, source `packaging/windows/vestige.wxs`, `Scope="perUser"`.
-Built with WiX 7.0.1 (§4.8). That the compiler accepts that scope and the UI
-extension holds `WixUI_FeatureTree` was read in the v5.0.2 source, 2026-12-29;
-check both in 7.0.1.
+Built with our own build of WiX 7.0.1 (§4.8), by `scripts/build_windows_msi.py`.
 
 `scripts/write_msi_files.py <staged folder> <out.wxs>` writes the file list, one
 component per folder: a stable GUID (`uuid5` of the folder's path), a `HKCU`
 registry value as key path and `RemoveFolder` rows, which Windows Installer
-asks of a per-user package. It also writes `LICENSE` as the RTF the licence
-page needs. That page need not ask for consent (§4.3): when the `.msi` is built, look
-whether WixUI can show it without its tick box. WiX's own `<Files>` does not pass validation in a per-user package
+asks of a per-user package. `release-manifest.txt` has a component of its own, in the
+first of two cabinets, so that it is copied first. WiX's own `<Files>` does not pass validation in a per-user package
 (https://docs.firegiant.com/wix/schema/wxs/files/).
 
 The wizard is `WixUI_FeatureTree`: welcome, licence, a tree of options with the
-folder, ready, progress, finish. It differs from the `.exe` in these ways:
+folder, ready, progress, finish. WixUI cannot show the licence without its tick box,
+and its pages are hard to read in a dark contrast theme. So the same script changes
+WiX's pages before they are compiled, and stops the build when one is not as it knows it:
+
+- The tick box goes, and *Next* works at once: the licence is to read (§4.3). The text
+  has the keyboard, so the arrow keys scroll it and Enter goes on.
+- The pictures go: they are white, behind text that a dark theme makes white. The text
+  is no longer marked as standing on a picture, which kept it black.
+- Letters of 11 points, as in the `.exe`, and pages larger by a fifth.
+- In an upgrade the Browse button is hidden.
+- The error page is taller, for the message that Vestige is running.
+
+It differs from the `.exe` in these ways:
 
 - **English only**: one `.msi` holds one language.
 - The options are a tree (Vestige, always on; desktop shortcut, off; open
@@ -292,27 +301,33 @@ Rules:
   button, which `WixUI_FeatureTree` shows in an upgrade: a new folder would
   leave the user's files behind.
 - A launch condition refuses when the setup `.exe`'s uninstall entry exists.
-- `MajorUpgrade` with `Schedule="afterInstallInitialize"`, so a failed upgrade
-  restores the old version; an older package refuses to replace a newer one.
+- `MajorUpgrade` with `Schedule="afterInstallFinalize"`: the old version leaves
+  Windows' list only once the new one is in place. Windows Installer cannot put an
+  entry back there for a user who is no administrator, so any earlier place would lose
+  it in a failed upgrade. An older package refuses to replace a newer one.
   `AllowSameVersionUpgrades="yes"`: a rebuilt `.msi` of the same version would
   otherwise install as a second entry.
-- The helper runs as deferred actions as the user, from the package itself:
-  `go-back` as the rollback of `set-aside`; `set-aside` before `RemoveFiles`;
-  `carry` and `remove` as commit actions, which run once nothing else can fail:
-  an earlier `carry` would delete `vestige-setup.txt`, and a later failure could not
-  go back. Both ignore exit codes, since a failed commit action makes Windows
-  Installer roll back
+- The helper runs as the user, from the package itself. Its deferred actions:
+  `go-back` as the rollback of `set-aside`; `set-aside` before the first action that
+  changes anything; `carry` and `remove` as commit actions, which run once nothing
+  else can fail: an earlier `carry` would delete `vestige-setup.txt`, and a later
+  failure could not go back. Both ignore exit codes, since a failed commit action makes
+  Windows Installer roll back
   (https://learn.microsoft.com/en-us/windows/win32/msi/commit-custom-actions).
   Neither they nor `go-back` run when rollback is disabled (same page), so an
-  error action before `set-aside` stops install and uninstall when
-  `RollbackDisabled` is set, and `PROMPTROLLBACKCOST=F` keeps a nearly full disk
-  from disabling it.
-  In an upgrade the old package's own uninstall runs first, with
-  `UPGRADINGPRODUCTCODE` set: its `set-aside` moves `app`, its `remove` is
-  skipped, and the new package's `carry` finds `app.old`.
-  The helper gets `--quiet` when Windows Installer itself runs without windows
-  (`UILevel` 2); otherwise the helper's own English messages tell the user that
-  Vestige is running, or where the files left by an uninstall are.
+  error action stops install and uninstall when `RollbackDisabled` is set, and
+  `PROMPTROLLBACKCOST=F` keeps a nearly full disk from disabling it.
+- Before Windows Installer changes anything, the helper runs `set-aside` and
+  `go-back` once: Vestige running, or a file held open, is then refused with
+  nothing to undo.
+- In an upgrade the old package's own uninstall runs last, with
+  `UPGRADINGPRODUCTCODE` set. It runs no helper and deletes no files, for `app` is
+  the new version's by then.
+- **Messages.** Where the helper refuses it is always quiet, and Windows Installer
+  shows our text for its error 1722, in front and with the keyboard. The other
+  messages, such as where an uninstall left files, are the helper's own. Windows opens
+  them behind the installer's window, in the middle of the screen, so the helper moves
+  them to the top edge. Without windows (`UILevel` 2) the helper gets `--quiet`.
 - These actions run on install, repair and full uninstall only. `ARPNOMODIFY=1`: a change
   of options would set `app` aside without copying it back.
 - `REINSTALLMODE` is forced to `amus`, so every file is written whatever its
@@ -321,30 +336,28 @@ Rules:
 - `MSIRESTARTMANAGERCONTROL=Disable`, for the reason `CloseApplications=no` is.
 - Version: the tag's three numbers, which is all Windows Installer compares.
 
-**Measured** on the `wintest` box, 2026-12-29, with small packages built there by
-WiX 5.0.2 and `move` commands in the helper's place: after an upgrade and after
-a repair, `app` held every shipped file and `app.old` the user's; an upgrade
-made to fail put the old version and the user's files back. Files with version
-numbers, such as `.exe` and `.dll`, were not in the probe. Nor were `carry` as a
-commit action, and whether the "Vestige is running" message shows in an upgrade,
-where the old package's `set-aside` is the one that refuses. Not known either: whether
-Windows Installer runs `go-back` after a power cut, once the computer is on
-again; and whether both packages' `go-back` run in a failed upgrade, and in which
-order. `go-back` is safe to run twice. Three more, for the helper's rules:
+**Measured** on the `wintest` box as an ordinary user, 2026-12-30, with the
+packages that `build_windows_msi.py tests` makes:
 
-- Which program starts the helper: the mark names it, so in an upgrade the
-  `set-aside` of the old and of the new package must see the same one, or the second
-  is refused as another installer's. And whether that program is gone, once setup
-  was cut off, by the time the user runs it again.
-- Whether `release-manifest.txt` can be made the first file copied. A copy that
-  fails without it is kept as `app.old-kept-<n>`, and Vestige then copies what the
-  earlier version did not ship into `your-files-from-<n>`.
-- Vestige started while the `.msi` still works, all files copied and nothing
-  committed: the clean-up must leave `app.old` and the mark, and a rollback after it
-  must bring the earlier version back.
+- The scenario script passes (§7), with files that have version numbers among them.
+- Windows Installer writes a per-user package's entry in the list of apps under
+  `HKLM`. The product itself is registered for the user only.
+- The mark names Windows Installer's service, which starts the helper. With that
+  program ended in the middle of an upgrade, `app`, `app.old` and the mark stayed, and
+  the same package run again finished the upgrade with the user's file in place.
+- `release-manifest.txt` is the first file in the package.
+- The wizard by keyboard, plain and in a high contrast theme: all texts can be read.
 
-Probe all of these first, and repeat the measured ones: they were made with
-WiX 5.0.2, not with the 7.0.1 build that is used.
+Not known:
+
+- Whether Windows Installer runs `go-back` after a power cut, once the computer is on
+  again. `go-back` is safe to run twice.
+- What an ordinary user sees when an install fails after `RegisterProduct`, near its
+  end: Windows Installer may leave an entry in the list of apps, which an uninstall or
+  another install clears. No file is lost.
+- A start of the real Vestige while the `.msi` still works. The rule of §4.2 has unit
+  tests; it was not tried with Windows Installer.
+- The wizard at 200 % letters: on Wine some texts were cut off.
 
 ### 4.5 Updates
 
@@ -409,8 +422,10 @@ are removed at uninstall.
 
 In `release.yml`'s Windows job, after the zip and from the same staged folder:
 
-1. Build `vestige-<v>-windows-x86_64-setup.exe` and
-   `vestige-<v>-windows-x86_64.msi`. `wix msi validate` runs on the `.msi`.
+1. Build WiX, then `vestige-<v>-windows-x86_64-setup.exe` and
+   `vestige-<v>-windows-x86_64.msi`. `wix msi validate`
+   runs Microsoft's rules on the `.msi`; `build_windows_msi.py` names those left out
+   and why.
 2. Run `scripts/test_windows_installers.ps1` on both (§7).
 3. Sign and verify both with `tools/sign_release.py` in the existing step, so
    that every download still has a `.sig`. The updater does not use these two.
@@ -429,9 +444,21 @@ signature, so SmartScreen warns, for each new release again.
   `RequiresEulaAcceptance` in
   `src/wix/WixToolset.Core/CommandLine/CommandLine.cs`. Our copy takes that check
   out.
-- The build needs Visual Studio with C++, and .NET, on Windows: GitHub's runner.
+- WiX's own project files are not used: they accept the agreement for themselves
+  (`src/Directory.csproj.props`) and need NuGet packages.
 - WiX's licence, MS-RL, asks in section 3(A) that the source and licence of any
-  WiX file that ends up in our `.msi` are offered.
+  WiX file that ends up in our `.msi` are offered. That is the wizard's pages, their
+  texts and four icons; `THIRD_PARTY_NOTICES.md` names them and holds the licence.
+
+`scripts/build_wix.py` does it, on Windows and on Linux with Wine. It downloads two
+files, both by SHA-256: WiX's source, and Microsoft's .NET SDK. It deletes the ready-made
+programs in the source, one of which is WiX 3's `wix.dll`; applies
+`packaging/windows/wix/no-fee-agreement.patch`; and compiles `wix.dll` and
+`wixnative.exe` with the project files beside the patch, which name no package and no
+place to get one. It stops when a package was used, when there is any other program in the
+result, or when the words of the agreement are still in it. One file is used as it came in
+that source: `darice.cub`, Microsoft's rules for `wix msi validate`. It only reads our
+`.msi`, and nothing of it is shipped.
 
 ## 5. Invariants
 
@@ -440,9 +467,11 @@ installers unless one is named.
 
 - **INV-1** — Neither installer asks for administrator rights, and neither
   writes outside the outer folder, the user's Start menu and desktop, the
-  helper's log in the settings folder, and `HKCU`.
+  helper's log in the settings folder, and `HKCU`. Windows Installer's own records of
+  an `.msi` are its business (§4.4).
   *Test:* the scenario script runs on the `wintest` box as a normal, not
-  elevated, process, then finds the app in `HKCU`'s list and not in `HKLM`'s.
+  elevated, process, then finds the app installed for this user only: the `.exe` in
+  `HKCU`'s list, the `.msi` among the user's products of Windows Installer.
   *Breaks when:* a scope or privilege setting is changed to per-machine.
 - **INV-2** — After an install, `app` holds every file of the staged folder's
   manifest with its listed hash, and `vestige.exe --help` exits 0.
@@ -553,7 +582,8 @@ Unit tests, on Linux and Windows: `tests/test_setup_folders.cpp` (INV-5, INV-6,
 INV-14, INV-15), `tests/test_update_carry.cpp` (INV-14), `tests/test_update_installer.cpp` (INV-8, INV-9),
 `tests/test_update_service.cpp` (INV-9), `tests/test_update_core.cpp` (INV-10).
 `tests/test_msi_files.py` checks
-that the written list names each staged file once and gives the same GUIDs twice.
+that the written list names each staged file once and gives the same GUIDs twice, how the
+wizard's pages are changed, and that nothing here accepts WiX's agreement.
 
 The scenario script covers INV-1 to INV-5, INV-7 and INV-11. It takes built
 installers, installs silently (`/VERYSILENT`, `msiexec /qn`), and works on real
@@ -649,14 +679,14 @@ Rows live in `../reviews/3D_E-S0803-windows-installers-loop-log.md`.
 
 ## 13. Open questions
 
-- **Does the source build of WiX fetch ready-made WiX binaries?** Check before
-  building the `.msi`; §4.8 rests on using only what we compiled.
+None.
 
 ## 14. Resource cost
 
 Two more downloads per release, each about the size of the zip (103 MB for
 0.1.79). An installed copy takes about 121 MB; an upgrade needs that twice until
-the next start. New build tools: Inno Setup, and our copy of WiX, which we maintain. New shipped
+the next start. New build tools: Inno Setup, Microsoft's .NET SDK, and our
+copy of WiX, which we maintain. New shipped
 files: the C++ runtime DLLs, and the helper inside the installers.
 Nothing is added to the running program but one registry write per start.
 
