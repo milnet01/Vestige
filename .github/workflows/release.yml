@@ -409,6 +409,10 @@ jobs:
           # anything else that built SHARED). CMake/MSBuild puts them
           # there when the target lists them as runtime deps.
           find "$EXE_DIR" -maxdepth 1 -iname '*.dll' -exec cp -v {} "$STAGE/" \;
+          if find "$STAGE" -iname '*setup*' | grep .; then
+            echo "::error::a file of the installers is among Vestige's own"
+            exit 1
+          fi
 
           # Microsoft's C++ runtime: not every computer has it, and Microsoft
           # allows shipping these files (3D_E-S0803 spec §4.6).

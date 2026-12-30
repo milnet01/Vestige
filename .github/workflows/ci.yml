@@ -249,7 +249,7 @@ jobs:
             --stand-in build/bin/Release/update_swap_stand_in.exe --out test-installers
           python scripts/build_wix.py wix
           python scripts/build_windows_msi.py tests --wix wix \
-            --actions build/bin/Release/vestige-setup-actions.dll --out test-installers
+            --actions build/installer/Release/vestige-setup-actions.dll --out test-installers
 
       - name: Install, upgrade and uninstall
         shell: powershell
