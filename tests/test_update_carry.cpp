@@ -18,6 +18,7 @@
 #include "utils/sha256.h"
 
 #include "test_helpers.h"
+#include "wine_check.h"
 
 #include <chrono>
 #include <cstddef>
@@ -795,8 +796,12 @@ TEST_F(CleanupBesideAMarkTest, NothingIsTouchedWhileTheInstallerStillRuns)
 {
     write(m_app / "assets/last.png", "the last file");
     ASSERT_TRUE(isStillRunning(callingProgram()));
-    ASSERT_TRUE(isStillRunning(callerOfCallingProgram()));
-    EXPECT_NE(callerOfCallingProgram(), callingProgram());
+    // Tests that Linux starts on Wine have no such program there.
+    if (!Vestige::Testing::runsOnWine())
+    {
+        ASSERT_TRUE(isStillRunning(callerOfCallingProgram()));
+        EXPECT_NE(callerOfCallingProgram(), callingProgram());
+    }
     ASSERT_TRUE(writeSetAsideMark(m_root, SetAsideMark::EarlierVersion, callingProgram()));
     cleanupAfterUpdate(InstallKind::WindowsZip, m_app, m_stop, 1ms);
     EXPECT_EQ(readSetAsideMark(m_root), SetAsideMark::EarlierVersion);

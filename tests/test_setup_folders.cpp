@@ -19,6 +19,7 @@
 #include "utils/sha256.h"
 
 #include "test_helpers.h"
+#include "wine_check.h"
 
 #include <algorithm>
 #include <chrono>
@@ -52,14 +53,9 @@ using namespace std::chrono_literals;
 
 const fs::path HEBREW_NAME = fs::u8path(u8"assets/prefabs/כיסא [2].json");
 
-#ifdef _WIN32
 /// Wine renames a folder while a file in it is open, and takes a path of any
 /// length; Windows refuses both.
-bool runsOnWine()
-{
-    return ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
-}
-#endif
+using Vestige::Testing::runsOnWine;
 
 /// Holds a file so that nobody else can read it.
 class UnreadableFile
