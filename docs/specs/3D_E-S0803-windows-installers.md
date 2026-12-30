@@ -333,10 +333,14 @@ Rules:
   the list of apps, because the commit actions come after Windows Installer has taken the
   entry out. The message says to install again in this folder, which finishes it.
 - **The drive is away.** Windows Installer stops with an error of its own when the folder is
-  on a drive that is not there, also in an uninstall. So a first action looks for the drive
-  and, without it, does not take the recorded folder: an upgrade goes to the default folder
-  and Browse is shown; an uninstall clears Windows' entries and leaves the files; a repair
-  refuses, and says to connect the drive.
+  on a drive that is not there, also in an uninstall. So a first action looks for the drive,
+  or the shared folder, and without it does not take the recorded folder: an upgrade goes to
+  the default folder and Browse is shown; an uninstall clears Windows' entries and leaves the
+  files; a repair refuses, and says to connect the drive. The upgrade and the uninstall say
+  at their end which folder they left.
+- **A first install on a network, or on a drive that only the user's session has**, such as
+  one made by `subst`, is refused: Windows Installer's service does not see it. Windows'
+  `\\?\Global` folder has the drives that everyone sees, fixed and USB drives among them.
 - A repair of one option repairs everything, and a removal of Vestige alone removes
   everything (`REINSTALL` and `REMOVE` become `ALL`): `app` is set aside as a whole.
 - In an upgrade the old package's own uninstall runs last, with
@@ -356,7 +360,8 @@ Rules:
 **Measured** on the `wintest` box as an ordinary user, 2026-12-30, with the
 packages that `build_windows_msi.py tests` makes:
 
-- The scenario script passes (§7), with files that have version numbers among them.
+- The scenario script passes (§7), with files that have version numbers among them. It also
+  passes with administrator rights, which the CI runner has.
 - Windows Installer writes a per-user package's entry in the list of apps under
   `HKLM`. The product itself is registered for the user only.
 - The mark names Windows Installer's service, which starts the helper. With that
@@ -364,13 +369,11 @@ packages that `build_windows_msi.py tests` makes:
   the same package run again finished the upgrade with the user's file in place.
 - `release-manifest.txt` is the first file in the package.
 - The wizard by keyboard, plain and in a high contrast theme: all texts can be read.
-- A drive that is away, with a letter made by `subst` (§7).
-- **A letter that only the user's session has**, made by `subst`, and most likely a network
-  drive's too, is no good place: Windows Installer's service does not see it. A first
-  install there works. One over an earlier one stops with error 1326, and an uninstall
-  fails, as neither can keep its copies there; both are undone and no file is lost. An
-  uninstall while the letter is away works. After an uninstall that failed, the next one
-  leaves the shortcut and the registry values behind.
+- A drive that is away, with a letter made by `subst`.
+- Why a drive that only the user's session has is refused, tried with `subst`: a first
+  install there worked, but one over it stopped with error 1326 and an uninstall failed, as
+  neither could keep its copies there. After that, the next uninstall left the shortcut and
+  the registry values behind.
 
 Not known:
 
@@ -382,7 +385,8 @@ Not known:
 - A start of the real Vestige while the `.msi` still works. The rule of §4.2 has unit
   tests; it was not tried with Windows Installer.
 - The wizard on Windows itself with larger letters. It was seen there at 100 %, and on Wine
-  at 175 % with nothing cut off. Measured on Windows 10 without changing its settings, a
+  at 175 %, where every text on the pages looked at was whole, titles too; Wine does not fill
+  in the texts about the chosen option. Measured on Windows 10 without changing its settings, a
   unit is at least 0.92 of a point from 100 to 250 %, and the letters are no wider than the
   build reckons.
 
@@ -680,6 +684,8 @@ Each test is seen to fail first.
 | Rule | What catches a breach |
 |------|----------------------|
 | INV-1 | Scenario script on the Windows computer; the CI runner is an administrator, so it cannot tell |
+| §4.4, what the `.msi`'s own actions say and decide | `tests/test_setup_msi.cpp`, scenario script |
+| No file of the installers gets into the zip | `scripts/test_workflow_hardening.py`, `release.yml` |
 | INV-2, INV-3, INV-4, INV-7, INV-11 | Scenario script in `ci.yml` |
 | INV-4, once the real editor has run | `scripts/wintest_installers.sh` |
 | INV-5 | `tests/test_setup_folders.cpp`, scenario script |

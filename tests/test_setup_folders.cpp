@@ -1224,6 +1224,16 @@ TEST_F(SetupMessageTest, EachHasRoomInTheWizard)
     }
 }
 
+// It had its turn for as long as the helper waits.
+TEST_F(SetupMessageTest, ASetupWithoutATurnNamesTheOtherSetup)
+{
+    copyVersion(m_app, "1");
+    m_host.hasTurn = [] { return false; };
+    const SetupExit result = runSetupVerb("rehearse", m_outer, m_host);
+    const std::string text = setupMessage(result, "rehearse", m_outer, m_host);
+    EXPECT_TRUE(has(text, "Another setup of Vestige is at work")) << text;
+}
+
 // "Nothing was changed" would be false.
 TEST_F(SetupMessageTest, ARenameThatCannotBeUndoneIsNotARefusal)
 {

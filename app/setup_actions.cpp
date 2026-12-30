@@ -14,6 +14,7 @@
 /// Windows Installer loads it alone, so it must need no DLL but Windows' own.
 #include "setup_actions_resource.h"
 #include "update/setup_folders.h"
+#include "update/setup_msi.h"
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -23,11 +24,12 @@
 #include <msi.h>
 #include <msiquery.h>
 
-#include <filesystem>
 #include <string>
 #include <string_view>
 
+using Vestige::Update::HelperTrouble;
 using Vestige::Update::SetupExit;
+using Vestige::Update::volumeOf;
 
 namespace
 {
@@ -36,8 +38,14 @@ namespace
 struct Outcome
 {
     SetupExit exit = SetupExit::Failed;
-    std::wstring message = L"Vestige's setup could not start its helper program. A virus scanner"
-                           L" may have stopped it. Nothing was changed by it.";
+    std::wstring message;
+};
+
+/// Whether a verb is the first that changes anything, or comes after one that did.
+enum class Turn
+{
+    First,
+    Later
 };
 
 std::wstring wide(std::string_view utf8)
@@ -81,6 +89,12 @@ void tell(MSIHANDLE session, INSTALLMESSAGE kind, const std::wstring& text)
 void tellError(MSIHANDLE session, const std::wstring& text)
 {
     tell(session, INSTALLMESSAGE(INSTALLMESSAGE_ERROR | MB_OK | MB_ICONWARNING), text);
+}
+
+/// Not an error, which would make Windows Installer go back.
+void tellNote(MSIHANDLE session, const std::wstring& text)
+{
+    tell(session, INSTALLMESSAGE(INSTALLMESSAGE_USER | MB_OK | MB_ICONINFORMATION), text);
 }
 
 HMODULE thisLibrary()
@@ -182,7 +196,7 @@ bool runToEnd(const std::wstring& program, std::wstring commandLine, std::string
     return isStarted;
 }
 
-Outcome runHelper(MSIHANDLE session, const std::wstring& verb, const std::wstring& outer)
+Outcome runHelper(MSIHANDLE session, const std::wstring& verb, const std::wstring& outer, Turn turn)
 {
     Outcome outcome;
     const HelperFile helper;
@@ -193,6 +207,8 @@ Outcome runHelper(MSIHANDLE session, const std::wstring& verb, const std::wstrin
         || !runToEnd(helper.path(), L"\"" + helper.path() + L"\" " + verb + L" \"" + outer + L".\" --say",
                      output, exitCode))
     {
+        outcome.message = Vestige::Update::helperTroubleMessage(HelperTrouble::NotStarted,
+                                                                turn == Turn::First, outer);
         return outcome;
     }
     outcome.exit = static_cast<SetupExit>(exitCode);
@@ -204,9 +220,8 @@ Outcome runHelper(MSIHANDLE session, const std::wstring& verb, const std::wstrin
     }
     else if (outcome.exit != SetupExit::Done)
     {
-        outcome.message = L"The helper program of Vestige's setup stopped before its end ("
-                          + std::to_wstring(exitCode) + L"). All your files are in the folders whose"
-                          L" names begin with app, in:\n\n" + outer + L"\n\nRun the setup again.";
+        outcome.message = Vestige::Update::helperTroubleMessage(HelperTrouble::StoppedEarly,
+                                                                turn == Turn::First, outer);
     }
     tell(session, INSTALLMESSAGE_INFO, L"Vestige's setup helper, " + verb + L": "
                                            + std::to_wstring(exitCode) + L"\n" + wide(output));
@@ -216,14 +231,50 @@ Outcome runHelper(MSIHANDLE session, const std::wstring& verb, const std::wstrin
 /// For what runs once Windows Installer cannot stop any more, or already goes back.
 UINT finish(MSIHANDLE session, const wchar_t* verb)
 {
-    const Outcome outcome = runHelper(session, verb, property(session, L"CustomActionData"));
+    const Outcome outcome =
+        runHelper(session, verb, property(session, L"CustomActionData"), Turn::Later);
     if (outcome.exit != SetupExit::Done)
     {
-        // A note, not an error: an error here would make Windows Installer go back.
-        tell(session, INSTALLMESSAGE(INSTALLMESSAGE_USER | MB_OK | MB_ICONINFORMATION),
-             outcome.message);
+        tellNote(session, outcome.message);
     }
     return ERROR_SUCCESS;
+}
+
+bool isThere(const std::wstring& folder)
+{
+    return ::GetFileAttributesW(folder.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+/// Whether @a folder is on a network, or on a drive that Windows shows to this user only: a
+/// network drive, or one made by subst. Windows Installer's service, which has an account of
+/// its own, cannot keep its copies there, and so neither upgrade nor uninstall.
+bool isForThisUserOnly(const std::wstring& folder)
+{
+    const std::wstring volume = volumeOf(folder);
+    if (volume.rfind(L"\\\\", 0) == 0)
+    {
+        return ::GetDriveTypeW(volume.c_str()) == DRIVE_REMOTE;
+    }
+    // "Global" has the drives that every account sees. Windows' own is always among them;
+    // if not, this way of asking does not work here, and nothing is refused.
+    const std::wstring everyones = L"\\\\?\\Global\\";
+    wchar_t windows[MAX_PATH + 1] = {};
+    return ::GetWindowsDirectoryW(windows, MAX_PATH + 1) != 0
+           && isThere(everyones + volumeOf(windows)) && isThere(volume) && !isThere(everyones + volume);
+}
+
+/// No C++ exception may reach Windows Installer. Only a lack of memory would throw one.
+template <typename Action>
+UINT guarded(Action action)
+{
+    try
+    {
+        return action();
+    }
+    catch (...)
+    {
+        return ERROR_INSTALL_FAILURE;
+    }
 }
 
 }  // namespace
@@ -234,56 +285,89 @@ UINT finish(MSIHANDLE session, const wchar_t* verb)
 /// property FOLDERAWAY is set, and nothing is asked of that folder.
 extern "C" UINT __stdcall FindEarlierFolder(MSIHANDLE session)
 {
-    const std::wstring folder = property(session, L"EARLIERFOLDER");
-    const std::wstring drive = std::filesystem::path(folder).root_path().native();
-    const bool isAway = !folder.empty()
-                        && ::GetFileAttributesW(drive.c_str()) == INVALID_FILE_ATTRIBUTES;
-    ::MsiSetPropertyW(session, L"FOLDERAWAY", isAway ? L"1" : L"");
-    return ERROR_SUCCESS;
+    return guarded([session]() -> UINT
+    {
+        const std::wstring folder = property(session, L"EARLIERFOLDER");
+        const bool isAway = !folder.empty() && !isThere(volumeOf(folder));
+        ::MsiSetPropertyW(session, L"FOLDERAWAY", isAway ? L"1" : L"");
+        return ERROR_SUCCESS;
+    });
 }
 
 /// Before Windows Installer changes anything: whether this can go on.
 extern "C" UINT __stdcall Rehearse(MSIHANDLE session)
 {
-    if (!property(session, L"FOLDERAWAY").empty() && !property(session, L"Installed").empty())
+    return guarded([session]() -> UINT
     {
-        tellError(session, L"Vestige is installed on a drive that is not connected now:\n\n"
-                               + property(session, L"EARLIERFOLDER")
-                               + L"\n\nConnect it, and try again. Or remove Vestige and install it"
-                                 L" in another folder. Your files on that drive stay.");
-        return ERROR_INSTALL_FAILURE;
-    }
-    const Outcome outcome = runHelper(session, L"rehearse", property(session, L"INSTALLFOLDER"));
-    if (outcome.exit != SetupExit::Done)
-    {
-        tellError(session, outcome.message);
-        return ERROR_INSTALL_FAILURE;
-    }
-    return ERROR_SUCCESS;
+        const bool isInstalled = !property(session, L"Installed").empty();
+        const bool isAway = !property(session, L"FOLDERAWAY").empty();
+        const std::wstring earlier = property(session, L"EARLIERFOLDER");
+        const std::wstring outer = property(session, L"INSTALLFOLDER");
+        if (isInstalled && isAway)
+        {
+            tellError(session, L"Vestige is installed on a drive that is not connected now:\n\n"
+                                   + earlier
+                                   + L"\n\nConnect it, and try again. Or remove Vestige and install"
+                                     L" it in another folder. Your files on that drive stay.");
+            return ERROR_INSTALL_FAILURE;
+        }
+        if (!isInstalled && (isAway || earlier.empty()) && isForThisUserOnly(outer))
+        {
+            tellError(session, L"Vestige cannot be installed on a network, or on a drive that only"
+                               L" your account sees:\n\n"
+                                   + outer
+                                   + L"\n\nWindows could neither update nor remove it there. Choose a"
+                                     L" folder on a drive of this computer. Nothing was changed.");
+            return ERROR_INSTALL_FAILURE;
+        }
+        const Outcome outcome = runHelper(session, L"rehearse", outer, Turn::First);
+        if (outcome.exit != SetupExit::Done)
+        {
+            tellError(session, outcome.message);
+            return ERROR_INSTALL_FAILURE;
+        }
+        return ERROR_SUCCESS;
+    });
 }
 
 extern "C" UINT __stdcall SetAside(MSIHANDLE session)
 {
-    const Outcome outcome = runHelper(session, L"set-aside", property(session, L"CustomActionData"));
-    if (outcome.exit != SetupExit::Done)
+    return guarded([session]() -> UINT
     {
-        tellError(session, outcome.message);
-        return ERROR_INSTALL_FAILURE;
-    }
-    return ERROR_SUCCESS;
+        const Outcome outcome =
+            runHelper(session, L"set-aside", property(session, L"CustomActionData"), Turn::First);
+        if (outcome.exit != SetupExit::Done)
+        {
+            tellError(session, outcome.message);
+            return ERROR_INSTALL_FAILURE;
+        }
+        return ERROR_SUCCESS;
+    });
 }
 
 extern "C" UINT __stdcall GoBack(MSIHANDLE session)
 {
-    return finish(session, L"go-back");
+    return guarded([session] { return finish(session, L"go-back"); });
 }
 
 extern "C" UINT __stdcall Carry(MSIHANDLE session)
 {
-    return finish(session, L"carry");
+    return guarded([session] { return finish(session, L"carry"); });
 }
 
 extern "C" UINT __stdcall Remove(MSIHANDLE session)
 {
-    return finish(session, L"remove");
+    return guarded([session] { return finish(session, L"remove"); });
+}
+
+/// After an upgrade or uninstall that did not find the earlier install's drive.
+extern "C" UINT __stdcall TellFolderLeft(MSIHANDLE session)
+{
+    return guarded([session]() -> UINT
+    {
+        tellNote(session, L"The folder of Vestige is on a drive that is not connected now. It was"
+                          L" left as it is, with any files of yours in it:\n\n"
+                              + property(session, L"CustomActionData"));
+        return ERROR_SUCCESS;
+    });
 }

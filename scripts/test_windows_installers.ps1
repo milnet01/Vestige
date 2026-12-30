@@ -486,35 +486,38 @@ function Test-MissingDrive([string]$outer) {
     if (-not $letter) { Check 'a drive letter is free' $false; return }
     $place = Join-Path $work 'a drive'
     New-Item -ItemType Directory -Path $place | Out-Null
-    $on = "${letter}:\Vestige"
     subst.exe "${letter}:" $place
     try {
-        Check 'an install on another drive ends with 0' ((Invoke-Setup $setup1 @("INSTALLFOLDER=`"$on`"")) -eq 0)
-        Add-UserFiles $on
-        $before = Get-Listing (Join-Path $place 'Vestige')
-        subst.exe "${letter}:" /d
-        Check 'without that drive a repair refuses' ((Invoke-Msi @('/f', (Split-Path -Leaf (Get-MsiKey))) 'setup.log') -ne 0)
-        Check 'it says why' (Test-LogSays 'setup.log' 'on a drive that is not connected')
-        Check 'without that drive an upgrade ends with 0' ((Invoke-Setup $setup2) -eq 0)
-        Check 'it is in the usual folder, whole' (Test-MatchesManifest (Join-Path $outer 'app') $stage2)
-        Check "it is there once: $(Get-Traces)" ((Get-ShownVersion) -eq '0.0.2' -and (Get-Traces) -eq $installedTraces)
-        Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
-        Check "nothing else stays: $(Get-Traces)" ((Get-Traces) -eq '' -and -not (Test-Path -LiteralPath $outer))
-        subst.exe "${letter}:" $place
-        Check 'what is on the drive is as it was' ((Get-Listing (Join-Path $place 'Vestige')) -eq $before)
-        # Windows Installer's service itself does not see a drive made this way, and stops at a
-        # file it is to replace (error 1326). It would not on a drive of the computer.
-        Remove-Item -LiteralPath (Join-Path $on 'installed-by-msi.txt')
-        Check 'an install there ends with 0' ((Invoke-Setup $setup2 @("INSTALLFOLDER=`"$on`"")) -eq 0)
-        Check 'the files of the user are still there' (Test-UserFilesKept $on)
-        subst.exe "${letter}:" /d
-        Check 'without that drive an uninstall ends with 0' ((Invoke-Uninstall $on) -eq 0)
-        Check "Windows keeps no trace: $(Get-Traces)" ((Get-Traces) -eq '')
-        subst.exe "${letter}:" $place
-        Check 'the files of the user are on the drive' (Test-UserFilesKept $on)
-    } finally {
-        if (Test-Path -LiteralPath "${letter}:\") { subst.exe "${letter}:" /d }
-    }
+        Check 'a drive that only this user sees is refused' ((Invoke-Setup $setup1 @("INSTALLFOLDER=`"${letter}:\Vestige`"")) -ne 0)
+        Check 'it says why' (Test-LogSays 'setup.log' 'on a drive that only your account sees')
+        Check "nothing is there, and no trace is left: $(Get-Traces)" (@(Get-ChildItem -LiteralPath $place -Force).Count -eq 0 -and
+            (Get-Traces) -eq '')
+    } finally { subst.exe "${letter}:" /d }
+
+    # No drive can be taken away here. So the setup is told that the folder was on one.
+    $left = 'The folder of Vestige is on a drive that is not connected'
+    $there = Join-Path $place 'Vestige'
+    $takeAway = { Set-ItemProperty -LiteralPath $msiKey -Name 'InstallFolder' -Value "${letter}:\Vestige\" }
+    Check 'an install in another folder ends with 0' ((Invoke-Setup $setup1 @("INSTALLFOLDER=`"$there`"")) -eq 0)
+    Add-UserFiles $there
+    $before = Get-Listing $there
+    & $takeAway
+    Check 'without its drive a repair refuses' ((Invoke-Msi @('/f', (Split-Path -Leaf (Get-MsiKey))) 'setup.log') -ne 0)
+    Check 'it says why' (Test-LogSays 'setup.log' 'on a drive that is not connected')
+    Check 'without its drive an upgrade ends with 0' ((Invoke-Setup $setup2) -eq 0)
+    Check 'it says which folder it left' (Test-LogSays 'setup.log' $left)
+    Check 'it is in the usual folder, whole' (Test-MatchesManifest (Join-Path $outer 'app') $stage2)
+    Check "it is there once: $(Get-Traces)" ((Get-ShownVersion) -eq '0.0.2' -and (Get-Traces) -eq $installedTraces)
+    Check 'the uninstall ends with 0' ((Invoke-Uninstall $outer) -eq 0)
+    Check "nothing else stays: $(Get-Traces)" ((Get-Traces) -eq '' -and -not (Test-Path -LiteralPath $outer))
+    Check 'what is on the drive is as it was' ((Get-Listing $there) -eq $before)
+    Check 'an install there ends with 0' ((Invoke-Setup $setup2 @("INSTALLFOLDER=`"$there`"")) -eq 0)
+    Check 'the files of the user are still there' (Test-UserFilesKept $there)
+    & $takeAway
+    Check 'an uninstall that shows only its progress waits for nobody' (Test-PassiveEnds @('/x', (Split-Path -Leaf (Get-MsiKey))))
+    Check 'it says which folder it left' (Test-LogSays 'passive.log' $left)
+    Check "Windows keeps no trace: $(Get-Traces)" ((Get-Traces) -eq '')
+    Check 'the files of the user are on the drive' (Test-UserFilesKept $there)
 }
 
 function Test-Real([string]$setup, [string]$stage) {

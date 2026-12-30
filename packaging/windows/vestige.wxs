@@ -156,7 +156,11 @@
                   Execute="commit" Impersonate="yes" Return="ignore" />
     <CustomAction Id="Remove" BinaryRef="VestigeSetupActions" DllEntry="Remove"
                   Execute="commit" Impersonate="yes" Return="ignore" />
-    <!-- These four get the folder as CustomActionData. -->
+    <!-- An upgrade or uninstall that did not find the drive says which folder it left. -->
+    <CustomAction Id="TellFolderLeft" BinaryRef="VestigeSetupActions" DllEntry="TellFolderLeft"
+                  Execute="commit" Impersonate="yes" Return="ignore" />
+    <!-- These five get a folder as CustomActionData. -->
+    <SetProperty Id="TellFolderLeft" Value="[EARLIERFOLDER]" After="CostFinalize" Sequence="execute" />
     <SetProperty Id="GoBack" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
     <SetProperty Id="SetAside" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
     <SetProperty Id="Carry" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
@@ -182,6 +186,7 @@
       <RemoveFolders Condition="NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY" />
       <Custom Action="Carry" Before="InstallFinalize" Condition="(NOT Installed OR REINSTALL) AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="Remove" Before="InstallFinalize" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT FOLDERAWAY" />
+      <Custom Action="TellFolderLeft" Before="InstallFinalize" Condition="FOLDERAWAY AND NOT UPGRADINGPRODUCTCODE AND (NOT Installed OR REMOVE~=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
 
     <?ifdef FailAfterCopy ?>

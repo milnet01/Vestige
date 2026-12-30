@@ -16,7 +16,7 @@ namespace Vestige::Update
 {
 
 /// Of the text without the names of folders in it. The wizard's box for it has room for
-/// this and a long name (ErrorDlg in scripts/write_msi_files.py).
+/// this and a long name (ErrorDlg in scripts/msi_wizard_layout.py).
 constexpr std::size_t LONGEST_SETUP_MESSAGE = 330;
 
 /// @brief The text for @a result of @a verb, in UTF-8. It says only what holds for

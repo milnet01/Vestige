@@ -362,6 +362,7 @@ add_executable(vestige_tests
     test_update_installer.cpp
     test_update_carry.cpp
     test_setup_folders.cpp
+    test_setup_msi.cpp
     test_post_process_accessibility.cpp
     test_audio_attenuation.cpp
     test_audio_doppler.cpp

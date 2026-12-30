@@ -58,6 +58,7 @@ if(WIN32)
     set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/setup_actions.rc PROPERTIES
         OBJECT_DEPENDS ${HELPER_TO_PACK})
     add_library(vestige-setup-actions MODULE setup_actions.cpp setup_actions.def
+        ${CMAKE_SOURCE_DIR}/engine/update/setup_msi.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/setup_actions.rc ${HELPER_TO_PACK})
     target_include_directories(vestige-setup-actions PRIVATE
         ${CMAKE_SOURCE_DIR}/engine ${CMAKE_CURRENT_SOURCE_DIR})

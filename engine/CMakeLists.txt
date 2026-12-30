@@ -153,6 +153,7 @@ set(ENGINE_SOURCES
     update/windows_app_list.cpp
     update/setup_folders.cpp
     update/setup_messages.cpp
+    update/setup_msi.cpp
     update/setup_session.cpp
     update/notes_markup.cpp
     update/http_transport.cpp

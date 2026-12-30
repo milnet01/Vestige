@@ -117,7 +117,7 @@ std::string whyRunningMessage(const fs::path& outer, const SetupHost& host)
     {
         return "Vestige is running. Close it, and try again. Nothing was changed.";
     }
-    if (isAnotherSetupAtWork(outer, host.installer(), host.isRunning))
+    if (!host.hasTurn() || isAnotherSetupAtWork(outer, host.installer(), host.isRunning))
     {
         return "Another setup of Vestige is at work. Let it finish, and try again. Nothing was"
                " changed.";
